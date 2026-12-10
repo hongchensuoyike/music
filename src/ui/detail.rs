@@ -10,9 +10,9 @@ use crate::model::{time_text, Screen, State, PHONE_W};
 /// The vinyl disc's largest diameter. It gives way on a short window: the record area is the
 /// one grown block on the page, so everything under it keeps its place.
 const RECORD_MAX: f32 = 268.0;
-/// How far the tonearm swings out to its rest. At about 70 degrees the stylus leaves the
-/// grooves and sits on the record's rim, as a real arm is parked beside the platter.
-const RECORD_PARK: f32 = 1.22;
+/// How far the tonearm swings out to its rest. At about 64 degrees the stylus leaves the
+/// label and sits in the outermost grooves, just inside the record's black rim.
+const RECORD_PARK: f32 = 1.12;
 /// How far a finger (or the mouse) has to travel down the page before it collapses.
 const SWIPE_DOWN_PT: f32 = 88.0;
 
