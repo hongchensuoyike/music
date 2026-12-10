@@ -35,50 +35,50 @@ fn c(spec: &str) -> Color {
 
 pub fn theme(dark: bool) -> AppTheme {
     if dark {
-        let brand = c("#B69CFF");
+        let brand = c("#74E3B0");
         AppTheme {
             dark,
-            bg: c("#0B0A10"),
-            surface: c("#15131D"),
-            surface_2: c("#1E1B29"),
+            bg: c("#070F0B"),
+            surface: c("#0F1813"),
+            surface_2: c("#17241B"),
             line: Color::WHITE.alpha(0.07),
             line_strong: Color::WHITE.alpha(0.14),
-            text: c("#F4F1FA"),
-            muted: c("#A39DB4"),
-            faint: c("#736D85"),
+            text: c("#EFF7F2"),
+            muted: c("#9FB2A6"),
+            faint: c("#6C8074"),
             brand,
             brand_soft: brand.alpha(0.16),
-            on_brand: c("#0F0A1A"),
-            ok: c("#62D6A4"),
+            on_brand: c("#052018"),
+            ok: c("#4FD3AC"),
             warn: c("#F1B45A"),
             warn_soft: c("#F1B45A").alpha(0.15),
             danger: c("#FF7B8A"),
             danger_soft: c("#FF7B8A").alpha(0.13),
-            logo_bg: c("#1FA96B"),
+            logo_bg: c("#34C98A"),
             logo_fg: Color::WHITE,
             shadow: Color::BLACK.alpha(0.55),
         }
     } else {
-        let brand = c("#6D45D9");
+        let brand = c("#0B7A52");
         AppTheme {
             dark,
-            bg: c("#F6F4FB"),
+            bg: c("#F2F8F4"),
             surface: c("#FFFFFF"),
-            surface_2: c("#EFEBF7"),
+            surface_2: c("#E7F2EB"),
             line: Color::BLACK.alpha(0.07),
             line_strong: Color::BLACK.alpha(0.13),
-            text: c("#17131F"),
-            muted: c("#5E586D"),
-            faint: c("#817A90"),
+            text: c("#0D1A12"),
+            muted: c("#526258"),
+            faint: c("#75857B"),
             brand,
             brand_soft: brand.alpha(0.10),
             on_brand: Color::WHITE,
-            ok: c("#12825C"),
+            ok: c("#0F7A63"),
             warn: c("#A96700"),
             warn_soft: c("#F1B45A").alpha(0.2),
             danger: c("#C3354B"),
             danger_soft: c("#C3354B").alpha(0.09),
-            logo_bg: c("#1FA96B"),
+            logo_bg: c("#34C98A"),
             logo_fg: Color::WHITE,
             shadow: Color::BLACK.alpha(0.10),
         }
