@@ -119,5 +119,4 @@ pub mod metrics {
     pub const CARD_PAD: f32 = n(7);
     pub const CARD_RADIUS: f32 = 18.0;
     pub const FIELD_H: f32 = 46.0;
-    pub const NAV_H: f32 = 62.0;
 }

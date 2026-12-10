@@ -81,6 +81,7 @@ fn demo_settings() -> Settings {
         secret_key: "demo-secret".into(),
         bucket: "rune-music".into(),
         volume: 0.85,
+        ..Settings::default()
     }
 }
 

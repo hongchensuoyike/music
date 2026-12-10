@@ -8,6 +8,60 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_BUCKET: &str = "rune-music";
 pub const DEFAULT_VOLUME: f32 = 0.85;
 
+/// Song rows and the bottom navigation are the two pieces of the phone layout that a user
+/// actually wants to tune. Both are plain points, saved with the rest of the settings.
+pub const ROW_H_MIN: i32 = 56;
+pub const ROW_H_MAX: i32 = 104;
+pub const DEFAULT_ROW_H: i32 = 72;
+pub const NAV_H_MIN: i32 = 50;
+pub const NAV_H_MAX: i32 = 84;
+pub const DEFAULT_NAV_H: i32 = 62;
+
+/// The appearance choice. Serialized as `"system"` / `"light"` / `"dark"`, so the file stays
+/// readable and a value can be edited by hand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub fn index(self) -> usize {
+        match self {
+            Appearance::System => 0,
+            Appearance::Light => 1,
+            Appearance::Dark => 2,
+        }
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        match index {
+            1 => Appearance::Light,
+            2 => Appearance::Dark,
+            _ => Appearance::System,
+        }
+    }
+
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::System => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+}
+
+fn default_row_h() -> i32 {
+    DEFAULT_ROW_H
+}
+
+fn default_nav_h() -> i32 {
+    DEFAULT_NAV_H
+}
+
 fn default_bucket() -> String {
     DEFAULT_BUCKET.into()
 }
@@ -30,6 +84,12 @@ pub struct Settings {
     pub bucket: String,
     #[serde(default = "default_volume")]
     pub volume: f32,
+    #[serde(default)]
+    pub appearance: Appearance,
+    #[serde(default = "default_row_h")]
+    pub row_h: i32,
+    #[serde(default = "default_nav_h")]
+    pub nav_h: i32,
 }
 
 impl std::fmt::Debug for Settings {
@@ -40,6 +100,9 @@ impl std::fmt::Debug for Settings {
             .field("secret_key", &"<redacted>")
             .field("bucket", &self.bucket)
             .field("volume", &self.volume)
+            .field("appearance", &self.appearance)
+            .field("row_h", &self.row_h)
+            .field("nav_h", &self.nav_h)
             .finish()
     }
 }
@@ -52,6 +115,9 @@ impl Default for Settings {
             secret_key: String::new(),
             bucket: default_bucket(),
             volume: default_volume(),
+            appearance: Appearance::System,
+            row_h: default_row_h(),
+            nav_h: default_nav_h(),
         }
     }
 }
@@ -70,6 +136,8 @@ impl Settings {
         } else {
             DEFAULT_VOLUME
         };
+        self.row_h = self.row_h.clamp(ROW_H_MIN, ROW_H_MAX);
+        self.nav_h = self.nav_h.clamp(NAV_H_MIN, NAV_H_MAX);
     }
 
     pub fn is_configured(&self) -> bool {
@@ -190,6 +258,36 @@ mod tests {
         assert_eq!(s.host(), "abc123.r2.cloudflarestorage.com");
         s.account = "https://abc123.r2.cloudflarestorage.com/".into();
         assert_eq!(s.host(), "abc123.r2.cloudflarestorage.com");
+    }
+
+    #[test]
+    fn appearance_maps_indexes_and_follows_the_system() {
+        assert_eq!(Appearance::from_index(0), Appearance::System);
+        assert_eq!(Appearance::from_index(1), Appearance::Light);
+        assert_eq!(Appearance::from_index(2), Appearance::Dark);
+        assert_eq!(Appearance::from_index(99), Appearance::System);
+        for (choice, index) in [
+            (Appearance::System, 0),
+            (Appearance::Light, 1),
+            (Appearance::Dark, 2),
+        ] {
+            assert_eq!(choice.index(), index);
+        }
+        assert!(Appearance::System.dark(true));
+        assert!(!Appearance::System.dark(false));
+        assert!(Appearance::Dark.dark(false));
+        assert!(!Appearance::Light.dark(true));
+    }
+
+    #[test]
+    fn layout_values_are_clamped_on_load() {
+        let mut s = Settings::default();
+        assert_eq!((s.row_h, s.nav_h), (DEFAULT_ROW_H, DEFAULT_NAV_H));
+        s.row_h = 10;
+        s.nav_h = 1_000;
+        s.normalize();
+        assert_eq!(s.row_h, ROW_H_MIN);
+        assert_eq!(s.nav_h, NAV_H_MAX);
     }
 
     #[test]

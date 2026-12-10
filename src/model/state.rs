@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, TextEdit, Tx, Waker};
 
 use super::lyrics::{self, Lyrics};
-use super::settings::{self, Settings};
+use super::settings::{self, Appearance, Settings};
 use super::song::{Library, Song};
 use crate::cache;
 use crate::cloud;
@@ -428,6 +428,7 @@ impl State {
             secret_key: self.form.secret.text.clone(),
             bucket: self.form.bucket.text.clone(),
             volume: self.settings.volume,
+            ..self.settings.clone()
         };
         next.normalize();
         if let Err(error) = next.validate() {
@@ -454,11 +455,44 @@ impl State {
         self.start_sync(tx);
     }
 
+    /// `system_dark` is what the platform reports; the user's choice may override it.
+    pub fn is_dark(&self, system_dark: bool) -> bool {
+        self.settings.appearance.dark(system_dark)
+    }
+
+    pub fn set_appearance(&mut self, index: usize) {
+        self.settings.appearance = Appearance::from_index(index);
+        self.persist_ui_settings();
+    }
+
+    pub fn set_row_h(&mut self, px: i32) {
+        self.settings.row_h = px.clamp(settings::ROW_H_MIN, settings::ROW_H_MAX);
+        self.persist_ui_settings();
+    }
+
+    pub fn set_nav_h(&mut self, px: i32) {
+        self.settings.nav_h = px.clamp(settings::NAV_H_MIN, settings::NAV_H_MAX);
+        self.persist_ui_settings();
+    }
+
+    /// Appearance and layout are not secrets and change without a cloud round, so they are
+    /// written straight to `settings.json`; the credentials in the same file are unchanged.
+    fn persist_ui_settings(&self) {
+        let _ = settings::save(&self.settings_path, &self.settings);
+    }
+
     pub fn clear_credentials(&mut self, tx: &mut Tx) {
         self.sync_latest.cancel();
         self.upload_latest.cancel();
         self.add.uploading = false;
-        self.settings = Settings::default();
+        // Clearing the cloud credential is not a reset of the interface: keep the look and
+        // the layout the user picked.
+        self.settings = Settings {
+            appearance: self.settings.appearance,
+            row_h: self.settings.row_h,
+            nav_h: self.settings.nav_h,
+            ..Settings::default()
+        };
         self.form = SettingsForm::from_settings(&self.settings);
         let _ = settings::save(&self.settings_path, &self.settings);
         self.conn = ConnState::Unset;

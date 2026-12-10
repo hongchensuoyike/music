@@ -144,6 +144,67 @@ fn bottom_navigation_reaches_the_phone_edge() {
 }
 
 #[test]
+fn interface_layout_changes_row_and_navigation_geometry() {
+    let (mut state, dir) = fixture();
+    state.set_row_h(96);
+    state.set_nav_h(80);
+    let mut r = rt(state);
+
+    let [_, _, _, nav_h] = r.presented("bottom-nav").unwrap().0;
+    assert!((nav_h - 80.0).abs() < 0.5, "nav is {nav_h} pt");
+    tap(&mut r, "nav/music");
+    let [_, _, _, row_h] = r.presented("song/aurora").unwrap().0;
+    assert!(row_h >= 96.0, "row is {row_h} pt");
+
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.row_h, 96);
+    assert_eq!(saved.nav_h, 80);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn interface_controls_step_and_persist_the_layout() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    let mut r = rt(state);
+    assert!(r.find("settings/appearance").is_some());
+    assert!(r.find("settings/row-h/slider").is_some());
+
+    tap(&mut r, "settings/row-h/plus");
+    assert_eq!(r.state.settings.row_h, model::settings::DEFAULT_ROW_H + 1);
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.row_h, model::settings::DEFAULT_ROW_H + 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn appearance_choice_overrides_the_system_theme() {
+    use model::settings::Appearance;
+
+    let (mut state, dir) = fixture();
+    state.set_appearance(Appearance::Dark.index());
+    assert!(state.is_dark(false));
+    state.set_appearance(Appearance::Light.index());
+    assert!(!state.is_dark(true));
+    state.set_row_h(80);
+    state.set_nav_h(70);
+
+    // Removing the R2 credential must not reset the interface.
+    let mut rt_state = rt(state);
+    rt_state.state.clear_credentials(&mut rune::Tx::default());
+    assert_eq!(rt_state.state.settings.appearance, Appearance::Light);
+    assert_eq!(rt_state.state.settings.row_h, 80);
+    assert_eq!(rt_state.state.settings.nav_h, 70);
+
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.appearance, Appearance::Light);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn keyboard_shortcuts_open_search_and_go_back() {
     let (state, dir) = fixture();
     let mut r = rt(state);

@@ -542,6 +542,7 @@ mod tests {
             secret_key: "secret".into(),
             bucket: "rune-music".into(),
             volume: 0.85,
+            ..Default::default()
         };
         let job = UploadJob {
             audio: rune::FileHandle::from_bytes("Tone.wav", wav_bytes(4_000)),

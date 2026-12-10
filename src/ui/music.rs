@@ -194,6 +194,10 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
 fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let playing = s.playing_id.as_deref() == Some(song.id.as_str()) && s.player.is_some();
+    // The cover follows the row: the row's padding (10 pt on each side) leaves the rest for
+    // the artwork. At the default 72 pt row that is the familiar 52 pt tile.
+    let row_h = s.settings.row_h as f32;
+    let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
     let label = format!("{}，{}", song.title, song.subtitle());
     row()
@@ -202,7 +206,7 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .label(label)
         .focusable(true)
         .w_full()
-        .min_h(72.0)
+        .min_h(row_h)
         .gap(metrics::n(5))
         .padding(metrics::n(5))
         .radius(16.0)
@@ -212,7 +216,7 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .press(t.line)
         .motion(rune::tok::motion::SNAPPY)
         .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
-        .child(cover_tile(song, 52.0, t))
+        .child(cover_tile(song, cover, t))
         .child(
             col()
                 .grow(1.0)
@@ -309,7 +313,7 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
     row()
         .key("bottom-nav")
         .w_full()
-        .h(metrics::NAV_H)
+        .h(s.settings.nav_h as f32)
         .px(metrics::PAD)
         .gap(metrics::n(4))
         .center_y()

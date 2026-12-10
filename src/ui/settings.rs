@@ -1,6 +1,7 @@
 use super::*;
-use rune::{el, row, text, Tx};
-use rune_kit::{Kit, Loader, TextInput};
+use rune::tok::motion;
+use rune::{col, el, row, text, Align, Tx};
+use rune_kit::{Kit, Loader, SegmentedControl, Slider, TextInput};
 
 use crate::cache;
 use crate::model::{settings as prefs, ConnState, State, SyncState};
@@ -8,6 +9,38 @@ use crate::ui::music::nav;
 
 pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     let mut items: Vec<El> = Vec::new();
+
+    items.push(section(t, "界面"));
+    items.push(
+        card(t)
+            .key("settings/appearance")
+            .gap(metrics::n(3))
+            .child(field_label(t, "外观"))
+            .child(
+                SegmentedControl::new(
+                    &["跟随系统", "浅色", "深色"],
+                    Some(s.settings.appearance.index()),
+                )
+                .label("外观")
+                .width(None)
+                .on_pick(|s: &mut State, picked, _| s.set_appearance(picked))
+                .build(k),
+            )
+            .child(
+                text("选择浅色或深色会覆盖系统外观；跟随系统时随系统切换。")
+                    .font(CAPTION)
+                    .color(t.muted)
+                    .w_full()
+                    .wrap(),
+            ),
+    );
+    items.push(
+        card(t)
+            .key("settings/layout")
+            .gap(metrics::n(3))
+            .child(field_label(t, "布局"))
+            .children(layout_rows(s, t, k)),
+    );
 
     items.push(section(t, "CLOUDFLARE R2"));
     items.push(status_card(s, t, k));
@@ -236,4 +269,144 @@ fn relative_time(ms: i64) -> String {
     } else {
         format!("{} 天前", delta / 86_400_000)
     }
+}
+
+fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
+    vec![
+        px_row(
+            t,
+            k,
+            "settings/row-h",
+            "歌曲行高",
+            s.settings.row_h,
+            prefs::ROW_H_MIN,
+            prefs::ROW_H_MAX,
+            |s: &State| s.settings.row_h,
+            State::set_row_h,
+        ),
+        divider(t),
+        px_row(
+            t,
+            k,
+            "settings/nav-h",
+            "底部导航高度",
+            s.settings.nav_h,
+            prefs::NAV_H_MIN,
+            prefs::NAV_H_MAX,
+            |s: &State| s.settings.nav_h,
+            State::set_nav_h,
+        ),
+    ]
+}
+
+/// One layout row: a label, steppers and a slider with a one-point step, plus the value.
+#[allow(clippy::too_many_arguments)] // label, range, getter and setter for one row
+fn px_row<G, F>(
+    t: &AppTheme,
+    k: &Kit,
+    key: &str,
+    label: &str,
+    value: i32,
+    min: i32,
+    max: i32,
+    get: G,
+    set: F,
+) -> El
+where
+    G: Fn(&State) -> i32 + Copy + 'static,
+    F: Fn(&mut State, i32) + Clone + 'static,
+{
+    let dec = set.clone();
+    let dec_get = get;
+    let inc = set.clone();
+    let inc_get = get;
+    let change = set;
+    col()
+        .key(key)
+        .w_full()
+        .gap(metrics::n(3))
+        .child(
+            text(label.to_string())
+                .font(BODY)
+                .color(t.text)
+                .w_full()
+                .truncate(),
+        )
+        .child(
+            row()
+                .key(format!("{key}/controls"))
+                .w_full()
+                .gap(metrics::n(3))
+                .center_y()
+                .child(step_button(
+                    t,
+                    format!("{key}/minus"),
+                    "−",
+                    format!("{label} −"),
+                    move |s: &mut State| {
+                        let next = (dec_get(s) - 1).clamp(min, max);
+                        dec(s, next);
+                    },
+                ))
+                .child(
+                    col().grow(1.0).min_w(0.0).child(
+                        Slider::new(format!("{key}/slider"), value as f32)
+                            .range(min as f32..=max as f32)
+                            .step(1.0)
+                            .label(label.to_string())
+                            .hide_label()
+                            .value_text(format!("{value} pt"))
+                            .fill()
+                            .on_change(move |s: &mut State, next, _done| {
+                                change(s, (next.round() as i32).clamp(min, max));
+                            })
+                            .build(k),
+                    ),
+                )
+                .child(step_button(
+                    t,
+                    format!("{key}/plus"),
+                    "+",
+                    format!("{label} +"),
+                    move |s: &mut State| {
+                        let next = (inc_get(s) + 1).clamp(min, max);
+                        inc(s, next);
+                    },
+                ))
+                .child(
+                    text(format!("{value} pt"))
+                        .key(format!("{key}/value"))
+                        .font(CAPTION)
+                        .color(t.muted)
+                        .w(42.0)
+                        .align(Align::End),
+                ),
+        )
+}
+
+fn step_button<F>(
+    t: &AppTheme,
+    key: impl Into<String>,
+    glyph: &str,
+    label: impl Into<String>,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(28.0, 28.0)
+        .radius(9.0)
+        .center()
+        .fill(t.surface_2)
+        .border(1.0, t.line_strong)
+        .hover(t.surface)
+        .press(t.line)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(text(glyph.to_string()).font(CAPTION).color(t.text))
 }

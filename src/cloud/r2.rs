@@ -664,6 +664,7 @@ mod tests {
             secret_key: "test-secret".into(),
             bucket: "rune-music".into(),
             volume: 0.85,
+            ..Default::default()
         };
         let client = R2Client::new(R2Config::from_settings(&settings).unwrap());
         let project = client.ensure_project().unwrap();

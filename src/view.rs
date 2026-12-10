@@ -7,7 +7,7 @@ use crate::theme::{self, metrics, AppTheme};
 use crate::ui;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = cx.system_dark();
+    let dark = s.is_dark(cx.system_dark());
     let t = theme::theme(dark);
     let k = theme::kit(dark);
     cx.caption_color(t.text);
