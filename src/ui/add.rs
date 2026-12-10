@@ -182,6 +182,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
         .children(footer_items);
 
     screen(
+        s,
         "add",
         Some(header(s, t, "添加音乐", None, true)),
         body(items),

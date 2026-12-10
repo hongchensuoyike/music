@@ -11,7 +11,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme::theme(dark);
     let k = theme::kit(dark);
     cx.caption_color(t.text);
-    let safe = cx.safe_area();
 
     let screen = match s.screen {
         Screen::Music => ui::music::music(s, &t, &k),
@@ -25,11 +24,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
-        // The platform safe area keeps the content clear of a status bar; the layout
-        // preference is an extra gap on top of it, so the desktop window gets the same
-        // control as a phone.
-        .pt(safe[0] + s.settings.top_pad as f32)
-        .pb(safe[2])
         .on_layout_tx(|s: &mut State, [_, _, w, h], tx: &mut rune::Tx| {
             if cfg!(target_arch = "wasm32") || s.mobile || h <= 0.0 {
                 return;

@@ -177,8 +177,12 @@ fn interface_layout_changes_row_and_navigation_geometry() {
         (header_y - 24.0).abs() < 0.5,
         "header starts at {header_y} pt"
     );
-    let [_, _, _, nav_h] = r.presented("bottom-nav").unwrap().0;
+    let [_, nav_y, _, nav_h] = r.presented("bottom-nav").unwrap().0;
     assert!((nav_h - 80.0).abs() < 0.5, "nav is {nav_h} pt");
+    assert!(
+        (nav_y + nav_h - (PHONE_H + TITLEBAR_H)).abs() < 0.5,
+        "top spacing must not lift the nav off the window edge"
+    );
     tap(&mut r, "nav/music");
     let [_, _, _, row_h] = r.presented("song/aurora").unwrap().0;
     assert!(row_h >= 96.0, "row is {row_h} pt");

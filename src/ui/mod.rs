@@ -27,22 +27,38 @@ pub const TIME: TextStyle = TextStyle::new(11.0, 500.0).mono();
 
 pub const BODY_GAP: f32 = metrics::PAD;
 
-pub fn screen(name: &'static str, header: Option<El>, body: El, footer: Option<El>) -> El {
+pub fn screen(
+    s: &State,
+    name: &'static str,
+    header: Option<El>,
+    body: El,
+    footer: Option<El>,
+) -> El {
+    // The top distance is the user's setting, not the platform's safe area: the header and
+    // the scrolling body start exactly that far from the window top (or from the desktop
+    // titlebar). The footer stays pinned to the window's bottom edge, so a larger top gap
+    // gives a shorter page rather than lifting the navigation bar.
+    let mut content = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .pt(s.settings.top_pad as f32);
+    if let Some(header) = header {
+        content = content.child(header);
+    }
+    content = content.child(body);
+
     let mut root = col()
         .key(format!("screen/{name}"))
         .w_full()
         .grow(1.0)
-        .min_h(0.0);
-    if let Some(header) = header {
-        root = root.child(header);
-    }
-    root = root.child(body);
+        .min_h(0.0)
+        .child(content);
     if let Some(footer) = footer {
         root = root.child(footer);
     }
     root
 }
-
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
     let mut children: Vec<El> = children.into_iter().collect();
     children.push(
@@ -585,14 +601,14 @@ pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
     // A small curated set of gradients instead of a raw hue: every cover reads as a
     // deliberate piece of artwork rather than muddy HSL.
     const COVERS: [(u32, u32); 8] = [
-        (0x7C3AED, 0x4C1D95),
-        (0x0EA5E9, 0x0C4A6E),
-        (0x10B981, 0x064E3B),
-        (0xF43F5E, 0x881337),
-        (0xF59E0B, 0x78350F),
-        (0x8B5CF6, 0x5B21B6),
+        (0x4BD68C, 0x0C8358),
+        (0x2DD4BF, 0x115E59),
+        (0x84CC16, 0x3F6212),
+        (0x34D399, 0x065F46),
+        (0x22D3EE, 0x155E75),
+        (0xA3E635, 0x4D7C0F),
         (0x14B8A6, 0x134E4A),
-        (0xEC4899, 0x831843),
+        (0x65A30D, 0x365314),
     ];
     let pair = COVERS[(hue_of(&song.id) as usize) % COVERS.len()];
     let mut c1 = rgb(pair.0);

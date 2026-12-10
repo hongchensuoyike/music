@@ -175,7 +175,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
     footer = footer.child(nav(s, t));
 
-    screen("music", Some(header), body(blocks), Some(footer))
+    screen(s, "music", Some(header), body(blocks), Some(footer))
 }
 
 fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {

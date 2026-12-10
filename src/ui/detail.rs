@@ -9,6 +9,7 @@ const TRACK_W: f32 = 262.0;
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
         return screen(
+            s,
             "detail",
             Some(header(s, t, "正在播放", None, true)),
             body(vec![empty(
@@ -39,6 +40,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let lyrics = lyrics_block(s, t);
     let controls = controls(s, t, k);
     screen(
+        s,
         "detail",
         Some(header(s, t, "正在播放", Some(trash), true)),
         col()

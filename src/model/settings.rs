@@ -16,11 +16,12 @@ pub const DEFAULT_ROW_H: i32 = 72;
 pub const NAV_H_MIN: i32 = 50;
 pub const NAV_H_MAX: i32 = 84;
 pub const DEFAULT_NAV_H: i32 = 62;
-/// Extra space between the window's own chrome (a desktop titlebar, or the platform safe
-/// area on a phone) and the page content.
+/// The distance from the window top (or the desktop titlebar's bottom edge) to the page
+/// content. The platform safe area is deliberately not added on top: this value is the one
+/// and only control, so what the slider says is exactly where the content starts.
 pub const TOP_PAD_MIN: i32 = 0;
-pub const TOP_PAD_MAX: i32 = 64;
-pub const DEFAULT_TOP_PAD: i32 = 0;
+pub const TOP_PAD_MAX: i32 = 200;
+pub const DEFAULT_TOP_PAD: i32 = 50;
 
 /// The appearance choice. Serialized as `"system"` / `"light"` / `"dark"`, so the file stays
 /// readable and a value can be edited by hand.
@@ -300,6 +301,7 @@ mod tests {
             (s.row_h, s.nav_h, s.top_pad),
             (DEFAULT_ROW_H, DEFAULT_NAV_H, DEFAULT_TOP_PAD)
         );
+        assert_eq!(s.top_pad, 50);
         s.row_h = 10;
         s.nav_h = 1_000;
         s.top_pad = 1_000;

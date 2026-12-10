@@ -187,7 +187,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             ),
     );
 
-    screen("settings", None, body(items), Some(nav(s, t)))
+    screen(s, "settings", None, body(items), Some(nav(s, t)))
 }
 
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
@@ -272,7 +272,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             t,
             k,
             "settings/top-pad",
-            "顶部留白",
+            "距顶部高度",
             s.settings.top_pad,
             prefs::TOP_PAD_MIN,
             prefs::TOP_PAD_MAX,
