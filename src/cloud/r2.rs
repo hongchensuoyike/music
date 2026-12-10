@@ -255,12 +255,7 @@ impl R2Client {
         let url = format!("{}://{}{}", self.config.scheme, self.config.host, path);
         let payload = body.unwrap_or(&[]);
         let payload_hash = hex(&Sha256::digest(payload));
-        let now = utc_now();
-        let amz_date = format!(
-            "{:04}{:02}{:02}T{:02}:{:02}:{:02}Z",
-            now.year, now.month, now.day, now.hour, now.minute, now.second
-        );
-        let date = format!("{:04}{:02}{:02}", now.year, now.month, now.day);
+        let (amz_date, date) = amz_timestamp(&utc_now());
         let headers: Vec<(&str, String)> = {
             let mut headers = vec![
                 ("host", self.config.host.clone()),
@@ -458,6 +453,19 @@ fn encode_segment(segment: &str) -> String {
         }
     }
     out
+}
+
+/// SigV4 timestamps use the ISO 8601 basic format: no separators inside the time part.
+/// `20261210T182345Z` parses; `20261210T18:23:45Z` makes R2 answer
+/// `400 InvalidArgument: Date provided in 'x-amz-date' header didn't parse successfully`,
+/// which then reads like a credential or bucket problem to the user.
+fn amz_timestamp(now: &Utc) -> (String, String) {
+    let amz_date = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        now.year, now.month, now.day, now.hour, now.minute, now.second
+    );
+    let date = format!("{:04}{:02}{:02}", now.year, now.month, now.day);
+    (amz_date, date)
 }
 
 struct Utc {
@@ -690,6 +698,24 @@ mod tests {
             .unwrap()
             .is_none());
     }
+
+    /// R2 rejects a timestamp with colons (`400 InvalidArgument`), so the header format
+    /// itself is pinned here: compact AWS date, and no separators inside the time.
+    #[test]
+    fn amz_timestamps_are_compact() {
+        let (amz_date, date) = amz_timestamp(&utc_from_unix(0));
+        assert_eq!(
+            (amz_date.as_str(), date.as_str()),
+            ("19700101T000000Z", "19700101")
+        );
+        let (amz_date, date) = amz_timestamp(&utc_from_unix(1_796_926_934));
+        assert_eq!(
+            (amz_date.as_str(), date.as_str()),
+            ("20261210T182214Z", "20261210")
+        );
+        assert!(!amz_date.contains(':'));
+    }
+
     #[test]
     fn unix_epoch_is_1970() {
         let utc = utc_from_unix(0);
