@@ -1019,3 +1019,43 @@ fn the_record_turns_while_playing_and_holds_its_place_when_paused() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The arm is cued off the record while paused: the stylus parks at the rim instead of sitting
+/// over the label, and playing brings it back onto the grooves.
+#[test]
+fn the_tonearm_parks_at_the_rim_when_paused() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    // Read the authored arm angle directly: the poll would stop a headless silent player and
+    // re-park the arm before the spring lands.
+    r.poll = None;
+    let arm = |r: &Runtime<State>| {
+        r.presented_pose("song/record/arm")
+            .expect("the tonearm")
+            .rotation()
+    };
+    let parked = arm(&r);
+    assert!(
+        parked < -1.0,
+        "a paused record parks the stylus at the rim ({parked} rad)"
+    );
+
+    r.update(|s, _| s.playing = true);
+    r.frame(0.0);
+    r.settle_all();
+    assert!(
+        arm(&r).abs() < 1e-3,
+        "playing lowers the stylus onto the record ({})",
+        arm(&r)
+    );
+
+    r.update(|s, _| s.playing = false);
+    r.frame(0.0);
+    r.settle_all();
+    assert!(
+        (arm(&r) - parked).abs() < 1e-3,
+        "pausing parks the stylus at the rim again ({})",
+        arm(&r)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
