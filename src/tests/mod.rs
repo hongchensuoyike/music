@@ -147,6 +147,16 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     assert!(r.find("song/preview/1").is_some());
     assert!(r.find("song/preview/2").is_some());
 
+    // The preview is bare text: it keeps the 12 pt page inset on both sides instead of
+    // running off the right edge as a full-width card would with margins.
+    let [x, _, w, _] = r.presented("song/lyrics-preview").unwrap().0;
+    assert!((x - 12.0).abs() < 0.5, "preview starts at {x} pt");
+    assert!(
+        (x + w - (PHONE_W - 12.0)).abs() < 0.5,
+        "preview ends at {} pt in a {PHONE_W} pt window",
+        x + w
+    );
+
     tap(&mut r, "song/lyrics-preview");
     assert!(r.find("screen/lyrics").is_some());
     assert!(r.find("song/lyrics-body").is_some());

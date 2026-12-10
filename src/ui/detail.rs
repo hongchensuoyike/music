@@ -466,23 +466,17 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         }
     }
 
+    // Bare lines, not a card: the 12 pt page inset on both sides is the only chrome. The
+    // surrounding block is still the button, so the whole strip opens the lyrics page.
     col()
         .key("song/lyrics-preview")
         .role("button")
         .label(crate::t!("detail.lyrics_open"))
         .focusable(true)
-        .w_full()
         .gap(metrics::n(1))
         .py(metrics::n(5))
-        .px(metrics::GAP)
         .mx(metrics::PAD)
         .mb(metrics::GAP)
-        .radius(16.0)
-        .fill(t.surface)
-        .border(1.0, t.line)
-        .hover(t.surface_2)
-        .press(t.line)
-        .motion(rune::tok::motion::SNAPPY)
         .on_press(|s: &mut State, tx: &mut Tx| {
             s.screen = Screen::Lyrics;
             s.center_lyric(tx);
