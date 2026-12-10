@@ -475,6 +475,11 @@ impl State {
         self.persist_ui_settings();
     }
 
+    pub fn set_top_pad(&mut self, px: i32) {
+        self.settings.top_pad = px.clamp(settings::TOP_PAD_MIN, settings::TOP_PAD_MAX);
+        self.persist_ui_settings();
+    }
+
     /// Appearance and layout are not secrets and change without a cloud round, so they are
     /// written straight to `settings.json`; the credentials in the same file are unchanged.
     fn persist_ui_settings(&self) {
@@ -491,6 +496,7 @@ impl State {
             appearance: self.settings.appearance,
             row_h: self.settings.row_h,
             nav_h: self.settings.nav_h,
+            top_pad: self.settings.top_pad,
             ..Settings::default()
         };
         self.form = SettingsForm::from_settings(&self.settings);

@@ -271,6 +271,18 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
         px_row(
             t,
             k,
+            "settings/top-pad",
+            "顶部留白",
+            s.settings.top_pad,
+            prefs::TOP_PAD_MIN,
+            prefs::TOP_PAD_MAX,
+            |s: &State| s.settings.top_pad,
+            State::set_top_pad,
+        ),
+        divider(t),
+        px_row(
+            t,
+            k,
             "settings/row-h",
             "歌曲行高",
             s.settings.row_h,

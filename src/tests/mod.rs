@@ -144,12 +144,39 @@ fn bottom_navigation_reaches_the_phone_edge() {
 }
 
 #[test]
+fn navigation_tabs_are_icon_only_and_fill_the_bar() {
+    let (state, dir) = fixture();
+    let r = rt(state);
+    let [_, _, _, nav_h] = r.presented("bottom-nav").unwrap().0;
+    let [mx, _, mw, mh] = r.presented("nav/music").unwrap().0;
+    let [sx, _, sw, sh] = r.presented("nav/settings").unwrap().0;
+    assert!(
+        (mh - nav_h).abs() < 0.5,
+        "music tab is {mh} pt in a {nav_h} pt bar"
+    );
+    assert!(
+        (sh - nav_h).abs() < 0.5,
+        "settings tab is {sh} pt in a {nav_h} pt bar"
+    );
+    assert!((mw - sw).abs() < 0.5, "tabs do not split the bar");
+    assert!(sx >= mx + mw, "settings tab overlaps the music tab");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn interface_layout_changes_row_and_navigation_geometry() {
     let (mut state, dir) = fixture();
     state.set_row_h(96);
     state.set_nav_h(80);
+    state.set_top_pad(24);
     let mut r = rt(state);
 
+    // Headless runs have no desktop titlebar, so the extra top gap is the whole offset.
+    let [_, header_y, _, _] = r.presented("music/header").unwrap().0;
+    assert!(
+        (header_y - 24.0).abs() < 0.5,
+        "header starts at {header_y} pt"
+    );
     let [_, _, _, nav_h] = r.presented("bottom-nav").unwrap().0;
     assert!((nav_h - 80.0).abs() < 0.5, "nav is {nav_h} pt");
     tap(&mut r, "nav/music");
@@ -160,6 +187,7 @@ fn interface_layout_changes_row_and_navigation_geometry() {
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved.row_h, 96);
     assert_eq!(saved.nav_h, 80);
+    assert_eq!(saved.top_pad, 24);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -169,6 +197,7 @@ fn interface_controls_step_and_persist_the_layout() {
     state.screen = Screen::Settings;
     let mut r = rt(state);
     assert!(r.find("settings/appearance").is_some());
+    assert!(r.find("settings/top-pad/slider").is_some());
     assert!(r.find("settings/row-h/slider").is_some());
 
     tap(&mut r, "settings/row-h/plus");
@@ -190,6 +219,7 @@ fn appearance_choice_overrides_the_system_theme() {
     assert!(!state.is_dark(true));
     state.set_row_h(80);
     state.set_nav_h(70);
+    state.set_top_pad(12);
 
     // Removing the R2 credential must not reset the interface.
     let mut rt_state = rt(state);
@@ -197,6 +227,7 @@ fn appearance_choice_overrides_the_system_theme() {
     assert_eq!(rt_state.state.settings.appearance, Appearance::Light);
     assert_eq!(rt_state.state.settings.row_h, 80);
     assert_eq!(rt_state.state.settings.nav_h, 70);
+    assert_eq!(rt_state.state.settings.top_pad, 12);
 
     let saved: model::settings::Settings =
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();

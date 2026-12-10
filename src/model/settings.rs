@@ -16,6 +16,11 @@ pub const DEFAULT_ROW_H: i32 = 72;
 pub const NAV_H_MIN: i32 = 50;
 pub const NAV_H_MAX: i32 = 84;
 pub const DEFAULT_NAV_H: i32 = 62;
+/// Extra space between the window's own chrome (a desktop titlebar, or the platform safe
+/// area on a phone) and the page content.
+pub const TOP_PAD_MIN: i32 = 0;
+pub const TOP_PAD_MAX: i32 = 64;
+pub const DEFAULT_TOP_PAD: i32 = 0;
 
 /// The appearance choice. Serialized as `"system"` / `"light"` / `"dark"`, so the file stays
 /// readable and a value can be edited by hand.
@@ -62,6 +67,10 @@ fn default_nav_h() -> i32 {
     DEFAULT_NAV_H
 }
 
+fn default_top_pad() -> i32 {
+    DEFAULT_TOP_PAD
+}
+
 fn default_bucket() -> String {
     DEFAULT_BUCKET.into()
 }
@@ -90,6 +99,8 @@ pub struct Settings {
     pub row_h: i32,
     #[serde(default = "default_nav_h")]
     pub nav_h: i32,
+    #[serde(default = "default_top_pad")]
+    pub top_pad: i32,
 }
 
 impl std::fmt::Debug for Settings {
@@ -103,6 +114,7 @@ impl std::fmt::Debug for Settings {
             .field("appearance", &self.appearance)
             .field("row_h", &self.row_h)
             .field("nav_h", &self.nav_h)
+            .field("top_pad", &self.top_pad)
             .finish()
     }
 }
@@ -118,6 +130,7 @@ impl Default for Settings {
             appearance: Appearance::System,
             row_h: default_row_h(),
             nav_h: default_nav_h(),
+            top_pad: default_top_pad(),
         }
     }
 }
@@ -138,6 +151,7 @@ impl Settings {
         };
         self.row_h = self.row_h.clamp(ROW_H_MIN, ROW_H_MAX);
         self.nav_h = self.nav_h.clamp(NAV_H_MIN, NAV_H_MAX);
+        self.top_pad = self.top_pad.clamp(TOP_PAD_MIN, TOP_PAD_MAX);
     }
 
     pub fn is_configured(&self) -> bool {
@@ -282,12 +296,17 @@ mod tests {
     #[test]
     fn layout_values_are_clamped_on_load() {
         let mut s = Settings::default();
-        assert_eq!((s.row_h, s.nav_h), (DEFAULT_ROW_H, DEFAULT_NAV_H));
+        assert_eq!(
+            (s.row_h, s.nav_h, s.top_pad),
+            (DEFAULT_ROW_H, DEFAULT_NAV_H, DEFAULT_TOP_PAD)
+        );
         s.row_h = 10;
         s.nav_h = 1_000;
+        s.top_pad = 1_000;
         s.normalize();
         assert_eq!(s.row_h, ROW_H_MIN);
         assert_eq!(s.nav_h, NAV_H_MAX);
+        assert_eq!(s.top_pad, TOP_PAD_MAX);
     }
 
     #[test]

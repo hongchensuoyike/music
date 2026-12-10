@@ -14,7 +14,7 @@
 | 音乐 | 左上角添加按钮、右上角搜索按钮、歌曲列表、可选的迷你播放条 |
 | 歌曲详情 | 顶部封面 / 歌名 / 艺术家 / 歌词信息；中间滚动歌词并跟随播放高亮；底部进度条、上一首、播放/暂停、下一首、静音 |
 | 添加音乐 | 选择音频、封面、`.lrc` 歌词，填写歌名/艺术家，上传到 R2 |
-| 设置 | 无标题栏，直接是内容：界面（外观、歌曲行高、底部导航高度）、R2 凭据（账户 ID 或 S3 Endpoint、Access Key ID、Secret Access Key、存储桶）、连接状态、立即同步、本地缓存统计与清理 |
+| 设置 | 无标题栏，直接是内容：界面（外观、顶部留白、歌曲行高、底部导航高度）、R2 凭据（账户 ID 或 S3 Endpoint、Access Key ID、Secret Access Key、存储桶）、连接状态、立即同步、本地缓存统计与清理 |
 
 ## 数据在哪里
 
@@ -36,7 +36,7 @@ songs/<id>/lyrics.lrc                 # 歌词（可选）
 本机（`%APPDATA%\Rune Music`、`~/.local/share/Rune Music`，Android 是应用私有目录）：
 
 ```
-settings.json         # 凭据 + 音量 + 界面偏好（外观、行高、导航高度）
+settings.json         # 凭据 + 音量 + 界面偏好（外观、顶部留白、行高、导航高度）
 library.json          # 本地歌曲列表
 cache/<id>/audio.*    # 完整音频缓存
 cache/<id>/cover.*    # 完整封面缓存
@@ -63,7 +63,7 @@ cache/<id>/lyrics.lrc # 完整歌词缓存
    - 只读写对象：`Object Read & Write`。
    - 想让应用自动创建存储桶：`Admin Read & Write`。
 2. 记下 **Access Key ID**、**Secret Access Key**，以及账户首页的 **Account ID**。
-3. 在应用的「设置 → 界面」里可先选外观（跟随系统 / 浅色 / 深色），并调整歌曲行高和底部导航高度；
+3. 在应用的「设置 → 界面」里可先选外观（跟随系统 / 浅色 / 深色），并调整顶部留白、歌曲行高和底部导航高度；
    这些偏好会立刻生效并保存到本机。
 4. 在「设置 → CLOUDFLARE R2」里填入：
    - `账户 ID 或 S3 Endpoint`：`abc123...` 或 `https://abc123.r2.cloudflarestorage.com`
