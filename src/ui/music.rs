@@ -32,13 +32,15 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         false,
     );
 
+    // The bar's own height is the 12 pt rhythm plus one icon button: the buttons keep 12 pt to
+    // the window top, and the page body's 12 pt top inset spaces them from the first block.
     let header = row()
         .key("music/header")
         .w_full()
-        .h(76.0)
+        .h(metrics::GAP + 34.0)
         .px(metrics::PAD)
         .gap(metrics::GAP)
-        .center_y()
+        .items_end()
         .child(add)
         .child(el().grow(1.0))
         .child(search);

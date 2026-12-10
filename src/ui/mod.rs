@@ -86,7 +86,7 @@ pub fn header(
     let mut content = row()
         .key("header/content")
         .w_full()
-        .h_full()
+        .h(38.0)
         .center_y()
         .gap(metrics::GAP)
         .px(metrics::PAD);
@@ -116,7 +116,14 @@ pub fn header(
         content = content.child(trailing);
     }
     let _ = s;
-    row().key("header").w_full().h(58.0).child(content)
+    // Same rhythm as the music bar: one icon-button row, 12 pt from the top, with the page's
+    // own 12 pt inset below it.
+    row()
+        .key("header")
+        .w_full()
+        .h(metrics::GAP + 38.0)
+        .items_end()
+        .child(content)
 }
 
 pub fn icon_button<F>(t: &AppTheme, icon: El, key: &str, label: impl Into<String>, on: F) -> El
