@@ -12,6 +12,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music-search", scene_search),
     ("music-playing", scene_playing),
     ("detail", scene_detail),
+    ("detail-hold", scene_detail_hold),
     ("detail-sleep", scene_detail_sleep),
     ("add", scene_add),
     ("settings", scene_settings),
@@ -63,6 +64,16 @@ pub(crate) fn scene_detail(s: &mut State) {
     s.position_ms = 16_000;
     s.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
     s.lyric_index = s.lyrics.index_at(s.position_ms);
+}
+
+/// The three-second hold after the user scrolls the lyrics: the countdown pill is visible and
+/// playback does not re-centre the active line.
+pub(crate) fn scene_detail_hold(s: &mut State) {
+    scene_detail(s);
+    s.playing = true;
+    s.clock = 0.0;
+    s.lyric_hold_until = crate::model::LYRIC_HOLD_SECS;
+    s.lyric_hold_shown = 3;
 }
 
 pub(crate) fn scene_detail_sleep(s: &mut State) {

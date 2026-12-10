@@ -1,11 +1,9 @@
 use super::*;
-use rune::{col, el, row, text, Drag, Phase, Tx};
+use rune::{col, el, row, text, Drag, Phase, ScrollPos, ScrollSource, Tx};
 use rune_kit::{Kit, Loader};
 
 use crate::model::settings::RepeatMode;
 use crate::model::{time_text, State};
-
-const TRACK_W: f32 = 262.0;
 
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
@@ -214,25 +212,45 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
         children.push(el().key("song/lyrics-top").w_full().h(54.0).a11y_hidden());
         for (index, line) in s.lyrics.lines.iter().enumerate() {
             let active = s.lyric_index == Some(index);
-            children.push(
-                text(line.text.clone())
-                    .key(format!("song/lyric/{index}"))
-                    .font(rune::TextStyle::new(
-                        if active { 18.0 } else { 15.5 },
-                        if active { 620.0 } else { 450.0 },
+            let mut row_line = row()
+                .key(format!("song/lyric/{index}"))
+                .w_full()
+                .min_h(36.0)
+                .gap(0.0)
+                .px(metrics::n(4))
+                .py(metrics::n(2))
+                .radius(10.0)
+                .center_y();
+            if s.lyrics.timed {
+                // A timed line is a seek target: tapping it plays from its timestamp.
+                row_line = row_line
+                    .role("button")
+                    .label(crate::tf!(
+                        "detail.lyric_jump",
+                        &[("time", &time_text(line.at_ms))]
                     ))
-                    .color(if active {
-                        t.brand
-                    } else if s.lyrics.timed {
-                        t.muted
-                    } else {
-                        t.text
-                    })
-                    .w_full()
-                    .wrap()
-                    .min_h(36.0)
-                    .py(metrics::n(2))
-                    .opacity(if active || !s.lyrics.timed { 1.0 } else { 0.72 }),
+                    .hover(t.surface_2)
+                    .press(t.line)
+                    .on_press(move |s: &mut State, tx: &mut Tx| s.seek_to_line(index, tx));
+            }
+            children.push(
+                row_line.child(
+                    text(line.text.clone())
+                        .font(rune::TextStyle::new(
+                            if active { 18.0 } else { 15.5 },
+                            if active { 620.0 } else { 450.0 },
+                        ))
+                        .color(if active {
+                            t.brand
+                        } else if s.lyrics.timed {
+                            t.muted
+                        } else {
+                            t.text
+                        })
+                        .w_full()
+                        .wrap()
+                        .opacity(if active || !s.lyrics.timed { 1.0 } else { 0.72 }),
+                ),
             );
         }
         children.push(
@@ -242,7 +260,10 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
                 .a11y_hidden(),
         );
     }
-    col()
+
+    let scroll_y = s.lyric_scroll_y.clone();
+    let scroll_events = s.lyric_scroll_events.clone();
+    let body = col()
         .key("song/lyrics-body")
         .w_full()
         .grow(1.0)
@@ -250,7 +271,82 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
         .scroll(Default::default())
         .gap(metrics::n(2))
         .px(metrics::PAD)
-        .child(col().w_full().children(children))
+        .on_scroll_offset(move |at: ScrollPos| {
+            scroll_y.set(at.offset[1]);
+            // Programmatic centring must not start the hold: only the user's own wheel, pan
+            // or fling does.
+            if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum) {
+                scroll_events.set(scroll_events.get() + 1.0);
+            }
+        })
+        .child(col().w_full().children(children));
+
+    let mut area = col()
+        .key("song/lyrics")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        // A mouse has no touch pan: claim vertical drags that start on a lyric line and move
+        // the viewport by hand. Touch keeps the viewport's own momentum pan.
+        .claims_drag_axis(false)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
+            Phase::Down => d.data = s.lyric_scroll_y.get(),
+            Phase::Move => {
+                // Renew the hold about twice a second rather than on every frame: the pill's
+                // whole seconds are all the view reads, so the other frames are live-only.
+                let renew =
+                    s.playing && s.lyric_hold_until < s.clock + crate::model::LYRIC_HOLD_SECS - 0.5;
+                if renew {
+                    s.note_lyric_scroll();
+                }
+                tx.scroll_to_instant("song/lyrics-body", 0.0, d.data - d.dy);
+                if !renew {
+                    tx.live_only();
+                }
+            }
+            Phase::Up => {}
+        })
+        .child(body);
+
+    let remaining = s.lyric_hold_remaining();
+    if remaining > 0 {
+        area = area.child(
+            // A transparent strip pinned over the bottom edge; inert so a press still reaches
+            // the lyric lines under it.
+            row()
+                .key("song/lyrics-hold")
+                .pin(Some(0.0), None, Some(0.0), Some(metrics::GAP))
+                .h(24.0)
+                .justify_center()
+                .items_center()
+                .inert()
+                .child(
+                    row()
+                        .role("status")
+                        .label(crate::tf!(
+                            "detail.lyrics_return",
+                            &[("seconds", &remaining.to_string())]
+                        ))
+                        .h(24.0)
+                        .px(metrics::GAP)
+                        .radius(12.0)
+                        .gap(metrics::n(4))
+                        .center_y()
+                        .fill(t.surface_2)
+                        .border(1.0, t.line)
+                        .child(icons::lyrics(13.0, t.muted))
+                        .child(
+                            text(crate::tf!(
+                                "detail.lyrics_return",
+                                &[("seconds", &remaining.to_string())]
+                            ))
+                            .font(CAPTION)
+                            .color(t.muted),
+                        ),
+                ),
+        );
+    }
+    area
 }
 
 fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
@@ -262,20 +358,33 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     let track = row()
         .key("song/progress")
         .w_full()
-        .h(22.0)
+        .h(28.0)
         .center_y()
-        .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut Tx| {
-            if matches!(d.phase, Phase::Down | Phase::Move) {
-                s.seek_fraction((d.x / TRACK_W).clamp(0.0, 1.0));
+        // A finger scrubs from where it lands; the fraction is the element's own width, so the
+        // ends of the bar are really 0% and 100%.
+        .touch_drags_at_once()
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            if matches!(d.phase, Phase::Down | Phase::Move) && d.w > 0.0 {
+                s.seek_fraction((d.x / d.w).clamp(0.0, 1.0), tx);
             }
         })
         .child(
-            row()
-                .w_full()
-                .h(4.0)
-                .radius(2.0)
-                .fill(t.line_strong)
-                .child(row().h_full().radius(2.0).fill(t.brand).w_frac(fraction)),
+            row().w_full().h(4.0).radius(2.0).fill(t.line_strong).child(
+                row()
+                    .h_full()
+                    .radius(2.0)
+                    .fill(t.brand)
+                    .w_frac(fraction)
+                    .child(
+                        // Centred on the played end, half a thumb out at both extremes.
+                        el().key("song/progress-thumb")
+                            .absolute(-5.0, -3.0)
+                            .size(10.0, 10.0)
+                            .radius(5.0)
+                            .fill(t.brand)
+                            .border(2.0, t.surface),
+                    ),
+            ),
         );
 
     let mut play_child = if loading {

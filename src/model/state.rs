@@ -1,11 +1,12 @@
 use std::path::PathBuf;
 
-use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, TextEdit, Tx, Waker};
+use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, TextEdit, Tx, Waker};
 
 use super::lyrics::{self, Lyrics};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
+use super::LYRIC_HOLD_SECS;
 use crate::cache;
 use crate::cloud;
 
@@ -133,6 +134,17 @@ pub struct State {
     pub playing: bool,
     pub lyrics: Lyrics,
     pub lyric_index: Option<usize>,
+    /// After the user scrolls the lyrics, playback stops re-centring them for
+    /// [`LYRIC_HOLD_SECS`]; this is the app-clock deadline. `clock` is the last poll's time,
+    /// so the view can draw the remaining seconds without a second clock.
+    pub lyric_hold_until: f64,
+    pub lyric_hold_shown: u32,
+    pub clock: f64,
+    /// The lyrics viewport's scroll offset and a counter of user-driven scrolls (wheel, touch
+    /// pan, momentum). The view's scroll observer writes them; poll reads them.
+    pub lyric_scroll_y: Live<f32>,
+    pub lyric_scroll_events: Live<f32>,
+    pub lyric_scroll_seen: f32,
     pub cover_image: Option<Image>,
     pub image_cache: Option<ImageCache>,
     pub waker: Option<Waker>,
@@ -230,6 +242,12 @@ impl State {
             playing: false,
             lyrics: Lyrics::default(),
             lyric_index: None,
+            lyric_hold_until: 0.0,
+            lyric_hold_shown: 0,
+            clock: 0.0,
+            lyric_scroll_y: Live::new(0.0),
+            lyric_scroll_events: Live::new(0.0),
+            lyric_scroll_seen: 0.0,
             cover_image: None,
             image_cache: None,
             waker: None,
@@ -328,6 +346,8 @@ impl State {
         self.position_ms = 0;
         self.duration_ms = song.duration_ms;
         self.lyric_index = None;
+        self.lyric_hold_until = 0.0;
+        self.lyric_hold_shown = 0;
         self.cover_image = None;
         // Lyrics are small and local; show them immediately instead of waiting for the
         // audio decode.
@@ -362,6 +382,11 @@ impl State {
         } else {
             player.play();
             self.playing = true;
+            // Resuming follows the current line again, wherever the user left the lyrics.
+            self.lyric_hold_until = 0.0;
+        }
+        if self.playing {
+            self.center_lyric(tx);
         }
         tx.instant();
     }
@@ -408,6 +433,7 @@ impl State {
                     self.playing = true;
                     self.position_ms = 0;
                     self.lyric_index = None;
+                    self.lyric_hold_until = 0.0;
                     // The replay starts an animation-free pass; keep the 10 Hz progress poll
                     // alive without waiting for an audio event.
                     tx.wake_at(tx.clock() + 0.10);
@@ -477,7 +503,9 @@ impl State {
         Some(self.songs[next as usize].id.clone())
     }
 
-    pub fn seek_fraction(&mut self, fraction: f32) {
+    /// Scrubs to `fraction` of the song. The player takes the seek at once (so a drag hears
+    /// the new audio on its first Move), and the lyrics follow to the matching line.
+    pub fn seek_fraction(&mut self, fraction: f32, tx: &mut Tx) {
         let Some(player) = &self.player else {
             return;
         };
@@ -485,9 +513,68 @@ impl State {
         let position = std::time::Duration::from_millis(
             (self.duration_ms as f64 * f64::from(fraction)) as u64,
         );
+        // Scrubbing is a play action: start a paused (or finished) song here too.
+        if !player.is_playing() {
+            player.play();
+            self.playing = true;
+        }
         player.seek(position);
         self.position_ms = position.as_millis() as u64;
         self.lyric_index = self.lyrics.index_at(self.position_ms);
+        self.lyric_hold_until = 0.0;
+        self.center_lyric(tx);
+        tx.instant();
+    }
+
+    /// Jumps to the timestamp of lyric line `index`, which is what a tap on that line means.
+    pub fn seek_to_line(&mut self, index: usize, tx: &mut Tx) {
+        let Some(line) = self.lyrics.lines.get(index) else {
+            return;
+        };
+        let at_ms = line.at_ms;
+        let Some(player) = &self.player else {
+            return;
+        };
+        let at_ms = if self.duration_ms > 0 {
+            at_ms.min(self.duration_ms)
+        } else {
+            at_ms
+        };
+        if !player.is_playing() {
+            player.play();
+            self.playing = true;
+        }
+        player.seek(std::time::Duration::from_millis(at_ms));
+        self.position_ms = at_ms;
+        self.lyric_index = self.lyrics.index_at(at_ms).or(Some(index));
+        self.lyric_hold_until = 0.0;
+        self.center_lyric(tx);
+        tx.instant();
+    }
+
+    /// Centres the active lyric line in the lyrics viewport.
+    fn center_lyric(&self, tx: &mut Tx) {
+        if let Some(index) = self.lyric_index {
+            tx.scroll_center_in_instant("song/lyrics-body", format!("song/lyric/{index}"));
+        }
+    }
+
+    /// Starts (or extends) the window in which manual scrolling keeps the lyrics still.
+    pub fn note_lyric_scroll(&mut self) {
+        if !self.playing {
+            return;
+        }
+        self.lyric_hold_until = self.clock + LYRIC_HOLD_SECS;
+        self.lyric_hold_shown = LYRIC_HOLD_SECS.ceil() as u32;
+    }
+
+    /// Whole seconds still left on the lyrics hold, for the countdown pill. Zero when idle.
+    pub fn lyric_hold_remaining(&self) -> u32 {
+        if self.lyric_hold_until <= self.clock {
+            0
+        } else {
+            ((self.lyric_hold_until - self.clock).ceil() as u32).max(1)
+        }
     }
 
     pub fn toggle_mute(&mut self, tx: &mut Tx) {
@@ -781,6 +868,25 @@ impl State {
 
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        self.clock = clock;
+
+        // A wheel, touch pan or drag on the lyrics counts as reading: hold the auto-centring
+        // for three seconds after the last one.
+        let scroll_events = self.lyric_scroll_events.get();
+        if scroll_events != self.lyric_scroll_seen {
+            self.lyric_scroll_seen = scroll_events;
+            if self.playing {
+                let was_holding = self.lyric_hold_until > clock;
+                self.lyric_hold_until = clock + LYRIC_HOLD_SECS;
+                let seconds = LYRIC_HOLD_SECS.ceil() as u32;
+                // The pill only reads whole seconds: a scroll frame that renews the hold
+                // without changing them needs no view run.
+                if !was_holding || self.lyric_hold_shown != seconds {
+                    self.lyric_hold_shown = seconds;
+                    changed = true;
+                }
+            }
+        }
 
         if let Some(result) = self.sync_latest.take() {
             changed = true;
@@ -845,6 +951,8 @@ impl State {
                     self.position_ms = 0;
                     self.playing = true;
                     self.lyric_index = None;
+                    self.lyric_hold_until = 0.0;
+                    self.lyric_hold_shown = 0;
                     if let Some(bytes) = loaded.cover {
                         if let Some(cache) = &self.image_cache {
                             let bytes: std::sync::Arc<[u8]> = bytes.into();
@@ -905,7 +1013,15 @@ impl State {
                     .take_events()
                     .iter()
                     .any(|event| matches!(event, AudioEvent::Ended));
-                snapshot = Some(player.position().duration().as_millis() as u64);
+                // The clip position, not position().duration(): that is time heard since open,
+                // so it ignores a seek and every lyric after one would be wrong.
+                let rate = u64::from(player.sample_rate().max(1));
+                snapshot = Some(
+                    player
+                        .frame_position()
+                        .saturating_mul(1_000)
+                        .saturating_div(rate),
+                );
                 still = player.is_playing();
             }
             if ended {
@@ -919,9 +1035,10 @@ impl State {
                 let index = self.lyrics.index_at(position);
                 if index != self.lyric_index {
                     self.lyric_index = index;
-                    if let Some(index) = index {
-                        let y = (index as f32 * 36.0 - 54.0).max(0.0);
-                        tx.scroll_to_instant("song/lyrics-body", 0.0, y);
+                    // While the user is reading elsewhere the highlight still moves, but the
+                    // viewport stays where they put it.
+                    if self.lyric_hold_until <= clock {
+                        self.center_lyric(tx);
                     }
                     changed = true;
                 }
@@ -932,6 +1049,25 @@ impl State {
                 if still {
                     tx.wake_at(clock + 0.10);
                 }
+            }
+        }
+
+        if self.lyric_hold_until > 0.0 {
+            let remaining = self.lyric_hold_remaining();
+            if clock >= self.lyric_hold_until {
+                self.lyric_hold_until = 0.0;
+                self.lyric_hold_shown = 0;
+                if self.playing {
+                    self.center_lyric(tx);
+                }
+                changed = true;
+            } else {
+                if remaining != self.lyric_hold_shown {
+                    self.lyric_hold_shown = remaining;
+                    changed = true;
+                }
+                // The pill counts whole seconds; wake often enough to catch each boundary.
+                tx.wake_at(clock + 0.25);
             }
         }
 

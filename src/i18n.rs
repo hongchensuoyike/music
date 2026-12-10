@@ -113,6 +113,14 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
             "上传歌曲时选一个 .lrc 文件；带时间轴的歌词会跟着播放高亮。",
         ],
     ),
+    ("detail.lyric_jump", ["Play from {{time}}", "从 {{time}} 开始播放"]),
+    (
+        "detail.lyrics_return",
+        [
+            "Back to the current line in {{seconds}}s",
+            "{{seconds}} 秒后回到当前歌词",
+        ],
+    ),
     ("detail.mute", ["Mute", "静音"]),
     ("detail.unmute", ["Unmute", "取消静音"]),
     ("detail.prev", ["Previous song", "上一首"]),

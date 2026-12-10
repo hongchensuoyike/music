@@ -22,6 +22,8 @@ pub const WINDOW_H_MAX: f32 = 10_000.0;
 /// keeps the desktop-style zero top distance instead of the phone's default. Using the
 /// shorter side keeps a landscape phone a phone.
 pub const TABLET_MIN_W: f32 = 600.0;
+/// How long the lyrics stop following playback after the user scrolls them.
+pub const LYRIC_HOLD_SECS: f64 = 3.0;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()

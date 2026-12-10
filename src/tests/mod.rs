@@ -45,6 +45,27 @@ fn fixture() -> (State, PathBuf) {
     (state, dir)
 }
 
+/// A detail page with a real (silent) player, so seeking has somewhere to land.
+fn playable(mut state: State) -> State {
+    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000 * 120])
+        .expect("a two-minute silent clip");
+    let player = rune::AudioClipPlayer::open_silent(clip).expect("a silent player");
+    player.set_volume(0.0);
+    state.screen = Screen::Song;
+    state.playing_id = state.songs.first().map(|s| s.id.clone());
+    state.selected = state.playing_id.clone();
+    state.duration_ms = 60_000;
+    state.player = Some(player);
+    state
+}
+
+fn long_lyrics(lines: usize) -> String {
+    (0..lines)
+        .map(|i| format!("[00:{:02}.00]Line {i}", i))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn tap(rt: &mut Runtime<State>, key: &str) {
     rt.settle_all();
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
@@ -481,5 +502,260 @@ fn keyboard_shortcuts_open_search_and_go_back() {
     r.frame(1.0 / 60.0);
     r.settle_all();
     assert!(r.find("music/search-input").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn progress_bar_scrubs_from_the_first_point_to_the_last() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+    r.frame(1.0 / 60.0);
+
+    let [x, y, w, h] = r.presented("song/progress").expect("a progress track").0;
+    let mid = y + h / 2.0;
+    r.state.position_ms = 0;
+    r.frame(1.0 / 60.0);
+    let [thumb_x, _, thumb_w, _] = r.presented("song/progress-thumb").expect("a scrub thumb").0;
+    assert!(
+        thumb_x >= x - 5.5 && thumb_x + thumb_w <= x + w + 5.5,
+        "the thumb stays on the bar at 0: thumb {thumb_x}..{} vs bar {x}..{}",
+        thumb_x + thumb_w,
+        x + w
+    );
+    r.pointer_move(x + 2.0, mid);
+    r.pointer_down(x + 2.0, mid);
+    r.frame(1.0 / 60.0);
+    assert!(
+        r.state.position_ms < 1_000,
+        "a press near the start lands at {} ms",
+        r.state.position_ms
+    );
+
+    r.pointer_move(x + w - 1.0, mid);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(x + w - 1.0, mid);
+    r.frame(1.0 / 60.0);
+    assert!(
+        r.state.position_ms >= 59_000,
+        "dragging to the right edge lands at {} ms of {}",
+        r.state.position_ms,
+        r.state.duration_ms
+    );
+
+    // The played position stays at the dragged point (the old poll read stream time and
+    // snapped it back to the start).
+    for _ in 0..10 {
+        r.frame(1.0 / 60.0);
+    }
+    assert!(
+        r.state.position_ms >= 59_000,
+        "playback continues from the dragged point, not {} ms",
+        r.state.position_ms
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn tapping_a_lyric_line_seeks_there_and_centres_it() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(playable(state));
+
+    // A tap on a visible line jumps playback to its timestamp.
+    tap(&mut r, "song/lyric/2");
+    assert_eq!(r.state.position_ms, 2_000, "line 2 starts at 0:02");
+    assert_eq!(r.state.lyric_index, Some(2));
+    assert!(r.state.playing, "tapping a line starts playback from there");
+
+    // A seek to a line far below the fold brings that line to the middle of the viewport.
+    r.update(|s, tx| s.seek_to_line(20, tx));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert_eq!(r.state.position_ms, 20_000, "line 20 starts at 0:20");
+    assert_eq!(r.state.lyric_index, Some(20));
+
+    let [_, vy, _, vh] = r.presented("song/lyrics-body").unwrap().0;
+    let [_, ly, _, lh] = r.presented("song/lyric/20").unwrap().0;
+    let line_centre = ly + lh / 2.0;
+    let view_centre = vy + vh / 2.0;
+    assert!(
+        (line_centre - view_centre).abs() < 10.0,
+        "the tapped line should be centred: line {line_centre}, view {view_centre}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_the_lyrics_with_the_mouse_scrolls_without_seeking() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Song;
+    state.playing = true;
+    state.duration_ms = 900_000;
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.lyric_index = Some(0);
+    let mut r = rt(state);
+
+    let [_, _, _, _] = r.presented("song/lyrics-body").unwrap().0;
+    let [lx, ly, _, lh] = r.presented("song/lyric/4").unwrap().0;
+    let start_y = ly + lh / 2.0;
+    let before = r.presented("song/lyric/0").unwrap().0[1];
+
+    r.pointer_move(lx + 30.0, start_y);
+    r.pointer_down(lx + 30.0, start_y);
+    r.frame(1.0 / 60.0);
+    for k in 1..=6 {
+        r.pointer_move(lx + 30.0, start_y - 40.0 * k as f32);
+        r.frame(1.0 / 60.0);
+    }
+    r.pointer_up(lx + 30.0, start_y - 240.0);
+    r.frame(1.0 / 60.0);
+
+    let after = r.presented("song/lyric/0").unwrap().0[1];
+    assert!(
+        after < before - 100.0,
+        "dragging up scrolls the lyrics: {before} -> {after}"
+    );
+    assert_eq!(
+        r.state.position_ms, 0,
+        "a drag must not seek to the line it started on"
+    );
+    assert!(
+        r.state.lyric_hold_until > 0.0,
+        "a manual drag starts the follow hold"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn scrolling_the_lyrics_pauses_the_follow_for_three_seconds() {
+    let (mut state, dir) = fixture();
+    state.playing = true;
+    state.lyric_index = Some(0);
+    let mut tx = rune::Tx::default();
+
+    state.lyric_scroll_events.set(1.0);
+    state.poll(10.0, &mut tx);
+    assert_eq!(state.lyric_hold_until, 10.0 + model::LYRIC_HOLD_SECS);
+    assert_eq!(state.lyric_hold_remaining(), 3);
+
+    state.poll(12.5, &mut tx);
+    assert!(state.lyric_hold_until > 0.0, "still within the hold");
+    assert_eq!(state.lyric_hold_remaining(), 1);
+
+    state.poll(13.1, &mut tx);
+    assert_eq!(state.lyric_hold_until, 0.0, "the hold expires after 3 s");
+    assert_eq!(state.lyric_hold_remaining(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_wheel_scroll_starts_the_lyrics_hold_and_shows_the_pill() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Song;
+    state.playing = true;
+    state.duration_ms = 900_000;
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.lyric_index = Some(0);
+    let mut r = rt(state);
+
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    r.wheel(x + w / 2.0, y + h / 2.0, -120.0);
+    for _ in 0..12 {
+        r.frame(1.0 / 60.0);
+    }
+    assert!(
+        r.state.lyric_hold_until > 0.0,
+        "a user wheel must start the hold"
+    );
+    assert!(
+        r.find("song/lyrics-hold").is_some(),
+        "the countdown pill appears while the hold runs"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn swiping_the_lyrics_with_a_finger_starts_the_hold() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Song;
+    state.playing = true;
+    state.duration_ms = 900_000;
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.lyric_index = Some(0);
+    let mut r = rt(state);
+
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    let px = x + w / 2.0;
+    let py = y + h * 0.7;
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px, py - 150.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px, py - 150.0, 0.04);
+    for _ in 0..10 {
+        r.frame(1.0 / 60.0);
+    }
+
+    assert!(
+        r.state.lyric_hold_until > 0.0,
+        "a finger pan must start the hold"
+    );
+    assert_eq!(
+        r.state.position_ms, 0,
+        "a swipe must not seek to the line it started on"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_lyrics_follow_again_when_the_three_seconds_are_up() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(45));
+    let mut r = rt(playable(state));
+    r.state.playing = true;
+    r.state.player.as_ref().expect("a player").play();
+    r.frame(1.0 / 60.0);
+
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    r.wheel(x + w / 2.0, y + h / 2.0, -120.0);
+    for _ in 0..8 {
+        r.frame(1.0 / 60.0);
+    }
+    assert!(r.state.lyric_hold_until > 0.0, "the wheel started the hold");
+
+    // Playback jumps to the middle of the song while the user is reading; the highlight
+    // moves but the viewport must stay put.
+    r.state
+        .player
+        .as_ref()
+        .expect("a player")
+        .seek(std::time::Duration::from_millis(20_000));
+    for _ in 0..6 {
+        r.frame(1.0 / 60.0);
+    }
+    assert_eq!(r.state.lyric_index, Some(20));
+    let [_, vy, _, vh] = r.presented("song/lyrics-body").unwrap().0;
+    let view_centre = vy + vh / 2.0;
+    let [_, ly, _, lh] = r.presented("song/lyric/20").unwrap().0;
+    assert!(
+        (ly + lh / 2.0 - view_centre).abs() > 100.0,
+        "the viewport must not jump during the hold"
+    );
+
+    // Past the hold, the current line comes back to the middle and the pill disappears.
+    r.frame(3.2);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert_eq!(r.state.lyric_hold_until, 0.0);
+    assert!(r.find("song/lyrics-hold").is_none());
+    let index = r.state.lyric_index.expect("a current line");
+    let [_, vy, _, vh] = r.presented("song/lyrics-body").unwrap().0;
+    let [_, ly, _, lh] = r.presented(&format!("song/lyric/{index}")).unwrap().0;
+    assert!(
+        (ly + lh / 2.0 - (vy + vh / 2.0)).abs() < 10.0,
+        "line {index} should be centred after the hold"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
