@@ -302,28 +302,36 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
         .key("bottom-nav")
         .w_full()
         .h(s.settings.nav_h as f32)
-        .px(metrics::PAD)
-        .gap(metrics::n(4))
-        .center_y()
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-        // Icon-only tabs: the music tab wears the app's own badge, dimmed when it is not current.
-        .child(nav_item(
-            "nav/music",
-            "音乐",
-            icons::app_icon(
-                27.0,
-                if music_on { t.logo_bg } else { t.faint },
-                if music_on { t.logo_fg } else { t.surface },
-            ),
-            |s: &mut State| s.go(Screen::Music),
-        ))
-        .child(nav_item(
-            "nav/settings",
-            "设置",
-            icons::sliders(26.0, if settings_on { t.brand } else { t.muted }),
-            |s: &mut State| s.go(Screen::Settings),
-        ))
+        .child(
+            row()
+                .key("bottom-nav/content")
+                .w_full()
+                .h_full()
+                .px(metrics::PAD)
+                .gap(metrics::n(4))
+                .center_y()
+                .offset(0.0, s.settings.nav_content_y as f32)
+                // Icon-only tabs: the music tab wears the app's own badge, dimmed when it is
+                // not current.
+                .child(nav_item(
+                    "nav/music",
+                    "音乐",
+                    icons::app_icon(
+                        27.0,
+                        if music_on { t.logo_bg } else { t.faint },
+                        if music_on { t.logo_fg } else { t.surface },
+                    ),
+                    |s: &mut State| s.go(Screen::Music),
+                ))
+                .child(nav_item(
+                    "nav/settings",
+                    "设置",
+                    icons::sliders(26.0, if settings_on { t.brand } else { t.muted }),
+                    |s: &mut State| s.go(Screen::Settings),
+                )),
+        )
 }
 
 fn nav_item<F>(key: &str, label: &str, icon: El, on: F) -> El

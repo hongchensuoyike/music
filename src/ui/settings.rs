@@ -310,6 +310,18 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             |s: &State| s.settings.nav_h,
             State::set_nav_h,
         ),
+        divider(t),
+        px_row(
+            t,
+            k,
+            "settings/nav-content-y",
+            "底部栏内容垂直位置",
+            s.settings.nav_content_y,
+            prefs::NAV_CONTENT_Y_MIN,
+            prefs::NAV_CONTENT_Y_MAX,
+            |s: &State| s.settings.nav_content_y,
+            State::set_nav_content_y,
+        ),
     ]
 }
 

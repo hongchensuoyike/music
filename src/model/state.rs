@@ -489,6 +489,12 @@ impl State {
         })
     }
 
+    pub fn set_nav_content_y(&mut self, px: i32) {
+        self.settings.nav_content_y =
+            px.clamp(settings::NAV_CONTENT_Y_MIN, settings::NAV_CONTENT_Y_MAX);
+        self.persist_ui_settings();
+    }
+
     pub fn set_top_pad(&mut self, px: i32) {
         self.settings.top_pad = Some(px.clamp(settings::TOP_PAD_MIN, settings::TOP_PAD_MAX));
         self.persist_ui_settings();
@@ -519,6 +525,7 @@ impl State {
             appearance: self.settings.appearance,
             row_h: self.settings.row_h,
             nav_h: self.settings.nav_h,
+            nav_content_y: self.settings.nav_content_y,
             top_pad: self.settings.top_pad,
             ..Settings::default()
         };

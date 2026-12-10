@@ -168,6 +168,7 @@ fn interface_layout_changes_row_and_navigation_geometry() {
     let (mut state, dir) = fixture();
     state.set_row_h(96);
     state.set_nav_h(80);
+    state.set_nav_content_y(8);
     state.set_top_pad(24);
     let mut r = rt(state);
 
@@ -183,6 +184,13 @@ fn interface_layout_changes_row_and_navigation_geometry() {
         (nav_y + nav_h - (PHONE_H + TITLEBAR_H)).abs() < 0.5,
         "top spacing must not lift the nav off the window edge"
     );
+    let [_, bar_y, _, _] = r.presented("bottom-nav").unwrap().0;
+    let [_, item_y, _, _] = r.presented("nav/music").unwrap().0;
+    assert!(
+        (item_y - bar_y - 8.0).abs() < 0.5,
+        "nav content sits at {} in a bar at {bar_y}",
+        item_y - bar_y
+    );
     tap(&mut r, "nav/music");
     let [_, _, _, row_h] = r.presented("song/aurora").unwrap().0;
     assert!(row_h >= 96.0, "row is {row_h} pt");
@@ -191,6 +199,7 @@ fn interface_layout_changes_row_and_navigation_geometry() {
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved.row_h, 96);
     assert_eq!(saved.nav_h, 80);
+    assert_eq!(saved.nav_content_y, 8);
     assert_eq!(saved.top_pad, Some(24));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -203,6 +212,7 @@ fn interface_controls_step_and_persist_the_layout() {
     assert!(r.find("settings/appearance").is_some());
     assert!(r.find("settings/top-pad/slider").is_some());
     assert!(r.find("settings/row-h/slider").is_some());
+    assert!(r.find("settings/nav-content-y/slider").is_some());
 
     tap(&mut r, "settings/row-h/plus");
     assert_eq!(r.state.settings.row_h, model::settings::DEFAULT_ROW_H + 1);
