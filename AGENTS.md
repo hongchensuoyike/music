@@ -13,8 +13,9 @@ cargo run -- --snap snapshots/music.png --scene music --settle --scale 2
 cargo run -- --snap snapshots/detail.png --scene detail --settle --scale 2 --theme light
 ```
 
-`--scene` names live in `src/scenes.rs`. `scripts/` has no launchers yet; the cargo commands above
-are the whole workflow.
+`--scene` names live in `src/scenes.rs`. `scripts\run.cmd` (double-click) and `scripts\run.ps1`
+are the Windows launcher: incremental `cargo run`, `-Release` for a release build, and every other
+argument is forwarded to the binary, so the cargo commands above remain the source of truth.
 
 ## Shape
 

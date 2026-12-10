@@ -79,6 +79,16 @@ cache/<id>/lyrics.lrc # 完整歌词缓存
 
 需要与 TOTP 相同的环境：Rust 工具链，以及同级目录的 Rune checkout `../rune`。
 
+Windows 上直接双击 `scripts\run.cmd` 就能打开窗口；它调用 `scripts\run.ps1`，缺失时会先增量编译，
+其余参数原样转给程序：
+
+```powershell
+.\scripts\run.ps1 -Release                              # 发布构建后打开（首次较慢）
+.\scripts\run.ps1 --snap out.png --scene music --settle
+```
+
+命令行等价写法：
+
 ```sh
 cargo run                       # 打开窗口
 cargo test                      # 单元测试 + Runtime 交互测试
