@@ -56,6 +56,16 @@ impl Song {
         self.lyrics_lines > 0
     }
 
+    /// The track and its artist on one line, for the pages that name the song in a single
+    /// header row instead of a title/artist pair.
+    pub fn credit(&self) -> String {
+        match (self.title.trim(), self.artist.trim()) {
+            ("", artist) => artist.to_string(),
+            (title, "") => title.to_string(),
+            (title, artist) => format!("{title} · {artist}"),
+        }
+    }
+
     pub fn subtitle(&self) -> String {
         match (self.artist.trim(), self.album.trim()) {
             ("", "") => crate::t!("song.unknown_artist").into(),

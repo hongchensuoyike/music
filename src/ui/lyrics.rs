@@ -1,8 +1,9 @@
-//! The full lyrics page: the header's down chevron returns to the song page, the list in the
-//! middle scrolls and seeks, and the transport stays pinned to the bottom.
+//! The full lyrics page: the header's down chevron returns to the song page and the track's
+//! name and artist sit beside it on one line, the list in the middle scrolls and seeks, and the
+//! transport stays pinned to the bottom.
 
 use super::*;
-use rune::{col, text};
+use rune::col;
 use rune_kit::Kit;
 
 use crate::model::State;
@@ -29,13 +30,15 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     };
 
+    // The header names the track and the artist on one line, in the slot the page title used
+    // to hold; the list below owns the rest of the page.
     screen(
         s,
         "lyrics",
         Some(header_leading(
             s,
             t,
-            crate::t!("detail.lyrics_page"),
+            song.credit(),
             None,
             Some(back_button(t)),
         )),
@@ -44,32 +47,6 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(
-                col()
-                    .key("lyrics/info")
-                    .w_full()
-                    .items_center()
-                    .gap(metrics::n(1))
-                    .pt(metrics::GAP)
-                    .pb(metrics::GAP)
-                    .px(metrics::PAD)
-                    .child(
-                        text(song.title.clone())
-                            .font(LABEL)
-                            .color(t.text)
-                            .w_full()
-                            .align(Align::Center)
-                            .truncate(),
-                    )
-                    .child(
-                        text(song.subtitle())
-                            .font(TIME)
-                            .color(t.muted)
-                            .w_full()
-                            .align(Align::Center)
-                            .truncate(),
-                    ),
-            )
             .child(detail::lyrics_block(s, t)),
         Some(detail::controls(s, t, k)),
     )
