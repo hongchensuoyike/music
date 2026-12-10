@@ -1,5 +1,7 @@
 use super::*;
-use rune::{col, el, row, text, Drag, LineCap, Phase, ScrollPos, ScrollSource, Shape, Tx};
+use rune::{
+    col, el, row, text, Drag, FillRule, LineCap, Phase, ScrollPos, ScrollSource, Shape, Tx,
+};
 use rune_kit::{Kit, Loader};
 
 use crate::model::settings::RepeatMode;
@@ -169,6 +171,8 @@ fn repeat_button(s: &State, t: &AppTheme) -> El {
 
 /// The record player: a dark vinyl disc with the cover in its label area and a tonearm resting
 /// on the groove while the song plays. The disc grows into whatever room the page leaves it.
+/// The vinyl and its label turn together, so they share one layer and the tonearm lies over
+/// them as a sibling.
 fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let playing = s.playing && s.player.is_some();
     let theme = *t;
@@ -177,11 +181,22 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .aspect_fit(1.0)
         .max_h(RECORD_MAX)
         .max_w(PHONE_W - 2.0 * metrics::PAD)
+        // An unfilled disc: it only carries the circular shadow; the vinyl and label are
+        // the turning layer inside.
         .radius(RECORD_MAX * 0.5)
         .shadow(10.0, 30.0, t.shadow)
-        .shape_with(move |[w, h], _| vinyl(w, h, theme))
         .center()
-        .child(record_cover(song, s.cover_image.as_ref(), t))
+        .child(
+            el().key("song/record/spin")
+                .w_full()
+                .h_full()
+                .shape_with(move |[w, h], _| vinyl(w, h, theme))
+                // Bound live: the model advances the angle while audio plays, and the disc
+                // turns at display rate without rebuilding the page.
+                .live_rotation(&s.record_angle)
+                .center()
+                .child(record_cover(song, s.cover_image.as_ref(), t)),
+        )
         .child(
             el().key("song/record/arm")
                 .absolute(0.0, 0.0)
@@ -203,8 +218,9 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
 }
 
 /// The cover sits in the middle of the disc like the label of a record. A real cover is a
-/// rounded square (as in most players) so it stays legible; the generated tile keeps the
-/// song's own gradient and initial.
+/// rounded square (as in most players) so it stays legible. Without one, the label is drawn
+/// here: the song's own gradient, a lit surface and a cassette, so the empty case still looks
+/// like a cover instead of a placeholder letter.
 fn record_cover(song: &crate::model::song::Song, image: Option<&rune::Image>, t: &AppTheme) -> El {
     let label = crate::tf!("common.cover_of", &[("title", &song.title)]);
     match image {
@@ -224,32 +240,69 @@ fn record_cover(song: &crate::model::song::Song, image: Option<&rune::Image>, t:
             ),
         None => {
             let (c1, c2) = cover_colors(song, t.dark);
-            canvas_with(move |[w, h], _| {
-                Shape::new().rounded_rect_gradient(
-                    [0.0, 0.0, w, h],
-                    w.min(h) * 0.14,
-                    ShapeGradient::vertical(c1, c2),
+            let ink = if t.dark {
+                Color::WHITE.alpha(0.95)
+            } else {
+                Color::BLACK.alpha(0.62)
+            };
+            let ring = if t.dark { Color::WHITE } else { Color::BLACK };
+            canvas_with(move |[w, h], _| label_background(w, h, c1, c2, ring))
+                .key("song/record/cover")
+                .w_frac(0.46)
+                .h_frac(0.46)
+                .radius(14.0)
+                .clip_rounded(14.0)
+                .center()
+                .role("img")
+                .label(label)
+                .child(
+                    canvas_with(move |_, _| cassette(ink))
+                        .w_frac(0.72)
+                        .h_frac(0.72),
                 )
-            })
-            .key("song/record/cover")
-            .w_frac(0.46)
-            .h_frac(0.46)
-            .radius(14.0)
-            .clip_rounded(14.0)
-            .center()
-            .role("img")
-            .label(label)
-            .child(
-                text(cover_initial(song))
-                    .font(TextStyle::new(30.0, 700.0))
-                    .color(if t.dark {
-                        Color::WHITE.alpha(0.92)
-                    } else {
-                        Color::BLACK.alpha(0.62)
-                    }),
-            )
         }
     }
+}
+
+/// The default label's ground: the song's curated gradient, a diagonal light and two fine
+/// grooves, all inside the tile's rounded square.
+fn label_background(w: f32, h: f32, c1: Color, c2: Color, ring: Color) -> Shape {
+    let size = w.min(h);
+    let radius = size * 0.12;
+    let rect = [0.0, 0.0, w, h];
+    let mut shape = Shape::new()
+        .rounded_rect_gradient(rect, radius, ShapeGradient::vertical(c1, c2))
+        .rounded_rect_gradient(
+            rect,
+            radius,
+            ShapeGradient::linear(
+                [0.0, 0.0],
+                [w, h],
+                [
+                    (0.0, Color::WHITE.alpha(0.10)),
+                    (1.0, Color::WHITE.alpha(0.0)),
+                ],
+            ),
+        );
+    for at in [0.43, 0.35] {
+        shape = shape.stroke(
+            circle(w * 0.5, h * 0.5, size * at, 96),
+            0.8,
+            ring.alpha(0.09),
+        );
+    }
+    shape
+}
+
+/// The mark on a default label, drawn on a 24 pt grid. One even-odd silhouette: the body is
+/// solid, and the window, reels, hubs, tape slot and corner screws are punched out so the
+/// label's gradient shows through them.
+const CASSETTE: &str = "M4.6 6.2 H19.4 A2.4 2.4 0 0 1 21.8 8.6 V15.4 A2.4 2.4 0 0 1 19.4 17.8 H4.6 A2.4 2.4 0 0 1 2.2 15.4 V8.6 A2.4 2.4 0 0 1 4.6 6.2 Z M7.6 9.2 H16.4 A1.2 1.2 0 0 1 17.6 10.4 V13.3 A1.2 1.2 0 0 1 16.4 14.5 H7.6 A1.2 1.2 0 0 1 6.4 13.3 V10.4 A1.2 1.2 0 0 1 7.6 9.2 Z M9.8 10.4 A1.45 1.45 0 1 1 9.8 13.3 A1.45 1.45 0 1 1 9.8 10.4 Z M14.2 10.4 A1.45 1.45 0 1 1 14.2 13.3 A1.45 1.45 0 1 1 14.2 10.4 Z M9.8 11.35 A0.5 0.5 0 1 1 9.8 12.35 A0.5 0.5 0 1 1 9.8 11.35 Z M14.2 11.35 A0.5 0.5 0 1 1 14.2 12.35 A0.5 0.5 0 1 1 14.2 11.35 Z M8.9 15.9 H15.1 V16.4 H8.9 Z M4.5 15.76 A0.34 0.34 0 1 1 4.5 16.44 A0.34 0.34 0 1 1 4.5 15.76 Z M19.5 15.76 A0.34 0.34 0 1 1 19.5 16.44 A0.34 0.34 0 1 1 19.5 15.76 Z";
+
+fn cassette(ink: Color) -> Shape {
+    Shape::new()
+        .view_box(24.0, 24.0)
+        .fill_svg_with(CASSETTE, FillRule::EvenOdd, ink)
 }
 
 /// The vinyl itself: a radial-gradient disc, concentric grooves and a lit rim.

@@ -24,6 +24,12 @@ pub const WINDOW_H_MAX: f32 = 10_000.0;
 pub const TABLET_MIN_W: f32 = 600.0;
 /// How long the lyrics stop following playback after the user scrolls them.
 pub const LYRIC_HOLD_SECS: f64 = 3.0;
+/// One full turn of the record. Slower than a real 33⅓ rpm platter so the label can be read,
+/// but steady enough to read as a spinning record rather than an animation.
+pub const RECORD_TURN_SECS: f64 = 24.0;
+/// The song page asks for a display-rate poll while the record turns; a tenth of that would
+/// step the disc visibly.
+pub const RECORD_FRAME_SECS: f64 = 1.0 / 60.0;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()

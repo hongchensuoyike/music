@@ -6,7 +6,7 @@ use super::lyrics::{self, Lyrics};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::LYRIC_HOLD_SECS;
+use super::{LYRIC_HOLD_SECS, RECORD_FRAME_SECS, RECORD_TURN_SECS};
 use crate::cache;
 use crate::cloud;
 
@@ -141,6 +141,11 @@ pub struct State {
     pub lyric_hold_until: f64,
     pub lyric_hold_shown: u32,
     pub clock: f64,
+    /// The record's angle in radians. The model advances it from the app clock while audio
+    /// plays; the song page binds it live, so the disc turns without rebuilding the page.
+    pub record_angle: Live<f32>,
+    /// The app clock of the last turn step. Negative before the first poll.
+    pub record_spun_at: f64,
     /// The lyrics viewport's scroll offset and a counter of user-driven scrolls (wheel, touch
     /// pan, momentum). The view's scroll observer writes them; poll reads them.
     pub lyric_scroll_y: Live<f32>,
@@ -246,6 +251,8 @@ impl State {
             lyric_hold_until: 0.0,
             lyric_hold_shown: 0,
             clock: 0.0,
+            record_angle: Live::new(0.0),
+            record_spun_at: -1.0,
             lyric_scroll_y: Live::new(0.0),
             lyric_scroll_events: Live::new(0.0),
             lyric_scroll_seen: 0.0,
@@ -350,6 +357,8 @@ impl State {
         self.lyric_index = None;
         self.lyric_hold_until = 0.0;
         self.lyric_hold_shown = 0;
+        // A new record starts with its label upright, then turns once the audio does.
+        self.record_angle.snap(0.0);
         self.cover_image = None;
         // Lyrics are small and local; show them immediately instead of waiting for the
         // audio decode.
@@ -1060,6 +1069,28 @@ impl State {
                     tx.wake_at(clock + 0.10);
                 }
             }
+        }
+
+        // The record turns with the audio. Integrating the app clock keeps the speed steady
+        // and freezes the disc exactly where it is when playback pauses; the clamp skips the
+        // gap after the machine wakes from sleep instead of snapping the label round.
+        if self.playing && self.player.is_some() {
+            if self.record_spun_at < 0.0 {
+                self.record_spun_at = clock;
+            }
+            let step = (clock - self.record_spun_at).clamp(0.0, 0.25);
+            self.record_spun_at = clock;
+            if step > 0.0 {
+                let turn = std::f32::consts::TAU / RECORD_TURN_SECS as f32;
+                self.record_angle
+                    .set((self.record_angle.get() + step as f32 * turn) % std::f32::consts::TAU);
+            }
+            // Only the song page draws the disc, so only it pays for display-rate frames.
+            if self.screen == Screen::Song {
+                tx.wake_at(clock + RECORD_FRAME_SECS);
+            }
+        } else {
+            self.record_spun_at = clock;
         }
 
         if self.lyric_hold_until > 0.0 {

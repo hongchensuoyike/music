@@ -974,3 +974,48 @@ fn the_lyrics_follow_again_when_the_three_seconds_are_up() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The record turns with the audio: the angle comes off the app clock, the song page's disc
+/// presents it, and a pause leaves the label exactly where it stopped.
+#[test]
+fn the_record_turns_while_playing_and_holds_its_place_when_paused() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    let mut tx = rune::Tx::default();
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+
+    r.state.poll(0.0, &mut tx);
+    r.frame(0.0);
+    let turn = |r: &Runtime<State>| {
+        r.presented_pose("song/record/spin")
+            .expect("the spinning disc")
+            .rotation()
+    };
+    let start = turn(&r);
+    assert!(start.abs() < 1e-5, "a new record starts upright");
+
+    // A quarter of a second later the label has turned by the slow, steady rate.
+    r.state.poll(0.25, &mut tx);
+    r.frame(0.0);
+    let quarter = std::f32::consts::TAU / model::RECORD_TURN_SECS as f32 * 0.25;
+    assert!(
+        (turn(&r) - start - quarter).abs() < 1e-3,
+        "the disc should turn {quarter} rad in 0.25 s, presented {}",
+        turn(&r)
+    );
+
+    // Pausing freezes the angle; the next polls must not move the label.
+    r.state.playing = false;
+    r.state.poll(0.30, &mut tx);
+    r.frame(0.0);
+    let held = turn(&r);
+    r.state.poll(0.90, &mut tx);
+    r.frame(0.0);
+    assert!(
+        (turn(&r) - held).abs() < 1e-6,
+        "a paused record must stay at {held} rad, presented {}",
+        turn(&r)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
