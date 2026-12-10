@@ -15,13 +15,16 @@ pub const ROW_H_MAX: i32 = 104;
 pub const DEFAULT_ROW_H: i32 = 72;
 pub const NAV_H_MIN: i32 = 50;
 pub const NAV_H_MAX: i32 = 84;
-pub const DEFAULT_NAV_H: i32 = 62;
+pub const DEFAULT_NAV_H: i32 = 65;
 /// The distance from the window top (or the desktop titlebar's bottom edge) to the page
 /// content. The platform safe area is deliberately not added on top: this value is the one
 /// and only control, so what the slider says is exactly where the content starts.
+///
+/// `None` means "use the form factor's default": 20 pt on a phone, 0 on a desktop window or
+/// a tablet. Touching the slider stores an explicit value and stops following the form factor.
 pub const TOP_PAD_MIN: i32 = 0;
 pub const TOP_PAD_MAX: i32 = 200;
-pub const DEFAULT_TOP_PAD: i32 = 50;
+pub const DEFAULT_TOP_PAD_PHONE: i32 = 20;
 
 /// The appearance choice. Serialized as `"system"` / `"light"` / `"dark"`, so the file stays
 /// readable and a value can be edited by hand.
@@ -68,10 +71,6 @@ fn default_nav_h() -> i32 {
     DEFAULT_NAV_H
 }
 
-fn default_top_pad() -> i32 {
-    DEFAULT_TOP_PAD
-}
-
 fn default_bucket() -> String {
     DEFAULT_BUCKET.into()
 }
@@ -100,8 +99,8 @@ pub struct Settings {
     pub row_h: i32,
     #[serde(default = "default_nav_h")]
     pub nav_h: i32,
-    #[serde(default = "default_top_pad")]
-    pub top_pad: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_pad: Option<i32>,
 }
 
 impl std::fmt::Debug for Settings {
@@ -131,7 +130,7 @@ impl Default for Settings {
             appearance: Appearance::System,
             row_h: default_row_h(),
             nav_h: default_nav_h(),
-            top_pad: default_top_pad(),
+            top_pad: None,
         }
     }
 }
@@ -152,7 +151,9 @@ impl Settings {
         };
         self.row_h = self.row_h.clamp(ROW_H_MIN, ROW_H_MAX);
         self.nav_h = self.nav_h.clamp(NAV_H_MIN, NAV_H_MAX);
-        self.top_pad = self.top_pad.clamp(TOP_PAD_MIN, TOP_PAD_MAX);
+        if let Some(px) = &mut self.top_pad {
+            *px = (*px).clamp(TOP_PAD_MIN, TOP_PAD_MAX);
+        }
     }
 
     pub fn is_configured(&self) -> bool {
@@ -297,18 +298,15 @@ mod tests {
     #[test]
     fn layout_values_are_clamped_on_load() {
         let mut s = Settings::default();
-        assert_eq!(
-            (s.row_h, s.nav_h, s.top_pad),
-            (DEFAULT_ROW_H, DEFAULT_NAV_H, DEFAULT_TOP_PAD)
-        );
-        assert_eq!(s.top_pad, 50);
+        assert_eq!((s.row_h, s.nav_h), (DEFAULT_ROW_H, DEFAULT_NAV_H));
+        assert!(s.top_pad.is_none());
         s.row_h = 10;
         s.nav_h = 1_000;
-        s.top_pad = 1_000;
+        s.top_pad = Some(1_000);
         s.normalize();
         assert_eq!(s.row_h, ROW_H_MIN);
         assert_eq!(s.nav_h, NAV_H_MAX);
-        assert_eq!(s.top_pad, TOP_PAD_MAX);
+        assert_eq!(s.top_pad, Some(TOP_PAD_MAX));
     }
 
     #[test]

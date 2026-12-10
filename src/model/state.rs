@@ -142,6 +142,9 @@ pub struct State {
     pub cache_files: usize,
     pub cache_dirs: usize,
     pub mobile: bool,
+    /// True when the window is a phone rather than a tablet or a desktop window: a mobile
+    /// target whose window is narrower than `TABLET_MIN_W`. It picks the default top distance.
+    pub phone_layout: bool,
     pub ready: bool,
 }
 
@@ -226,6 +229,7 @@ impl State {
             cache_files: 0,
             cache_dirs: 0,
             mobile: cfg!(any(target_os = "android", target_os = "ios")),
+            phone_layout: cfg!(any(target_os = "android", target_os = "ios")),
             ready: false,
         }
     }
@@ -475,9 +479,28 @@ impl State {
         self.persist_ui_settings();
     }
 
+    /// The effective top distance: the saved value, or the form factor's default while the
+    /// slider has never been touched (20 pt on a phone, 0 on a desktop window or tablet).
+    pub fn top_pad(&self) -> i32 {
+        self.settings.top_pad.unwrap_or(if self.phone_layout {
+            settings::DEFAULT_TOP_PAD_PHONE
+        } else {
+            0
+        })
+    }
+
     pub fn set_top_pad(&mut self, px: i32) {
-        self.settings.top_pad = px.clamp(settings::TOP_PAD_MIN, settings::TOP_PAD_MAX);
+        self.settings.top_pad = Some(px.clamp(settings::TOP_PAD_MIN, settings::TOP_PAD_MAX));
         self.persist_ui_settings();
+    }
+
+    /// Returns whether the form factor changed, so the caller can request one more layout.
+    pub fn update_phone_layout(&mut self, phone: bool) -> bool {
+        if self.phone_layout == phone {
+            return false;
+        }
+        self.phone_layout = phone;
+        true
     }
 
     /// Appearance and layout are not secrets and change without a cloud round, so they are

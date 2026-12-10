@@ -38,11 +38,7 @@ pub fn screen(
     // the scrolling body start exactly that far from the window top (or from the desktop
     // titlebar). The footer stays pinned to the window's bottom edge, so a larger top gap
     // gives a shorter page rather than lifting the navigation bar.
-    let mut content = col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pt(s.settings.top_pad as f32);
+    let mut content = col().w_full().grow(1.0).min_h(0.0).pt(s.top_pad() as f32);
     if let Some(header) = header {
         content = content.child(header);
     }

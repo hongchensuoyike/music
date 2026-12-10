@@ -191,7 +191,7 @@ fn interface_layout_changes_row_and_navigation_geometry() {
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved.row_h, 96);
     assert_eq!(saved.nav_h, 80);
-    assert_eq!(saved.top_pad, 24);
+    assert_eq!(saved.top_pad, Some(24));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -231,11 +231,45 @@ fn appearance_choice_overrides_the_system_theme() {
     assert_eq!(rt_state.state.settings.appearance, Appearance::Light);
     assert_eq!(rt_state.state.settings.row_h, 80);
     assert_eq!(rt_state.state.settings.nav_h, 70);
-    assert_eq!(rt_state.state.settings.top_pad, 12);
+    assert_eq!(rt_state.state.settings.top_pad, Some(12));
 
     let saved: model::settings::Settings =
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved.appearance, Appearance::Light);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn interface_defaults_follow_the_form_factor() {
+    let (mut state, dir) = fixture();
+    // A desktop window is a PC: nothing above the page, 65 pt bottom bar.
+    assert_eq!(state.top_pad(), 0);
+    assert_eq!(state.settings.nav_h, model::settings::DEFAULT_NAV_H);
+    assert_eq!(model::settings::DEFAULT_NAV_H, 65);
+
+    // A phone starts with 20 pt above the page.
+    assert!(state.update_phone_layout(true));
+    assert_eq!(state.top_pad(), 20);
+
+    // A tablet keeps the desktop's zero.
+    assert!(state.update_phone_layout(false));
+    assert_eq!(state.top_pad(), 0);
+
+    // Once the slider is touched, its value wins on every form factor.
+    state.set_top_pad(12);
+    state.update_phone_layout(true);
+    assert_eq!(state.top_pad(), 12);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_phone_starts_with_the_twenty_point_top_default() {
+    let (mut state, dir) = fixture();
+    state.mobile = true;
+    state.phone_layout = true;
+    let r = rt(state);
+    let [_, y, _, _] = r.presented("music/header").unwrap().0;
+    assert!((y - 20.0).abs() < 0.5, "phone header starts at {y} pt");
     let _ = std::fs::remove_dir_all(dir);
 }
 

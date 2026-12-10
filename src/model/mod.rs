@@ -17,6 +17,10 @@ pub const TITLEBAR_H: f32 = 40.0;
 /// small laptop screen. The content is a flexible column, so only the list gets shorter.
 pub const WINDOW_H_MIN: f32 = 480.0;
 pub const WINDOW_H_MAX: f32 = 10_000.0;
+/// A mobile screen whose shorter side is at least this long is a tablet, not a phone: it
+/// keeps the desktop-style zero top distance instead of the phone's default. Using the
+/// shorter side keeps a landscape phone a phone.
+pub const TABLET_MIN_W: f32 = 600.0;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()

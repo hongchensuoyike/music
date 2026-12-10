@@ -65,6 +65,7 @@ cache/<id>/lyrics.lrc # 完整歌词缓存
 2. 记下 **Access Key ID**、**Secret Access Key**，以及账户首页的 **Account ID**。
 3. 在应用的「设置 → 界面」里可先选外观（跟随系统 / 浅色 / 深色），并调整距顶部高度、歌曲行高和底部导航高度；
    顶部距离是绝对的：不再叠加系统安全区，内容从滑块指定的位置开始。
+   默认值随设备形态变化：手机 20 pt，平板和 PC 0 pt；底部导航默认 65 pt，歌曲行高默认 72 pt。
    这些偏好会立刻生效并保存到本机。
 4. 在「设置 → CLOUDFLARE R2」里填入：
    - `账户 ID 或 S3 Endpoint`：`abc123...` 或 `https://abc123.r2.cloudflarestorage.com`

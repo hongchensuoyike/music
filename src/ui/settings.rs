@@ -39,7 +39,14 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             .key("settings/layout")
             .gap(metrics::n(3))
             .child(field_label(t, "布局"))
-            .children(layout_rows(s, t, k)),
+            .children(layout_rows(s, t, k))
+            .child(
+                text("顶部距离默认：手机 20 pt，平板和桌面 0 pt；底部导航默认 65 pt。")
+                    .font(CAPTION)
+                    .color(t.muted)
+                    .w_full()
+                    .wrap(),
+            ),
     );
 
     items.push(section(t, "CLOUDFLARE R2"));
@@ -273,10 +280,10 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             k,
             "settings/top-pad",
             "距顶部高度",
-            s.settings.top_pad,
+            s.top_pad(),
             prefs::TOP_PAD_MIN,
             prefs::TOP_PAD_MAX,
-            |s: &State| s.settings.top_pad,
+            |s: &State| s.top_pad(),
             State::set_top_pad,
         ),
         divider(t),

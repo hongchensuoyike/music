@@ -2,7 +2,7 @@
 
 use rune::{col, row, text, Cx, El};
 
-use crate::model::{Screen, State, PHONE_W};
+use crate::model::{Screen, State, PHONE_W, TABLET_MIN_W};
 use crate::theme::{self, metrics, AppTheme};
 use crate::ui;
 
@@ -25,6 +25,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.bg)
         .on_layout_tx(|s: &mut State, [_, _, w, h], tx: &mut rune::Tx| {
+            // A phone gets the 20 pt top default; a tablet keeps the desktop's zero.
+            if w > 0.0 && h > 0.0 {
+                let phone = s.mobile && w.min(h) < TABLET_MIN_W;
+                if s.update_phone_layout(phone) {
+                    tx.instant();
+                }
+            }
             if cfg!(target_arch = "wasm32") || s.mobile || h <= 0.0 {
                 return;
             }
