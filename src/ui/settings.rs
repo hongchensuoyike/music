@@ -25,13 +25,6 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .width(None)
                 .on_pick(|s: &mut State, picked, _| s.set_appearance(picked))
                 .build(k),
-            )
-            .child(
-                text("选择浅色或深色会覆盖系统外观；跟随系统时随系统切换。")
-                    .font(CAPTION)
-                    .color(t.muted)
-                    .w_full()
-                    .wrap(),
             ),
     );
     items.push(
@@ -39,14 +32,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             .key("settings/layout")
             .gap(metrics::n(3))
             .child(field_label(t, "布局"))
-            .children(layout_rows(s, t, k))
-            .child(
-                text("顶部距离默认：手机 20 pt，平板和桌面 0 pt；底部导航默认 65 pt。")
-                    .font(CAPTION)
-                    .color(t.muted)
-                    .w_full()
-                    .wrap(),
-            ),
+            .children(layout_rows(s, t, k)),
     );
 
     items.push(section(t, "CLOUDFLARE R2"));
