@@ -6,7 +6,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run.ps1" %*
 set code=%ERRORLEVEL%
 if not "%code%"=="0" (
     echo.
-    echo Rune Music did not start ^(exit %code%^). See the messages above.
+    echo Rune Music exited with an error ^(exit %code%^). See the messages above.
     pause
 )
 endlocal & exit /b %code%
