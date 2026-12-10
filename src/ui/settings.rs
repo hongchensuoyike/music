@@ -54,82 +54,12 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     items.push(section(t, crate::t!("settings.cloud")));
     items.push(status_card(s, t, k));
-    let mut cloud = card(t).key("settings/cloud");
-    cloud = cloud
-        .child(field_label(t, crate::t!("settings.account")))
-        .child(
-            TextInput::new(&s.form.account)
-                .placeholder(crate::t!("settings.account"))
-                .width(None)
-                .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.account)
-                .build(k)
-                .key("settings/account"),
-        )
-        .child(field_label(t, crate::t!("settings.access")))
-        .child(
-            TextInput::new(&s.form.access)
-                .placeholder(crate::t!("settings.access_placeholder"))
-                .width(None)
-                .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.access)
-                .build(k)
-                .key("settings/access"),
-        )
-        .child(field_label(t, crate::t!("settings.secret")))
-        .child(
-            TextInput::new(&s.form.secret)
-                .placeholder(crate::t!("settings.secret_placeholder"))
-                .width(None)
-                .height(metrics::FIELD_H)
-                .secure()
-                .on_edit(|s: &mut State| &mut s.form.secret)
-                .build(k)
-                .key("settings/secret"),
-        )
-        .child(field_label(t, crate::t!("settings.bucket")))
-        .child(
-            TextInput::new(&s.form.bucket)
-                .placeholder(prefs::DEFAULT_BUCKET)
-                .width(None)
-                .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.bucket)
-                .build(k)
-                .key("settings/bucket"),
-        )
-        .child(
-            text(crate::t!("settings.creds_hint"))
-                .font(CAPTION)
-                .color(t.muted)
-                .w_full()
-                .wrap(),
-        )
-        .child(
-            text(crate::t!("settings.bucket_hint"))
-                .font(CAPTION)
-                .color(t.muted)
-                .w_full()
-                .wrap(),
-        )
-        .child(primary_tx(
-            t,
-            crate::t!("settings.save"),
-            "settings/save",
-            true,
-            |s: &mut State, tx: &mut Tx| {
-                s.save_and_connect(tx);
-            },
-        ));
-    if s.settings.is_configured() {
-        cloud = cloud.child(secondary(
-            t,
-            crate::t!("settings.clear_creds"),
-            "settings/clear-creds",
-            true,
-            |s: &mut State| s.remove_creds_confirm = true,
-        ));
+    // A saved credential collapses the form: the status card carries the whole story and
+    // its delete button is the way back to typing one in. A failed round reopens the form
+    // so a wrong key can be corrected in place instead of retyped from scratch.
+    if !s.settings.is_configured() || matches!(s.conn, ConnState::Error(_)) {
+        items.push(cloud_form(s, t, k));
     }
-    items.push(cloud);
 
     items.push(section(t, crate::t!("settings.cache")));
     items.push(
@@ -198,6 +128,77 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     screen(s, "settings", None, body(items), Some(nav(s, t)))
 }
 
+/// The credential form. It is only on screen while there is nothing saved (or while a
+/// saved credential fails), so the page shows one clear task at a time.
+fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
+    card(t)
+        .key("settings/cloud")
+        .child(field_label(t, crate::t!("settings.account")))
+        .child(
+            TextInput::new(&s.form.account)
+                .placeholder(crate::t!("settings.account"))
+                .width(None)
+                .height(metrics::FIELD_H)
+                .on_edit(|s: &mut State| &mut s.form.account)
+                .build(k)
+                .key("settings/account"),
+        )
+        .child(field_label(t, crate::t!("settings.access")))
+        .child(
+            TextInput::new(&s.form.access)
+                .placeholder(crate::t!("settings.access_placeholder"))
+                .width(None)
+                .height(metrics::FIELD_H)
+                .on_edit(|s: &mut State| &mut s.form.access)
+                .build(k)
+                .key("settings/access"),
+        )
+        .child(field_label(t, crate::t!("settings.secret")))
+        .child(
+            TextInput::new(&s.form.secret)
+                .placeholder(crate::t!("settings.secret_placeholder"))
+                .width(None)
+                .height(metrics::FIELD_H)
+                .secure()
+                .on_edit(|s: &mut State| &mut s.form.secret)
+                .build(k)
+                .key("settings/secret"),
+        )
+        .child(field_label(t, crate::t!("settings.bucket")))
+        .child(
+            TextInput::new(&s.form.bucket)
+                .placeholder(prefs::DEFAULT_BUCKET)
+                .width(None)
+                .height(metrics::FIELD_H)
+                .on_edit(|s: &mut State| &mut s.form.bucket)
+                .build(k)
+                .key("settings/bucket"),
+        )
+        .child(
+            text(crate::t!("settings.creds_hint"))
+                .font(CAPTION)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            text(crate::t!("settings.bucket_hint"))
+                .font(CAPTION)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        )
+        .child(primary_tx(
+            t,
+            crate::t!("settings.save"),
+            "settings/save",
+            true,
+            |s: &mut State, tx: &mut Tx| {
+                s.save_and_connect(tx);
+            },
+        ))
+}
+
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
     let (color, label) = match &s.conn {
         ConnState::Unset => (t.faint, crate::t!("settings.unset").to_string()),
@@ -218,26 +219,29 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         ),
         ConnState::Error(message) => (t.danger, message.clone()),
     };
-    let mut card = card(t).key("settings/status");
-    card = card.child(
-        row()
-            .w_full()
-            .gap(metrics::GAP)
-            .center_y()
-            .child(el().size(8.0, 8.0).radius(4.0).fill(color))
-            .child(
-                text(label)
-                    .font(LABEL)
-                    .color(if matches!(&s.conn, ConnState::Error(_)) {
-                        t.danger
-                    } else {
-                        t.text
-                    })
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .wrap(),
-            ),
-    );
+    let mut status = row()
+        .w_full()
+        .gap(metrics::GAP)
+        .center_y()
+        .child(el().size(8.0, 8.0).radius(4.0).fill(color))
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if matches!(&s.conn, ConnState::Error(_)) {
+                    t.danger
+                } else {
+                    t.text
+                })
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        );
+    // The one destructive action on this page lives with the state it destroys: a saved
+    // credential shows a delete button instead of a form to retype it into.
+    if s.settings.is_configured() {
+        status = status.child(remove_button(t));
+    }
+    let mut card = card(t).key("settings/status").child(status);
     if s.sync == SyncState::Syncing {
         card = card.child(
             row()
@@ -262,6 +266,25 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     }
     card
+}
+
+/// The status card's delete control: a trash glyph at 32 pt so it reads as one action
+/// beside the connection state, not as a second line of status.
+fn remove_button(t: &AppTheme) -> El {
+    row()
+        .key("settings/remove-creds")
+        .role("button")
+        .label(crate::t!("settings.clear_creds"))
+        .focusable(true)
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .center()
+        .fill(t.danger_soft)
+        .hover(t.danger.alpha(0.2))
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State| s.remove_creds_confirm = true)
+        .child(icons::trash(16.0, t.danger))
 }
 
 fn relative_time(ms: i64) -> String {

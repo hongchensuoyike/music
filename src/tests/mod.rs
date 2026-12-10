@@ -121,6 +121,50 @@ fn settings_refreshes_the_library_without_a_manual_sync_button() {
 }
 
 #[test]
+fn a_connected_cloud_hides_the_form_behind_one_delete_button() {
+    let (mut state, dir) = fixture();
+    state.settings.account = "abc123".into();
+    state.settings.access_key = "access".into();
+    state.settings.secret_key = "secret".into();
+    state.form = model::SettingsForm::from_settings(&state.settings);
+    state.conn = model::ConnState::Ready {
+        created_bucket: false,
+        created_library: false,
+    };
+    state.screen = Screen::Settings;
+    let mut r = rt(state);
+
+    // Configured: the fields are gone and the page keeps only the status and its arrow out.
+    assert!(
+        r.find("settings/account").is_none(),
+        "the form stays folded"
+    );
+    assert!(r.find("settings/access").is_none());
+    assert!(r.find("settings/save").is_none());
+    let [card_x, _, card_w, _] = r.presented("settings/status").unwrap().0;
+    let [btn_x, _, _, _] = r
+        .presented("settings/remove-creds")
+        .expect("a delete button beside the state")
+        .0;
+    assert!(
+        btn_x > card_x + card_w * 0.5,
+        "the delete button is on the right of the status card"
+    );
+
+    // One tap asks, the second drops the credential and the form comes back.
+    tap(&mut r, "settings/remove-creds");
+    assert!(r.find("creds/confirm").is_some());
+    tap(&mut r, "creds/confirm");
+    assert!(matches!(r.state.conn, model::ConnState::Unset));
+    assert!(r.find("settings/account").is_some(), "the form returns");
+    assert!(r.find("settings/remove-creds").is_none());
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert!(saved.account.is_empty() && saved.secret_key.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn add_page_opens_with_a_file_picker() {
     let (state, dir) = fixture();
     let mut r = rt(state);

@@ -43,6 +43,9 @@ src/tests/        Runtime interaction tests
   and re-asserted from the root's `on_layout_tx`.
 - **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
   header; the detail page owns its playback bar and has no bottom nav.
+- **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
+  card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
+  way back to the form. A failed round reopens the form so a wrong key is fixed in place.
 - **No SQL database.** `settings.json` + `library.json` + files under `cache/<id>/` are the store.
   Media never goes in JSON. If scale ever demands it, add SQLite with a migration plan first.
 - **Download on play, cache forever.** Audio, cover and lyrics must exist locally before
