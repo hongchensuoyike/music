@@ -16,6 +16,10 @@ cargo run -- --snap snapshots/detail.png --scene detail --settle --scale 2 --the
 `--scene` names live in `src/scenes.rs`. `scripts\run.cmd` (double-click) and `scripts\run.ps1`
 are the Windows launcher: incremental `cargo run`, `-Release` for a release build, and every other
 argument is forwarded to the binary, so the cargo commands above remain the source of truth.
+`scripts\install.cmd` builds the release binary and writes Desktop + Start-menu shortcuts whose
+icon comes from `assets\app-icon.ico`; the window/taskbar icon is `assets\app-icon-512.png` via
+`rune::set_app_icon`. Both are rendered from `assets\app-icon.svg` — edit the SVG, re-render, and
+keep the three in step.
 
 ## Shape
 

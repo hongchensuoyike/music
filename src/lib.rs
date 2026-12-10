@@ -59,6 +59,13 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn start() {
+    // The window, taskbar and Dock icon. Rune decodes the PNG and hands it to every window it
+    // opens afterwards, so this has to happen before `run`. Mobile targets carry their own
+    // launcher/bundle icons, so the bytes are desktop-only.
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    rune::set_app_icon(include_bytes!("../assets/app-icon-512.png"))
+        .expect("the bundled app icon is a valid PNG");
+
     rune::set_app_id("rune-music");
     let app = app();
     app.run();

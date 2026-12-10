@@ -105,6 +105,19 @@ cargo run -- --snap out.png --scene detail --settle --scale 2 --theme light
 cargo build --release
 ```
 
+### 在 Windows 桌面上用起来
+
+```powershell
+scripts\install.cmd           # 构建 release，并在桌面和开始菜单放一个带图标的快捷方式
+scripts\install.cmd -Remove   # 删掉这两个快捷方式
+scripts\run.cmd               # 开发用：增量构建后直接开窗（不是装好的那个）
+```
+
+图标源文件是 `assets/app-icon.svg`（清新绿的波形条）：`app-icon-512.png` 由
+`rune::set_app_icon` 在启动时交给窗口、任务栏和 Alt+Tab，`app-icon.ico` 是快捷方式和
+资源管理器用的多尺寸版本（16/24/32/48/64/128/256）。release 构建带
+`windows_subsystem = "windows"`，双击快捷方式不会附带一个黑色控制台窗口。
+
 ## 已知限制
 
 - 播放使用 Rune 的 `AudioClip`：整首歌解码为 PCM。Rune 的上限约为 11 分钟
