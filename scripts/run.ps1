@@ -1,6 +1,6 @@
 #requires -Version 5.1
 <#
-    Rune Music launcher (Windows)
+    Music launcher (Windows)
 
     Opens the app window for this checkout. Cargo does the incremental build, so the
     first run pays for the whole Rune stack and later runs start in a second or two.
@@ -61,7 +61,7 @@ if ($pass.Count -gt 0) {
     $cargoArgs += $pass
 }
 
-Write-Host "Rune Music  ($profileName)" -ForegroundColor Cyan
+Write-Host "Music  ($profileName)" -ForegroundColor Cyan
 Write-Host "  dir: $root"
 Write-Host "  cmd: cargo $($cargoArgs -join ' ')" -ForegroundColor DarkGray
 if (-not (Test-Path $exe)) {
@@ -71,6 +71,6 @@ if (-not (Test-Path $exe)) {
 & cargo @cargoArgs
 $code = $LASTEXITCODE
 if ($code -ne 0) {
-    Write-Host "Rune Music exited with code $code." -ForegroundColor Red
+    Write-Host "Music exited with code $code." -ForegroundColor Red
 }
 exit $code

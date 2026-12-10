@@ -1,6 +1,6 @@
 #requires -Version 5.1
 <#
-    Rune Music: put the app on the Windows Desktop and in the Start menu.
+    Music: put the app on the Windows Desktop and in the Start menu.
 
         scripts\install.cmd              # release build (if needed) + both shortcuts
         scripts\install.cmd -Remove      # delete both shortcuts
@@ -49,18 +49,24 @@ $icon = Join-Path $root 'assets\app-icon.ico'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $programs = [Environment]::GetFolderPath('Programs')
 $links = @(
+    (Join-Path $desktop 'Music.lnk'),
+    (Join-Path $programs 'Music.lnk')
+)
+
+# Shortcuts written by older builds, removed alongside the current ones.
+$legacyLinks = @(
     (Join-Path $desktop 'Rune Music.lnk'),
     (Join-Path $programs 'Rune Music.lnk')
 )
 
 if ($remove) {
-    foreach ($link in $links) {
+    foreach ($link in ($links + $legacyLinks)) {
         if (Test-Path -LiteralPath $link) {
             Remove-Item -LiteralPath $link -Force
             Write-Host "removed $link" -ForegroundColor DarkGray
         }
     }
-    Write-Host 'Rune Music shortcuts removed.' -ForegroundColor Cyan
+    Write-Host 'Music shortcuts removed.' -ForegroundColor Cyan
     exit 0
 }
 
@@ -93,9 +99,9 @@ foreach ($link in $links) {
     $shortcut.TargetPath = $exe
     $shortcut.WorkingDirectory = $root
     $shortcut.IconLocation = "$icon,0"
-    $shortcut.Description = 'Rune Music: personal music library on Cloudflare R2'
+    $shortcut.Description = 'Music: personal music library on Cloudflare R2'
     $shortcut.Save()
     Write-Host "created $link" -ForegroundColor DarkGray
 }
 
-Write-Host "Rune Music is on the Desktop and in the Start menu ($profileName)." -ForegroundColor Cyan
+Write-Host "Music is on the Desktop and in the Start menu ($profileName)." -ForegroundColor Cyan

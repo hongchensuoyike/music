@@ -86,7 +86,7 @@ fn app() -> App<State> {
             s.delete_latest.set_waker(waker);
         }),
         ..AppSpec::new(
-            "Rune Music",
+            "Music",
             (PHONE_W, PHONE_H + TITLEBAR_H),
             State::new,
             view::view,

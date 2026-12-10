@@ -130,7 +130,7 @@ fn titlebar(t: &AppTheme, insets: rune::ChromeInsets) -> El {
         .center_y()
         .window_drag()
         .child(
-            text("Rune Music")
+            text("Music")
                 .key("window/titlebar/title")
                 .font(ui::LABEL)
                 .color(t.muted),

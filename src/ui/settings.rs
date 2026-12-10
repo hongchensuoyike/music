@@ -178,7 +178,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .w_full()
                     .center_y()
                     .child(
-                        text("Rune Music")
+                        text("Music")
                             .font(rune::TextStyle::new(17.0, 620.0))
                             .color(t.text)
                             .grow(1.0),
