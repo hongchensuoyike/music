@@ -1,141 +1,36 @@
-//! Hand-drawn vector glyphs. Icon-only controls carry an accessible label at the call site.
+//! Hand-authored glyphs for the whole interface. There is no icon library in the app, so
+//! every shape below is drawn here on a 24 pt grid, stroked with round caps and joins, and
+//! tinted at the call site. Icon-only controls carry an accessible label where they are used.
 #![allow(dead_code)]
 
-use rune::{canvas_with, el, Color, El, Shape};
+use rune::{el, icon, text, Color, El, Icon, TextStyle};
 
-fn paint(points: Vec<[f32; 2]>, size: f32, color: Color) -> El {
-    canvas_with(move |_, _| Shape::new().fill(points.clone(), color))
-        .size(size, size)
-        .a11y_hidden()
-}
-
-fn stroke(points: Vec<[f32; 2]>, size: f32, width: f32, color: Color) -> El {
-    canvas_with(move |_, _| {
-        Shape::new().stroke_with(points.clone(), false, width, rune::LineCap::Round, color)
-    })
-    .size(size, size)
-    .a11y_hidden()
-}
-
-fn stack(parts: Vec<El>, size: f32) -> El {
-    let mut root = el().size(size, size);
-    for part in parts {
-        root = root.child(part.absolute(0.0, 0.0));
-    }
-    root.a11y_hidden()
-}
-
-pub fn circle_points(cx: f32, cy: f32, r: f32, steps: usize) -> Vec<[f32; 2]> {
-    (0..=steps)
-        .map(|i| {
-            let a = std::f32::consts::TAU * i as f32 / steps as f32;
-            [cx + r * a.cos(), cy + r * a.sin()]
-        })
-        .collect()
-}
-
-fn triangle(x: f32, y: f32, w: f32, h: f32, dir: f32) -> Vec<[f32; 2]> {
-    vec![[x, y], [x, y + h], [x + w * dir, y + h * 0.5]]
+fn glyph(source: &'static Icon, size: f32, color: Color) -> El {
+    icon(source, size).color(color).a11y_hidden()
 }
 
 pub fn back(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.62, size * 0.2],
-            [size * 0.3, size * 0.5],
-            [size * 0.62, size * 0.8],
-        ],
-        size,
-        2.0,
-        c,
-    )
+    glyph(&BACK, size, c)
 }
 
 pub fn chevron(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.35, size * 0.25],
-            [size * 0.65, size * 0.5],
-            [size * 0.35, size * 0.75],
-        ],
-        size,
-        1.8,
-        c,
-    )
+    glyph(&CHEVRON, size, c)
 }
 
 pub fn plus(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![[size * 0.5, size * 0.18], [size * 0.5, size * 0.82]],
-                size,
-                2.0,
-                c,
-            ),
-            stroke(
-                vec![[size * 0.18, size * 0.5], [size * 0.82, size * 0.5]],
-                size,
-                2.0,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&PLUS, size, c)
+}
+
+pub fn minus(size: f32, c: Color) -> El {
+    glyph(&MINUS, size, c)
 }
 
 pub fn search(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                circle_points(size * 0.45, size * 0.45, size * 0.27, 24),
-                size,
-                1.9,
-                c,
-            ),
-            stroke(
-                vec![[size * 0.65, size * 0.65], [size * 0.86, size * 0.86]],
-                size,
-                1.9,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&SEARCH, size, c)
 }
 
 pub fn music(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![[size * 0.62, size * 0.2], [size * 0.62, size * 0.72]],
-                size,
-                1.8,
-                c,
-            ),
-            stroke(
-                vec![
-                    [size * 0.62, size * 0.2],
-                    [size * 0.82, size * 0.15],
-                    [size * 0.82, size * 0.56],
-                ],
-                size,
-                1.8,
-                c,
-            ),
-            paint(
-                circle_points(size * 0.47, size * 0.76, size * 0.14, 18),
-                size,
-                c,
-            ),
-            paint(
-                circle_points(size * 0.67, size * 0.62, size * 0.14, 18),
-                size,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&MUSIC, size, c)
 }
 
 /// The app icon as a tab glyph: the rounded green badge and five-bar sound wave from
@@ -167,366 +62,233 @@ pub fn app_icon(size: f32, badge: Color, mark: Color) -> El {
 }
 
 pub fn sliders(size: f32, c: Color) -> El {
-    let rail = |y: f32, knob: f32| {
-        vec![
-            stroke(
-                vec![[size * 0.14, size * y], [size * 0.86, size * y]],
-                size,
-                2.0,
-                c,
-            ),
-            paint(
-                circle_points(size * knob, size * y, size * 0.09, 16),
-                size,
-                c,
-            ),
-        ]
-    };
-    stack(
-        [rail(0.24, 0.62), rail(0.5, 0.36), rail(0.76, 0.56)].concat(),
-        size,
-    )
+    glyph(&SLIDERS, size, c)
 }
 
 pub fn play(size: f32, c: Color) -> El {
-    paint(
-        vec![
-            [size * 0.32, size * 0.2],
-            [size * 0.32, size * 0.8],
-            [size * 0.8, size * 0.5],
-        ],
-        size,
-        c,
-    )
+    glyph(&PLAY, size, c)
 }
 
 pub fn pause(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            el().absolute(size * 0.29, size * 0.2)
-                .w(size * 0.15)
-                .h(size * 0.6)
-                .radius(2.0)
-                .fill(c),
-            el().absolute(size * 0.56, size * 0.2)
-                .w(size * 0.15)
-                .h(size * 0.6)
-                .radius(2.0)
-                .fill(c),
-        ],
-        size,
-    )
+    glyph(&PAUSE, size, c)
 }
 
 pub fn prev(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            el().absolute(size * 0.24, size * 0.24)
-                .w(size * 0.09)
-                .h(size * 0.52)
-                .radius(2.0)
-                .fill(c),
-            paint(
-                vec![
-                    [size * 0.76, size * 0.24],
-                    [size * 0.76, size * 0.76],
-                    [size * 0.35, size * 0.5],
-                ],
-                size,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&PREV, size, c)
 }
 
 pub fn next(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            el().absolute(size * 0.67, size * 0.24)
-                .w(size * 0.09)
-                .h(size * 0.52)
-                .radius(2.0)
-                .fill(c),
-            paint(
-                vec![
-                    [size * 0.24, size * 0.24],
-                    [size * 0.24, size * 0.76],
-                    [size * 0.65, size * 0.5],
-                ],
-                size,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&NEXT, size, c)
+}
+
+/// List repeat: both arrows of a loop, each with its own head.
+pub fn repeat(size: f32, c: Color) -> El {
+    glyph(&REPEAT, size, c)
+}
+
+/// Single-song repeat: the same loop with a numeral one inside it. The numeral is real text,
+/// not a stroked path, so it stays legible at transport size.
+pub fn repeat_one(size: f32, c: Color) -> El {
+    el().size(size, size)
+        .child(glyph(&REPEAT, size, c))
+        .child(
+            el().absolute(0.0, 0.0)
+                .size(size, size)
+                .center()
+                .child(text("1").font(TextStyle::new(size * 0.36, 700.0)).color(c)),
+        )
+        .a11y_hidden()
+}
+
+/// A crescent moon for the sleep timer.
+pub fn sleep(size: f32, c: Color) -> El {
+    glyph(&SLEEP, size, c)
 }
 
 pub fn trash(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![
-                    [size * 0.22, size * 0.3],
-                    [size * 0.78, size * 0.3],
-                    [size * 0.7, size * 0.82],
-                    [size * 0.3, size * 0.82],
-                    [size * 0.22, size * 0.3],
-                ],
-                size,
-                1.6,
-                c,
-            ),
-            stroke(
-                vec![[size * 0.4, size * 0.22], [size * 0.6, size * 0.22]],
-                size,
-                1.6,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&TRASH, size, c)
 }
 
 pub fn cloud(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.25, size * 0.68],
-            [size * 0.16, size * 0.68],
-            [size * 0.16, size * 0.56],
-            [size * 0.3, size * 0.54],
-            [size * 0.36, size * 0.38],
-            [size * 0.58, size * 0.34],
-            [size * 0.7, size * 0.48],
-            [size * 0.84, size * 0.5],
-            [size * 0.84, size * 0.68],
-            [size * 0.25, size * 0.68],
-        ],
-        size,
-        1.6,
-        c,
-    )
+    glyph(&CLOUD, size, c)
 }
 
 pub fn image(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![
-                    [size * 0.16, size * 0.2],
-                    [size * 0.84, size * 0.2],
-                    [size * 0.84, size * 0.8],
-                    [size * 0.16, size * 0.8],
-                    [size * 0.16, size * 0.2],
-                ],
-                size,
-                1.6,
-                c,
-            ),
-            stroke(
-                vec![
-                    [size * 0.22, size * 0.72],
-                    [size * 0.42, size * 0.5],
-                    [size * 0.56, size * 0.64],
-                    [size * 0.66, size * 0.54],
-                    [size * 0.8, size * 0.72],
-                ],
-                size,
-                1.6,
-                c,
-            ),
-            paint(
-                circle_points(size * 0.34, size * 0.34, size * 0.06, 12),
-                size,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&IMAGE, size, c)
 }
 
 pub fn lyrics(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.2, size * 0.26],
-            [size * 0.8, size * 0.26],
-            [size * 0.8, size * 0.36],
-            [size * 0.2, size * 0.36],
-            [size * 0.2, size * 0.26],
-            [size * 0.2, size * 0.62],
-            [size * 0.62, size * 0.62],
-        ],
-        size,
-        1.6,
-        c,
-    )
+    glyph(&LYRICS, size, c)
 }
 
 pub fn x(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![[size * 0.28, size * 0.28], [size * 0.72, size * 0.72]],
-                size,
-                2.0,
-                c,
-            ),
-            stroke(
-                vec![[size * 0.72, size * 0.28], [size * 0.28, size * 0.72]],
-                size,
-                2.0,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&X, size, c)
 }
 
 pub fn check(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.2, size * 0.52],
-            [size * 0.44, size * 0.75],
-            [size * 0.82, size * 0.26],
-        ],
-        size,
-        2.2,
-        c,
-    )
+    glyph(&CHECK, size, c)
 }
 
 pub fn volume(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            paint(
-                vec![
-                    [size * 0.18, size * 0.4],
-                    [size * 0.34, size * 0.4],
-                    [size * 0.52, size * 0.24],
-                    [size * 0.52, size * 0.76],
-                    [size * 0.34, size * 0.6],
-                    [size * 0.18, size * 0.6],
-                ],
-                size,
-                c,
-            ),
-            stroke(
-                {
-                    let mut points: Vec<[f32; 2]> = Vec::new();
-                    for i in 0..=10 {
-                        let a = -0.8 + 1.6 * i as f32 / 10.0;
-                        points.push([
-                            size * 0.62 + size * 0.2 * a.cos(),
-                            size * 0.5 + size * 0.2 * a.sin(),
-                        ]);
-                    }
-                    points
-                },
-                size,
-                1.5,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&VOLUME, size, c)
 }
 
 pub fn mute(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            paint(
-                vec![
-                    [size * 0.14, size * 0.4],
-                    [size * 0.3, size * 0.4],
-                    [size * 0.48, size * 0.24],
-                    [size * 0.48, size * 0.76],
-                    [size * 0.3, size * 0.6],
-                    [size * 0.14, size * 0.6],
-                ],
-                size,
-                c,
-            ),
-            x(size * 0.62, c).absolute(size * 0.3, 0.0),
-        ],
-        size,
-    )
+    glyph(&MUTE, size, c)
 }
 
 pub fn refresh(size: f32, c: Color) -> El {
-    let arc: Vec<[f32; 2]> = (0..=24)
-        .map(|i| {
-            let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * 0.72 * i as f32 / 24.0;
-            [
-                size * 0.5 + size * 0.3 * a.cos(),
-                size * 0.5 + size * 0.3 * a.sin(),
-            ]
-        })
-        .collect();
-    stack(
-        vec![
-            stroke(arc, size, 1.8, c),
-            paint(
-                vec![
-                    [size * 0.7, size * 0.14],
-                    [size * 0.9, size * 0.28],
-                    [size * 0.7, size * 0.38],
-                ],
-                size,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&REFRESH, size, c)
 }
 
 pub fn upload(size: f32, c: Color) -> El {
-    stack(
-        vec![
-            stroke(
-                vec![[size * 0.5, size * 0.76], [size * 0.5, size * 0.2]],
-                size,
-                2.0,
-                c,
-            ),
-            stroke(
-                vec![
-                    [size * 0.3, size * 0.4],
-                    [size * 0.5, size * 0.2],
-                    [size * 0.7, size * 0.4],
-                ],
-                size,
-                2.0,
-                c,
-            ),
-            stroke(
-                vec![
-                    [size * 0.2, size * 0.76],
-                    [size * 0.2, size * 0.86],
-                    [size * 0.8, size * 0.86],
-                    [size * 0.8, size * 0.76],
-                ],
-                size,
-                1.8,
-                c,
-            ),
-        ],
-        size,
-    )
+    glyph(&UPLOAD, size, c)
 }
 
 pub fn folder(size: f32, c: Color) -> El {
-    stroke(
-        vec![
-            [size * 0.16, size * 0.28],
-            [size * 0.42, size * 0.28],
-            [size * 0.5, size * 0.36],
-            [size * 0.84, size * 0.36],
-            [size * 0.84, size * 0.78],
-            [size * 0.16, size * 0.78],
-            [size * 0.16, size * 0.28],
-        ],
-        size,
-        1.6,
-        c,
-    )
+    glyph(&FOLDER, size, c)
 }
+
+static BACK: Icon = Icon {
+    name: "music-back",
+    view: 24.0,
+    body: r#"<path d="M14.6 5.4 8 12l6.6 6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static CHEVRON: Icon = Icon {
+    name: "music-chevron",
+    view: 24.0,
+    body: r#"<path d="M9.6 5.8 15.8 12l-6.2 6.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static PLUS: Icon = Icon {
+    name: "music-plus",
+    view: 24.0,
+    body: r#"<path d="M12 5.4v13.2M5.4 12h13.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>"#,
+};
+
+static MINUS: Icon = Icon {
+    name: "music-minus",
+    view: 24.0,
+    body: r#"<path d="M5.4 12h13.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>"#,
+};
+
+static SEARCH: Icon = Icon {
+    name: "music-search",
+    view: 24.0,
+    body: r#"<circle cx="10.6" cy="10.6" r="6.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.3 15.3 20.4 20.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
+static MUSIC: Icon = Icon {
+    name: "music-note",
+    view: 24.0,
+    body: r#"<path d="M9.4 17.4V6.2l9.2-1.8v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.8" cy="18" r="2.8" fill="currentColor"/><circle cx="16" cy="16.4" r="2.8" fill="currentColor"/>"#,
+};
+
+static SLIDERS: Icon = Icon {
+    name: "music-sliders",
+    view: 24.0,
+    body: r#"<path d="M4 8h16M4 16h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9.4" cy="8" r="2.7" fill="currentColor" stroke="currentColor" stroke-width="1.4"/><circle cx="15" cy="16" r="2.7" fill="currentColor" stroke="currentColor" stroke-width="1.4"/>"#,
+};
+
+static PLAY: Icon = Icon {
+    name: "music-play",
+    view: 24.0,
+    body: r#"<path d="M8.6 5.7 18.4 12 8.6 18.3Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>"#,
+};
+
+static PAUSE: Icon = Icon {
+    name: "music-pause",
+    view: 24.0,
+    body: r#"<rect x="6.7" y="5.2" width="3.6" height="13.6" rx="1.8" fill="currentColor"/><rect x="13.7" y="5.2" width="3.6" height="13.6" rx="1.8" fill="currentColor"/>"#,
+};
+
+static PREV: Icon = Icon {
+    name: "music-prev",
+    view: 24.0,
+    body: r#"<path d="M6.4 5.6v12.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M18.4 6 18.4 18 9.4 12Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
+};
+
+static NEXT: Icon = Icon {
+    name: "music-next",
+    view: 24.0,
+    body: r#"<path d="M17.6 5.6v12.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M5.6 6 5.6 18 14.6 12Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
+};
+
+static REPEAT: Icon = Icon {
+    name: "music-repeat",
+    view: 24.0,
+    body: r#"<path d="M16.5 3.6 20 7.1l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 7.1H8.3A4.3 4.3 0 0 0 4 11.4v1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 20.4 4 16.9l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16.9h11.7a4.3 4.3 0 0 0 4.3-4.3v-1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
+static SLEEP: Icon = Icon {
+    name: "music-sleep",
+    view: 24.0,
+    body: r#"<path d="M20.4 14.8A8.7 8.7 0 0 1 9.2 3.6 8.7 8.7 0 1 0 20.4 14.8Z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>"#,
+};
+
+static TRASH: Icon = Icon {
+    name: "music-trash",
+    view: 24.0,
+    body: r#"<path d="M4.4 7h15.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.4 7V5.5a1.6 1.6 0 0 1 1.6-1.6h2a1.6 1.6 0 0 1 1.6 1.6V7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M6.4 7.4 7.3 18a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.9-10.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M10.4 11v5.2M13.6 11v5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+
+static CLOUD: Icon = Icon {
+    name: "music-cloud",
+    view: 24.0,
+    body: r#"<path d="M17.8 19H7.2A4.2 4.2 0 0 1 6 10.8a5.7 5.7 0 0 1 11-1.2A4.7 4.7 0 0 1 17.8 19Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static IMAGE: Icon = Icon {
+    name: "music-image",
+    view: 24.0,
+    body: r#"<rect x="4" y="4.6" width="16" height="14.8" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="9.1" cy="9.6" r="1.6" fill="currentColor"/><path d="M4.6 16.9 9.3 12.3l3.2 3 2.6-2.4 3.8 3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static LYRICS: Icon = Icon {
+    name: "music-lyrics",
+    view: 24.0,
+    body: r#"<path d="M5 7h14M5 12h10.5M5 17h7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+};
+
+static X: Icon = Icon {
+    name: "music-x",
+    view: 24.0,
+    body: r#"<path d="M6.4 6.4 17.6 17.6M17.6 6.4 6.4 17.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>"#,
+};
+
+static CHECK: Icon = Icon {
+    name: "music-check",
+    view: 24.0,
+    body: r#"<path d="M4.9 12.6 9.5 17.1 19.1 6.9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static VOLUME: Icon = Icon {
+    name: "music-volume",
+    view: 24.0,
+    body: r#"<path d="M3.8 9.3h3.4L12 5.5v13L7.2 14.7H3.8Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M15.2 9.2a4.1 4.1 0 0 1 0 5.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M18.3 6.4a8.2 8.2 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>"#,
+};
+
+static MUTE: Icon = Icon {
+    name: "music-mute",
+    view: 24.0,
+    body: r#"<path d="M3.6 9.3h3.4L11.8 5.5v13L7 14.7H3.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M15.4 9.8 20.2 14.6M20.2 9.8 15.4 14.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>"#,
+};
+
+static REFRESH: Icon = Icon {
+    name: "music-refresh",
+    view: 24.0,
+    body: r#"<path d="M22.2 4.2v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 15.2a9 9 0 1 1-2.1-9.4l4.3 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static UPLOAD: Icon = Icon {
+    name: "music-upload",
+    view: 24.0,
+    body: r#"<path d="M12 16.4V4.7M7.2 9.5 12 4.7l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.8 15v3.4a1.7 1.7 0 0 0 1.7 1.7h11a1.7 1.7 0 0 0 1.7-1.7V15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
+static FOLDER: Icon = Icon {
+    name: "music-folder",
+    view: 24.0,
+    body: r#"<path d="M3.8 7.2a1.9 1.9 0 0 1 1.9-1.9h3.9l2.1 2.4h7.6a1.9 1.9 0 0 1 1.9 1.9v8.2a1.9 1.9 0 0 1-1.9 1.9H5.7a1.9 1.9 0 0 1-1.9-1.9Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>"#,
+};

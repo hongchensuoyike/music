@@ -111,6 +111,39 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             |s: &mut State| s.remove_creds_confirm = false,
         ));
     }
+    if s.sleep_sheet_open {
+        let message = if s.sleep.active() {
+            crate::tf!(
+                "sheet.sleep_remaining",
+                &[("time", &crate::model::time_text(s.sleep.remaining_ms))]
+            )
+        } else {
+            crate::t!("sheet.sleep_message").to_string()
+        };
+        let mut actions = vec![ui::option_row(
+            &t,
+            "sleep/off",
+            crate::t!("sheet.sleep_off"),
+            !s.sleep.active(),
+            |s: &mut State, tx: &mut rune::Tx| s.cancel_sleep(tx),
+        )];
+        actions.extend(crate::model::timer::SLEEP_CHOICES.iter().map(|&minutes| {
+            ui::option_row(
+                &t,
+                &format!("sleep/{minutes}"),
+                crate::tf!("sheet.sleep_minutes", &[("minutes", &minutes)]),
+                s.sleep.minutes == Some(minutes),
+                move |s: &mut State, tx: &mut rune::Tx| s.set_sleep(minutes, tx),
+            )
+        }));
+        root = root.child(ui::sheet(
+            &t,
+            crate::t!("sheet.sleep_title"),
+            message,
+            actions,
+            |s: &mut State| s.sleep_sheet_open = false,
+        ));
+    }
     if let Some(message) = &s.toast {
         root = root.child(
             col()

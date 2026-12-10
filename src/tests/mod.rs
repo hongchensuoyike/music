@@ -5,10 +5,14 @@ use rune::{Env, Runtime};
 use std::path::PathBuf;
 
 fn rt(state: State) -> Runtime<State> {
+    rt_sized(state, PHONE_W, PHONE_H + TITLEBAR_H)
+}
+
+fn rt_sized(state: State, w: f32, h: f32) -> Runtime<State> {
     let mut rt = Runtime::new(
         state,
         view::view,
-        (PHONE_W, PHONE_H + TITLEBAR_H),
+        (w, h),
         Env {
             system_dark: true,
             scale: 2.0,
@@ -73,6 +77,92 @@ fn music_lists_songs_and_opens_the_detail_page() {
 
     tap(&mut r, "header/back");
     assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn repeat_mode_cycles_from_the_transport_and_persists() {
+    use model::settings::RepeatMode;
+
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    assert_eq!(r.state.settings.repeat, RepeatMode::All);
+    assert!(r.find("song/repeat").is_some());
+
+    tap(&mut r, "song/repeat");
+    assert_eq!(r.state.settings.repeat, RepeatMode::One);
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.repeat, RepeatMode::One);
+
+    tap(&mut r, "song/repeat");
+    assert_eq!(r.state.settings.repeat, RepeatMode::Off);
+    tap(&mut r, "song/repeat");
+    assert_eq!(r.state.settings.repeat, RepeatMode::All);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn sleep_timer_sheet_arms_and_the_pill_counts_down() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    assert!(!r.state.sleep.active());
+
+    tap(&mut r, "song/sleep");
+    assert!(r.find("sheet").is_some());
+    assert!(r.find("sleep/off").is_some());
+    assert!(r.find("sleep/15").is_some());
+    assert!(r.find("sleep/90").is_some());
+
+    tap(&mut r, "sleep/15");
+    assert!(r.find("sheet").is_none());
+    assert_eq!(r.state.sleep.minutes, Some(15));
+    let [_, _, w, _] = r.presented("song/sleep").unwrap().0;
+    assert!(w > 38.0, "the armed pill widens to show the time ({w} pt)");
+
+    // A second later the state has refreshed the remaining time; the pill is still there.
+    r.state.poll(61.0, &mut rune::Tx::default());
+    assert!(
+        r.state.sleep.remaining_ms < 15 * 60_000 && r.state.sleep.remaining_ms > 13 * 60_000,
+        "the countdown refreshes: {} ms left",
+        r.state.sleep.remaining_ms
+    );
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("song/sleep").is_some());
+
+    // Past the deadline the timer clears itself and playback stays paused.
+    r.state.poll(20.0 * 60.0, &mut rune::Tx::default());
+    assert!(!r.state.sleep.active());
+    assert!(!r.state.playing);
+    assert_eq!(r.state.sleep.remaining_ms, 0);
+
+    tap(&mut r, "song/sleep");
+    tap(&mut r, "sleep/30");
+    assert_eq!(r.state.sleep.minutes, Some(30));
+    tap(&mut r, "song/sleep");
+    tap(&mut r, "sleep/off");
+    assert!(!r.state.sleep.active());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn sleep_sheet_fits_the_shortest_window() {
+    let (state, dir) = fixture();
+    // 480 pt is the shortest the desktop window can be dragged; the six options plus the
+    // title and message still have to fit without clipping.
+    let mut r = rt_sized(state, PHONE_W, WINDOW_H_MIN);
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/sleep");
+    let [_, y, _, h] = r.presented("sheet/panel").unwrap().0;
+    assert!(y >= 0.0, "sheet starts at {y} pt");
+    assert!(
+        y + h <= WINDOW_H_MIN + 0.5,
+        "sheet ends at {} pt in a {WINDOW_H_MIN} pt window",
+        y + h
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -319,14 +409,19 @@ fn appearance_choice_overrides_the_system_theme() {
     state.set_row_h(80);
     state.set_nav_h(70);
     state.set_top_pad(12);
+    state.settings.repeat = model::settings::RepeatMode::One;
 
-    // Removing the R2 credential must not reset the interface.
+    // Removing the R2 credential must not reset the interface or the playback mode.
     let mut rt_state = rt(state);
     rt_state.state.clear_credentials(&mut rune::Tx::default());
     assert_eq!(rt_state.state.settings.appearance, Appearance::Light);
     assert_eq!(rt_state.state.settings.row_h, 80);
     assert_eq!(rt_state.state.settings.nav_h, 70);
     assert_eq!(rt_state.state.settings.top_pad, Some(12));
+    assert_eq!(
+        rt_state.state.settings.repeat,
+        model::settings::RepeatMode::One
+    );
 
     let saved: model::settings::Settings =
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();

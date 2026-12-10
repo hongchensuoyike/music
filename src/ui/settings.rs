@@ -394,7 +394,7 @@ where
                 .child(step_button(
                     t,
                     format!("{key}/minus"),
-                    "−",
+                    icons::minus(12.0, t.text),
                     format!("{label} −"),
                     move |s: &mut State| {
                         let next = (dec_get(s) - 1).clamp(min, max);
@@ -419,7 +419,7 @@ where
                 .child(step_button(
                     t,
                     format!("{key}/plus"),
-                    "+",
+                    icons::plus(12.0, t.text),
                     format!("{label} +"),
                     move |s: &mut State| {
                         let next = (inc_get(s) + 1).clamp(min, max);
@@ -440,7 +440,7 @@ where
 fn step_button<F>(
     t: &AppTheme,
     key: impl Into<String>,
-    glyph: &str,
+    glyph: El,
     label: impl Into<String>,
     on: F,
 ) -> El
@@ -461,5 +461,5 @@ where
         .press(t.line)
         .motion(motion::SNAPPY)
         .on_press(on)
-        .child(text(glyph.to_string()).font(CAPTION).color(t.text))
+        .child(glyph)
 }

@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, TextEdit, Tx, Waker};
 
 use super::lyrics::{self, Lyrics};
-use super::settings::{self, Appearance, Settings};
+use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
+use super::timer::SleepTimer;
 use crate::cache;
 use crate::cloud;
 
@@ -118,6 +119,11 @@ pub struct State {
     pub load_latest: Latest<Result<LoadedSong, String>>,
     pub delete_latest: Latest<Result<(), String>>,
 
+    /// Playback extras: the repeat mode lives in `settings`, the sleep timer only for this
+    /// run, and `sleep_sheet_open` drives the duration sheet.
+    pub sleep: SleepTimer,
+    pub sleep_sheet_open: bool,
+
     pub player: Option<AudioClipPlayer>,
     pub playing_id: Option<String>,
     pub audio_loading: bool,
@@ -213,6 +219,8 @@ impl State {
             upload_latest: Latest::default(),
             load_latest: Latest::default(),
             delete_latest: Latest::default(),
+            sleep: SleepTimer::default(),
+            sleep_sheet_open: false,
             player: None,
             playing_id: None,
             audio_loading: false,
@@ -368,6 +376,76 @@ impl State {
         if let Some(prev) = self.neighbour(-1) {
             self.open_song(&prev, tx);
         }
+    }
+
+    /// Taps the repeat control: list, then one, then off, saved with the other UI settings.
+    pub fn cycle_repeat(&mut self, tx: &mut Tx) {
+        self.settings.repeat = self.settings.repeat.next();
+        self.persist_ui_settings();
+        tx.instant();
+    }
+
+    /// Arms the sleep timer for `minutes` from now and closes the sheet.
+    pub fn set_sleep(&mut self, minutes: u32, tx: &mut Tx) {
+        self.sleep.set(minutes, tx.clock());
+        self.sleep_sheet_open = false;
+        tx.instant();
+    }
+
+    pub fn cancel_sleep(&mut self, tx: &mut Tx) {
+        self.sleep.clear();
+        self.sleep_sheet_open = false;
+        tx.instant();
+    }
+
+    /// What happens when a song finishes: repeat one replays it, repeat all moves on with a
+    /// wrap, and repeat off stops after the last song.
+    fn advance_after_end(&mut self, tx: &mut Tx) {
+        match self.settings.repeat {
+            RepeatMode::One => {
+                if let Some(player) = &self.player {
+                    player.play();
+                    self.playing = true;
+                    self.position_ms = 0;
+                    self.lyric_index = None;
+                    // The replay starts an animation-free pass; keep the 10 Hz progress poll
+                    // alive without waiting for an audio event.
+                    tx.wake_at(tx.clock() + 0.10);
+                    tx.instant();
+                } else {
+                    self.playing = false;
+                }
+            }
+            RepeatMode::All => {
+                match self.neighbour(1) {
+                    Some(next) => self.open_song(&next, tx),
+                    // An empty library has nothing to repeat.
+                    None => self.playing = false,
+                }
+            }
+            RepeatMode::Off => {
+                if let Some(next) = self.adjacent(1) {
+                    self.open_song(&next, tx);
+                } else {
+                    self.playing = false;
+                    self.position_ms = self.duration_ms;
+                }
+            }
+        }
+    }
+
+    /// The song after this one inside the list, without wrapping.
+    fn adjacent(&self, delta: i32) -> Option<String> {
+        let current = self
+            .playing_id
+            .as_deref()
+            .or(self.selected.as_deref())
+            .and_then(|id| self.songs.iter().position(|s| s.id == id))?;
+        let next = current as i64 + i64::from(delta);
+        if next < 0 || next >= self.songs.len() as i64 {
+            return None;
+        }
+        Some(self.songs[next as usize].id.clone())
     }
 
     fn cancel_sync(&mut self) {
@@ -560,6 +638,7 @@ impl State {
             nav_h: self.settings.nav_h,
             nav_content_y: self.settings.nav_content_y,
             top_pad: self.settings.top_pad,
+            repeat: self.settings.repeat,
             ..Settings::default()
         };
         self.form = SettingsForm::from_settings(&self.settings);
@@ -830,12 +909,7 @@ impl State {
                 still = player.is_playing();
             }
             if ended {
-                if let Some(next) = self.neighbour(1) {
-                    self.open_song(&next, tx);
-                } else {
-                    self.playing = false;
-                    self.position_ms = self.duration_ms;
-                }
+                self.advance_after_end(tx);
                 changed = true;
             } else if let Some(position) = snapshot {
                 if position != self.position_ms {
@@ -858,6 +932,24 @@ impl State {
                 if still {
                     tx.wake_at(clock + 0.10);
                 }
+            }
+        }
+
+        if self.sleep.active() {
+            changed = true;
+            if self.sleep.tick(clock) {
+                if let Some(player) = &self.player {
+                    player.pause();
+                }
+                self.playing = false;
+                self.sleep.clear();
+                self.sleep_sheet_open = false;
+                tx.instant();
+                changed = true;
+            } else {
+                // The header pill counts down in whole seconds, so the timer asks for a wake
+                // once a second; nothing else in an idle app does.
+                tx.wake_at(clock + 1.0);
             }
         }
 

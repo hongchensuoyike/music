@@ -419,6 +419,53 @@ pub fn pick_row(
         .on_press(on)
 }
 
+/// One row of a choice sheet. The current option is branded and carries a check; the
+/// caller passes the press handler because most choices need a `Tx` to repaint.
+pub fn option_row<F>(t: &AppTheme, key: &str, label: impl Into<String>, selected: bool, on: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .min_h(44.0)
+        .gap(metrics::GAP)
+        .center_y()
+        .radius(12.0)
+        .px(metrics::GAP)
+        .fill(if selected { t.brand_soft } else { t.surface_2 })
+        .border(
+            1.0,
+            if selected {
+                t.brand.alpha(0.35)
+            } else {
+                t.line
+            },
+        )
+        .hover(lighten(
+            if selected { t.brand_soft } else { t.surface_2 },
+            t.dark,
+        ))
+        .press(t.line)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(
+            text(label)
+                .font(BODY)
+                .color(if selected { t.brand } else { t.text })
+                .grow(1.0),
+        )
+        .child(if selected {
+            icons::check(16.0, t.brand)
+        } else {
+            el().size(16.0, 16.0).a11y_hidden()
+        })
+}
+
 pub fn notice(t: &AppTheme, message: impl Into<String>) -> El {
     row()
         .w_full()

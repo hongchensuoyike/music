@@ -40,6 +40,30 @@ pub enum Appearance {
     Dark,
 }
 
+/// How playback continues when a song ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatMode {
+    /// After the last song, play the first one again.
+    #[default]
+    All,
+    /// Replay the song that just ended.
+    One,
+    /// Play the library in order and stop after the last song.
+    Off,
+}
+
+impl RepeatMode {
+    /// The mode the control switches to when tapped: list, then one, then off.
+    pub fn next(self) -> Self {
+        match self {
+            RepeatMode::All => RepeatMode::One,
+            RepeatMode::One => RepeatMode::Off,
+            RepeatMode::Off => RepeatMode::All,
+        }
+    }
+}
+
 impl Appearance {
     pub fn index(self) -> usize {
         match self {
@@ -100,6 +124,9 @@ pub struct Settings {
     pub bucket: String,
     #[serde(default = "default_volume")]
     pub volume: f32,
+    /// The playback repeat mode; the library plays in order by default.
+    #[serde(default)]
+    pub repeat: RepeatMode,
     #[serde(default)]
     pub appearance: Appearance,
     #[serde(default = "default_row_h")]
@@ -121,6 +148,7 @@ impl std::fmt::Debug for Settings {
             .field("language", &self.language)
             .field("bucket", &self.bucket)
             .field("volume", &self.volume)
+            .field("repeat", &self.repeat)
             .field("appearance", &self.appearance)
             .field("row_h", &self.row_h)
             .field("nav_h", &self.nav_h)
@@ -139,6 +167,7 @@ impl Default for Settings {
             language: String::new(),
             bucket: default_bucket(),
             volume: default_volume(),
+            repeat: RepeatMode::default(),
             appearance: Appearance::System,
             row_h: default_row_h(),
             nav_h: default_nav_h(),
@@ -332,6 +361,19 @@ mod tests {
         assert_eq!(s.nav_h, NAV_H_MAX);
         assert_eq!(s.nav_content_y, NAV_CONTENT_Y_MAX);
         assert_eq!(s.top_pad, Some(TOP_PAD_MAX));
+    }
+
+    #[test]
+    fn repeat_mode_cycles_and_reads_old_settings_as_repeat_all() {
+        assert_eq!(RepeatMode::default(), RepeatMode::All);
+        assert_eq!(RepeatMode::All.next(), RepeatMode::One);
+        assert_eq!(RepeatMode::One.next(), RepeatMode::Off);
+        assert_eq!(RepeatMode::Off.next(), RepeatMode::All);
+
+        let legacy: Settings = serde_json::from_str(r#"{"bucket":"rune-music"}"#).unwrap();
+        assert_eq!(legacy.repeat, RepeatMode::All);
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(json.contains(r#""repeat":"all""#), "{json}");
     }
 
     #[test]

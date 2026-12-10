@@ -2,6 +2,7 @@ use super::*;
 use rune::{col, el, row, text, Drag, Phase, Tx};
 use rune_kit::{Kit, Loader};
 
+use crate::model::settings::RepeatMode;
 use crate::model::{time_text, State};
 
 const TRACK_W: f32 = 262.0;
@@ -46,7 +47,13 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
             s,
             t,
             crate::t!("detail.now_playing"),
-            Some(trash),
+            Some(
+                row()
+                    .gap(metrics::GAP)
+                    .center_y()
+                    .child(sleep_button(s, t))
+                    .child(trash),
+            ),
             true,
         )),
         col()
@@ -58,6 +65,69 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
             .child(lyrics),
         Some(controls),
     )
+}
+
+/// The header's sleep-timer control: a moon beside the remaining time once it is armed, and
+/// a plain moon button before that. Tapping it opens the duration sheet.
+fn sleep_button(s: &State, t: &AppTheme) -> El {
+    let active = s.sleep.active();
+    let remaining = time_text(s.sleep.remaining_ms);
+    let label = if active {
+        crate::tf!("detail.sleep_remaining", &[("time", &remaining)])
+    } else {
+        crate::t!("detail.sleep_timer").to_string()
+    };
+    let mut pill = row()
+        .key("song/sleep")
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .h(38.0)
+        .min_w(38.0)
+        .radius(19.0)
+        .center()
+        .gap(metrics::n(3))
+        .px(metrics::n(5))
+        .fill(if active { t.brand_soft } else { t.surface_2 })
+        .border(1.0, if active { t.brand.alpha(0.35) } else { t.line })
+        .hover(lighten(
+            if active { t.brand_soft } else { t.surface_2 },
+            t.dark,
+        ))
+        .press(t.line_strong)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State| s.sleep_sheet_open = true)
+        .child(icons::sleep(16.0, if active { t.brand } else { t.text }));
+    if active {
+        pill = pill.child(text(remaining).font(TIME).color(t.brand));
+    }
+    pill
+}
+
+/// The repeat control, right of the transport: list repeat, then single-song, then off. The
+/// current mode is the one the next tap leaves, which is what the accessible label says.
+fn repeat_button(s: &State, t: &AppTheme) -> El {
+    let (glyph, label) = match s.settings.repeat {
+        RepeatMode::All => (icons::repeat(21.0, t.brand), crate::t!("detail.repeat_all")),
+        RepeatMode::One => (
+            icons::repeat_one(21.0, t.brand),
+            crate::t!("detail.repeat_one"),
+        ),
+        RepeatMode::Off => (icons::repeat(21.0, t.faint), crate::t!("detail.repeat_off")),
+    };
+    row()
+        .key("song/repeat")
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(40.0, 40.0)
+        .radius(20.0)
+        .center()
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State, tx: &mut Tx| s.cycle_repeat(tx))
+        .child(glyph)
 }
 
 fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> El {
@@ -333,6 +403,6 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                         ),
                 )
                 .child(el().grow(1.0))
-                .child(el().size(40.0, 40.0)),
+                .child(repeat_button(s, t)),
         )
 }

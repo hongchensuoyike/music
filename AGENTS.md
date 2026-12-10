@@ -46,6 +46,14 @@ src/tests/        Runtime interaction tests
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place.
+- **Playback extras live on the detail page.** The repeat mode (list / one / off, saved in
+  `settings.json`) cycles from the transport; the moon pill in the header shows the sleep
+  timer's remaining time and opens a 15–90 minute sheet. The timer runs on the app clock, only
+  wakes at 1 Hz while armed, and pauses playback when it fires. It is not persisted.
+- **Icons are authored here.** Every control glyph lives in `src/ui/icons.rs` as an SVG body
+  on a 24 pt grid (`rune::Icon`) or, where a shape needs more freedom, a canvas; controls never
+  use a raw Unicode symbol in place of one. Add a new icon by drawing it there and giving it an
+  accessible label at the call site.
 - **No SQL database.** `settings.json` + `library.json` + files under `cache/<id>/` are the store.
   Media never goes in JSON. If scale ever demands it, add SQLite with a migration plan first.
 - **Download on play, cache forever.** Audio, cover and lyrics must exist locally before

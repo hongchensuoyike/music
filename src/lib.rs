@@ -28,6 +28,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.clear_cache_confirm = false;
             } else if s.remove_creds_confirm {
                 s.remove_creds_confirm = false;
+            } else if s.sleep_sheet_open {
+                s.sleep_sheet_open = false;
             } else if s.screen != Screen::Music {
                 s.back();
             } else if s.search_open {

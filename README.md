@@ -13,7 +13,7 @@
 | 页面 | 内容 |
 | --- | --- |
 | 音乐 | 左上角添加按钮、右上角搜索按钮、歌曲列表、可选的迷你播放条 |
-| 歌曲详情 | 顶部封面 / 歌名 / 艺术家 / 歌词信息；中间滚动歌词并跟随播放高亮；底部进度条、上一首、播放/暂停、下一首、静音 |
+| 歌曲详情 | 顶部封面 / 歌名 / 艺术家 / 歌词信息；右上角定时关闭（15–90 分钟，到点自动暂停）；中间滚动歌词并跟随播放高亮；底部进度条、上一首、播放/暂停、下一首、静音、循环模式（列表循环 / 单曲循环 / 顺序播放） |
 | 添加音乐 | 选择音频、封面、`.lrc` 歌词，填写歌名/艺术家，上传到 R2 |
 | 设置 | 无标题栏，直接是内容：界面（语言、外观、距顶部高度、歌曲行高、底部导航高度、底部栏内容垂直位置）、R2 凭据（账户 ID 或 S3 端点、访问密钥 ID、秘密访问密钥、存储桶名称）、连接状态、上次刷新时间、本地缓存统计与清理 |
 
@@ -37,7 +37,7 @@ songs/<id>/lyrics.lrc                 # 歌词（可选）
 本机（`%APPDATA%\Rune Music`、`~/.local/share/Rune Music`，Android 是应用私有目录）：
 
 ```
-settings.json         # 凭据 + 音量 + 界面偏好（语言、外观、距顶部高度、行高、导航高度）
+settings.json         # 凭据 + 音量 + 循环模式 + 界面偏好（语言、外观、距顶部高度、行高、导航高度）
 library.json          # 本地歌曲列表
 cache/<id>/audio.*    # 完整音频缓存
 cache/<id>/cover.*    # 完整封面缓存
@@ -112,7 +112,8 @@ cargo run -- --snap out.png --scene detail --settle --scale 2 --theme light
 ```
 
 `--scene` 可用的名字见 `src/scenes.rs`：`music`、`music-empty`、`music-search`、
-`detail`、`add`、`settings`、`settings-connected`、`settings-syncing`、`settings-error`。
+`detail`、`detail-sleep`、`add`、`settings`、`settings-connected`、`settings-syncing`、
+`settings-error`。
 
 发布构建：
 
@@ -155,7 +156,7 @@ src/model/          Screen/State、歌曲与清单、LRC 解析、设置
 src/cloud/          R2 SigV4 客户端、上传/同步/删除/加载任务
 src/cache.rs        应用目录、原子写、缓存扫描与统计
 src/theme.rs        深/浅色调色板与间距
-src/ui/             音乐、详情、添加、设置和共用控件
+src/ui/             音乐、详情、添加、设置和共用控件；icons.rs 是手绘的界面图标
 src/scenes.rs       无窗口快照/测试夹具
 src/tests/          Runtime 交互测试
 ```

@@ -12,6 +12,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music-search", scene_search),
     ("music-playing", scene_playing),
     ("detail", scene_detail),
+    ("detail-sleep", scene_detail_sleep),
     ("add", scene_add),
     ("settings", scene_settings),
     ("settings-connected", scene_settings_connected),
@@ -62,6 +63,14 @@ pub(crate) fn scene_detail(s: &mut State) {
     s.position_ms = 16_000;
     s.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
     s.lyric_index = s.lyrics.index_at(s.position_ms);
+}
+
+pub(crate) fn scene_detail_sleep(s: &mut State) {
+    scene_detail(s);
+    s.settings.repeat = crate::model::settings::RepeatMode::One;
+    s.sleep.set(30, 0.0);
+    s.sleep.tick(30.0 * 60.0 - 95.0);
+    s.sleep_sheet_open = true;
 }
 
 pub(crate) fn scene_add(s: &mut State) {

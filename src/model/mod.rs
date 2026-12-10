@@ -3,6 +3,7 @@
 pub mod lyrics;
 pub mod settings;
 pub mod song;
+pub mod timer;
 
 mod state;
 

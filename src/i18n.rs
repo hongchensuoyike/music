@@ -50,6 +50,20 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ],
     ),
     ("sheet.creds_confirm", ["Remove credentials", "清除凭据"]),
+    ("sheet.sleep_title", ["Sleep timer", "定时关闭"]),
+    (
+        "sheet.sleep_message",
+        [
+            "Pauses playback when the time is up.",
+            "到达设定时间后自动暂停播放。",
+        ],
+    ),
+    (
+        "sheet.sleep_remaining",
+        ["Pauses playback in {{time}}.", "{{time}} 后自动暂停播放。"],
+    ),
+    ("sheet.sleep_minutes", ["{{minutes}} minutes", "{{minutes}} 分钟"]),
+    ("sheet.sleep_off", ["Turn off the timer", "关闭定时"]),
     // Music list.
     ("music.search", ["Search", "搜索"]),
     ("music.search_clear", ["Clear search", "清除搜索"]),
@@ -103,6 +117,14 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.unmute", ["Unmute", "取消静音"]),
     ("detail.prev", ["Previous song", "上一首"]),
     ("detail.next", ["Next song", "下一首"]),
+    ("detail.sleep_timer", ["Sleep timer", "定时关闭"]),
+    (
+        "detail.sleep_remaining",
+        ["Sleep timer, {{time}} left", "定时关闭，剩余 {{time}}"],
+    ),
+    ("detail.repeat_all", ["Repeat all", "列表循环"]),
+    ("detail.repeat_one", ["Repeat one", "单曲循环"]),
+    ("detail.repeat_off", ["Repeat off", "顺序播放"]),
     // Add page.
     ("add.header", ["Add music", "添加音乐"]),
     ("add.audio", ["Audio file", "音频文件"]),
