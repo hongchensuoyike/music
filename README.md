@@ -135,6 +135,30 @@ scripts\run.cmd               # 开发用：增量构建后直接开窗（不是
 资源管理器用的多尺寸版本（16/24/32/48/64/128/256）。release 构建带
 `windows_subsystem = "windows"`，双击快捷方式不会附带一个黑色控制台窗口。
 
+### 在安卓模拟器里打开
+
+```powershell
+scripts\android-emulator.cmd                  # 启动（或复用）模拟器，编译、安装并打开
+scripts\android-emulator.cmd -Release         # release 构建，APK 小很多，编译更久
+scripts\android-emulator.cmd -NoBuild         # 不重编译，装上次的 APK 再打开
+scripts\android-emulator.cmd -NoStart         # 不启动模拟器，要求 adb 里已有设备
+scripts\android-emulator.cmd --build-only     # 只产出 APK，不装
+scripts\android-emulator.cmd --abi arm64-v8a  # 真机 arm64（不会启动模拟器）
+```
+
+- 默认 AVD 叫 `music-avd`：不存在时按 SDK 里最新的 x86_64 系统镜像创建，之后直接复用正在
+  跑的模拟器，手动关掉才会重新启动。
+- 需要 Android SDK（`ANDROID_HOME` 或 `%LOCALAPPDATA%\Android\Sdk`，含 platform-tools、
+  emulator、system image、NDK、platform 和 build-tools）、JDK 21、Kotlin 编译器，以及
+  `rustup target add x86_64-linux-android`。
+- 打包不用 Gradle：`cargo` 编译 `cdylib`，`kotlinc` 编译 Rune 的 Kotlin 宿主和
+  `android/src` 里的 `MusicActivity`，`aapt2`/`d8`/`apksigner` 负责资源、dex 和签名。
+  应用 id 是 `dev.runemusic.app`；启动图标在 `android/res`，和 `assets/app-icon.svg` 是同一套
+  五条波形，改图标时两边一起改。
+- APK 在 `target/android/rune-music/<abi>/`；日志用 `adb logcat -s Rune`（脚本末尾也会打印
+  这条命令）。
+- 模拟器里的歌曲和设置存在应用私有目录，和桌面互不影响；卸载应用就会清空。
+
 ## 已知限制
 
 - 播放使用 Rune 的 `AudioClip`：整首歌解码为 PCM。Rune 的上限约为 11 分钟
@@ -145,8 +169,9 @@ scripts\run.cmd               # 开发用：增量构建后直接开窗（不是
   期间另一台设备新增的歌，需要重启应用才会出现在列表里。
 - R2 凭据目前保存在本机的 `settings.json`。如果设备多人共用，建议之后接入系统钥匙串
   （Rune 的 `credentials` 在桌面可用，Android 需要单独实现）。
-- 手机布局目前以 390×844 的窗口呈现；真正的 iOS/Android 打包还需要像 TOTP 一样补上
-  宿主工程（`android_jni`、`ios_host`、清单/权限）。共享的 `src/` 代码本身不依赖桌面。
+- 手机布局在桌面上以 390×844 的窗口呈现；Android 已经有宿主工程（`android/` 里的清单、
+  图标和 `MusicActivity`）和 `scripts\android-emulator.cmd` 一键安装，iOS 还没接（需要像
+  TOTP 那样补 `ios_host`）。共享的 `src/` 代码本身不依赖桌面。
 
 ## 代码结构
 

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed (Android 13) monochrome layer: the same five-bar wave, without the gradient. The
+     launcher tints these alpha shapes with the wallpaper colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24.76,47.88a4.08,4.08 0 0 1 4.08,-4.08a4.08,4.08 0 0 1 4.08,4.08v12.24a4.08,4.08 0 0 1 -4.08,4.08a4.08,4.08 0 0 1 -4.08,-4.08z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37.34,40.23a4.08,4.08 0 0 1 4.08,-4.08a4.08,4.08 0 0 1 4.08,4.08v27.54a4.08,4.08 0 0 1 -4.08,4.08a4.08,4.08 0 0 1 -4.08,-4.08z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49.92,32.58a4.08,4.08 0 0 1 4.08,-4.08a4.08,4.08 0 0 1 4.08,4.08v42.84a4.08,4.08 0 0 1 -4.08,4.08a4.08,4.08 0 0 1 -4.08,-4.08z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M62.5,40.23a4.08,4.08 0 0 1 4.08,-4.08a4.08,4.08 0 0 1 4.08,4.08v27.54a4.08,4.08 0 0 1 -4.08,4.08a4.08,4.08 0 0 1 -4.08,-4.08z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M75.08,47.88a4.08,4.08 0 0 1 4.08,-4.08a4.08,4.08 0 0 1 4.08,4.08v12.24a4.08,4.08 0 0 1 -4.08,4.08a4.08,4.08 0 0 1 -4.08,-4.08z" />
+</vector>

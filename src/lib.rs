@@ -74,6 +74,10 @@ pub fn start() {
     app.run();
 }
 
+// Android's Kotlin host loads this cdylib and calls `start` from `JNI_OnLoad`. The macro
+// expands to nothing on every other target, so the desktop binary keeps calling it from `main`.
+rune::android_main!(start);
+
 fn app() -> App<State> {
     let spec = AppSpec::<State> {
         fonts: FONTS,

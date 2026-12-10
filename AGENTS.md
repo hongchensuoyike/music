@@ -20,6 +20,9 @@ argument is forwarded to the binary, so the cargo commands above remain the sour
 icon comes from `assets\app-icon.ico`; the window/taskbar icon is `assets\app-icon-512.png` via
 `rune::set_app_icon`. Both are rendered from `assets\app-icon.svg` — edit the SVG, re-render, and
 keep the three in step.
+`scripts\android-emulator.cmd` (and `.ps1`) starts or reuses an emulator, builds the APK without
+Gradle and installs it; `-NoBuild`, `-NoStart`, `-Release`, `--abi arm64-v8a` and `--build-only`
+mirror the wallet/market launchers. `MUSIC_ANDROID_DRY_RUN=1` prints the resolved plan only.
 
 ## Shape
 
@@ -34,6 +37,7 @@ src/i18n.rs       every UI string: one key, two columns (en source + zh-CN)
 src/ui/           music list, detail/player, add, settings, shared widgets
 src/scenes.rs     headless fixtures
 src/tests/        Runtime interaction tests
+android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicActivity.kt
 ```
 
 ## Hard rules
@@ -88,6 +92,11 @@ src/tests/        Runtime interaction tests
 - **Test every interaction by state → presented geometry**, not by pixel colour. Use
   `Runtime::new(...)`, `rt.poll = Some(poll)`, `rt.on_key = Some(on_key)`; `tap` helper in
   `src/tests/mod.rs`.
+- **Android packaging lives in `android/`.** `src/lib.rs` exports `rune::android_main!(start)`;
+  `android/AndroidManifest.xml` declares `dev.runemusic.app` with `lib_name = rune_music`, and
+  `android/src/.../MusicActivity.kt` only recolours the system bars from `settings.json`. A new
+  permission, resource or activity goes there, not in a Gradle project, and the APK is rebuilt
+  only through `scripts\android-emulator.cmd`.
 - **Commit every finished change** with `git add -A && git commit`.
 
 ## R2 client

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rune draws edge to edge and never touches the system bars, so the activity theme alone
+         decides whether the clock, battery and navigation icons are dark. This is the light
+         variant: dark icons over the light background the app paints behind the status bar.
+         values-night flips it back to white icons. -->
+    <style name="Theme.Music" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

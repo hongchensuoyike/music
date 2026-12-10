@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Chinese title follows the in-app catalogue's name for the music tab. -->
+    <string name="app_name">音乐</string>
+</resources>
