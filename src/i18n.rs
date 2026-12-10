@@ -60,7 +60,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         "music.connect_hint",
         ["R2 is not connected. Tap to enter the credentials.", "尚未连接 R2，点此填写凭据"],
     ),
-    ("music.sync_failed", ["Sync failed: {{error}}", "同步失败：{{error}}"]),
+    ("music.sync_failed", ["Refresh failed: {{error}}", "刷新失败：{{error}}"]),
     ("music.empty_title", ["No songs yet", "还没有歌曲"]),
     (
         "music.empty_message",
@@ -175,15 +175,13 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ],
     ),
     ("settings.save", ["Save and connect", "保存并连接"]),
-    ("settings.sync", ["Sync now", "立即同步"]),
-    ("settings.syncing", ["Syncing…", "正在同步…"]),
     ("settings.clear_creds", ["Remove R2 credentials", "清除 R2 凭据"]),
     ("settings.cache", ["Local cache", "本地缓存"]),
     (
         "settings.cache_hint",
         [
-            "Audio, lyrics and covers all stay on this device. Offline, a slow network or a VPN never affects playback.",
-            "音频、歌词和封面全部保留在本机。断网、慢网或再开 VPN 都不影响播放。",
+            "A song downloads when you play it, and its audio, lyrics and cover then stay on this device. Offline, a slow network or a VPN never affects songs you have played.",
+            "歌曲在播放时下载，音频、歌词和封面随后永久保留在本机。断网、慢网或再开 VPN 都不影响已经播放过的歌。",
         ],
     ),
     (
@@ -200,7 +198,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ],
     ),
     ("settings.unset", ["Not connected", "未连接"]),
-    ("settings.configured", ["Credentials saved, waiting for a sync", "已保存凭据，等待同步"]),
+    ("settings.configured", ["Credentials saved, waiting for a refresh", "已保存凭据，等待刷新"]),
     ("settings.checking", ["Checking the bucket…", "正在检测存储桶…"]),
     ("settings.ready_created", ["Created and connected {{bucket}}", "已创建并连接 {{bucket}}"]),
     (
@@ -210,9 +208,9 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("settings.ready", ["Connected {{bucket}}", "已连接 {{bucket}}"]),
     (
         "settings.syncing_body",
-        ["Syncing songs and the local cache…", "正在同步歌曲与本地缓存…"],
+        ["Refreshing the song list…", "正在刷新歌曲列表…"],
     ),
-    ("settings.last_sync", ["Last sync: {{when}}", "上次同步：{{when}}"]),
+    ("settings.last_sync", ["Last refresh: {{when}}", "上次刷新：{{when}}"]),
     ("settings.just_now", ["just now", "刚刚"]),
     ("settings.minutes_ago", ["{{n}} minutes ago", "{{n}} 分钟前"]),
     ("settings.hours_ago", ["{{n}} hours ago", "{{n}} 小时前"]),
@@ -223,10 +221,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ["R2 credentials removed; the local cache is untouched", "已清除 R2 凭据，本地缓存仍然保留"],
     ),
     ("toast.cache_cleared", ["Local cache cleared", "本地缓存已清空"]),
-    (
-        "toast.cached_songs",
-        ["Cached {{count}} songs ({{size}})", "已缓存 {{count}} 首歌曲（{{size}}）"],
-    ),
     ("toast.uploaded", ["Upload finished; added to the library", "上传完成，已加入音乐库"]),
     ("toast.deleted", ["Song deleted", "歌曲已删除"]),
     ("error.need_creds", ["Enter the R2 credentials in Settings first", "请先在设置中填写 R2 凭据"]),

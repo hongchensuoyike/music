@@ -45,8 +45,10 @@ src/tests/        Runtime interaction tests
   header; the detail page owns its playback bar and has no bottom nav.
 - **No SQL database.** `settings.json` + `library.json` + files under `cache/<id>/` are the store.
   Media never goes in JSON. If scale ever demands it, add SQLite with a migration plan first.
-- **Everything is cached.** Audio, cover and lyrics must exist locally before playback; upload
-  writes the cache after the remote manifest succeeds, and sync downloads every missing asset.
+- **Download on play, cache forever.** Audio, cover and lyrics must exist locally before
+  playback; upload writes the cache after the remote manifest succeeds. A manifest refresh reads
+  only `library.json` — never bulk-download assets. A song that is not cached downloads when it is
+  opened for playback (`load_song`) and stays cached afterwards.
 - **R2 is remote truth.** Bucket default `rune-music`; `library.json` carries `"app": "rune-music"`.
   Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
   retried, not silently accepted as an empty library). Do not write a manifest entry before its

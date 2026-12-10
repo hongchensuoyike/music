@@ -119,17 +119,6 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             |s: &mut State, tx: &mut Tx| {
                 s.save_and_connect(tx);
             },
-        ))
-        .child(secondary_tx(
-            t,
-            if s.sync == SyncState::Syncing {
-                crate::t!("settings.syncing")
-            } else {
-                crate::t!("settings.sync")
-            },
-            "settings/sync",
-            s.settings.is_configured() && s.sync != SyncState::Syncing,
-            |s: &mut State, tx: &mut Tx| s.start_sync(tx),
         ));
     if s.settings.is_configured() {
         cloud = cloud.child(secondary(

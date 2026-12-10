@@ -206,72 +206,17 @@ pub fn sync_library(job: SyncJob) -> Result<SyncReport, String> {
         client.put_library(&library).map_err(err)?;
     }
 
-    // The manifest carries no cache flags (they are derived), so read the disk first:
-    // a song that is already cached must not be downloaded again.
+    // The manifest carries no cache flags (they are derived), so read the disk to mark
+    // what this device already has. Assets are deliberately not fetched here: a song
+    // downloads when it is opened for playback (`load_song`) and stays cached after
+    // that. A refresh therefore costs one small `library.json` request, not a full copy
+    // of the library.
     cache::scan_cache(&job.cache_root, &mut library.songs);
-    let mut report = SyncReport {
+    let report = SyncReport {
         created_bucket: project.created_bucket,
         created_library: project.created_library,
-        library: library.clone(),
-        ..SyncReport::default()
+        library,
     };
-
-    for song in &library.songs {
-        let marker = std::fs::read_to_string(song.assets_marker_in(&job.cache_root))
-            .ok()
-            .and_then(|text| text.trim().parse::<u64>().ok());
-        let assets_stale = marker != Some(song.assets_rev);
-        let mut assets_ok = true;
-
-        if !song.cached_audio {
-            let path = song.audio_path_in(&job.cache_root);
-            if let Some(bytes) = client
-                .get_object(&song.audio_key(), cache::MAX_AUDIO_BYTES)
-                .map_err(err)?
-            {
-                report.bytes = report.bytes.saturating_add(bytes.len() as u64);
-                cache::write_atomic(&path, &bytes)?;
-                report.downloaded += 1;
-            }
-        }
-        if song.has_cover() && (!song.cached_cover || assets_stale) {
-            if let (Some(key), Some(path)) = (song.cover_key(), song.cover_path_in(&job.cache_root))
-            {
-                match client
-                    .get_object(&key, cache::MAX_COVER_BYTES)
-                    .map_err(err)?
-                {
-                    Some(bytes) => {
-                        report.bytes = report.bytes.saturating_add(bytes.len() as u64);
-                        cache::write_atomic(&path, &bytes)?;
-                    }
-                    None => assets_ok = false,
-                }
-            }
-        }
-        if song.has_lyrics() && (!song.cached_lyrics || assets_stale) {
-            match client
-                .get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES)
-                .map_err(err)?
-            {
-                Some(bytes) => {
-                    report.bytes = report.bytes.saturating_add(bytes.len() as u64);
-                    cache::write_atomic(&song.lyrics_path_in(&job.cache_root), &bytes)?;
-                }
-                None => assets_ok = false,
-            }
-        }
-        if assets_stale && assets_ok {
-            cache::write_atomic(
-                &song.assets_marker_in(&job.cache_root),
-                song.assets_rev.to_string().as_bytes(),
-            )?;
-        }
-    }
-
-    // Flags were captured from the library before the downloads; refresh them.
-    // Orphan cache directories are deliberately kept (see `cache::scan_cache`).
-    cache::scan_cache(&job.cache_root, &mut report.library.songs);
     cache::save_library(&job.library_path, &report.library)?;
     Ok(report)
 }
@@ -449,8 +394,10 @@ fn image_mime(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
 
     fn wav_bytes(frames: u32) -> Vec<u8> {
         let sample_rate = 8_000u32;
@@ -561,6 +508,203 @@ mod tests {
         assert!(song.duration_ms >= 450 && song.duration_ms <= 550);
         assert_eq!(song.id.len(), 20);
         assert!(song.audio_path_in(&dir.join("cache")).is_file());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A tiny in-memory S3 shim: HEAD always succeeds, PUT/GET/DELETE act on a map, and
+    /// every GET key is logged so a test can prove what was (not) fetched.
+    struct Shim {
+        addr: String,
+        objects: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+        gets: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Shim {
+        fn start() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let objects = Arc::new(Mutex::new(HashMap::new()));
+            let gets = Arc::new(Mutex::new(Vec::new()));
+            let shared_objects = objects.clone();
+            let shared_gets = gets.clone();
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let mut head_end = None;
+                    while let Ok(n) = stream.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(index) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            head_end = Some(index + 4);
+                            break;
+                        }
+                    }
+                    let Some(head_end) = head_end else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+                    let mut lines = head.lines();
+                    let mut request = lines.next().unwrap_or("").split_whitespace();
+                    let method = request.next().unwrap_or("");
+                    let path = request
+                        .next()
+                        .unwrap_or("")
+                        .split('?')
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    let mut length = 0usize;
+                    for line in lines {
+                        if let Some(value) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut body = buf[head_end..].to_vec();
+                    while body.len() < length {
+                        let Ok(n) = stream.read(&mut chunk) else {
+                            break;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        body.extend_from_slice(&chunk[..n]);
+                    }
+                    body.truncate(length);
+
+                    let key = path.trim_start_matches('/').to_string();
+                    let (status, response_body) = match method {
+                        "PUT" => {
+                            shared_objects.lock().unwrap().insert(key, body);
+                            ("200 OK", Vec::new())
+                        }
+                        "GET" => {
+                            shared_gets.lock().unwrap().push(key.clone());
+                            match shared_objects.lock().unwrap().get(&key) {
+                                Some(bytes) => ("200 OK", bytes.clone()),
+                                None => ("404 Not Found", Vec::new()),
+                            }
+                        }
+                        "HEAD" => ("200 OK", Vec::new()),
+                        "DELETE" => {
+                            shared_objects.lock().unwrap().remove(&key);
+                            ("204 No Content", Vec::new())
+                        }
+                        _ => ("405 Method Not Allowed", Vec::new()),
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        response_body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.write_all(&response_body);
+                }
+            });
+            Self {
+                addr: format!("http://127.0.0.1:{port}"),
+                objects,
+                gets,
+            }
+        }
+
+        fn put(&self, key: &str, bytes: &[u8]) {
+            self.objects
+                .lock()
+                .unwrap()
+                .insert(key.to_string(), bytes.to_vec());
+        }
+
+        fn audio_gets(&self) -> usize {
+            self.gets
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|key| key.ends_with("audio.wav"))
+                .count()
+        }
+    }
+
+    /// Refreshing the library reads only the manifest. The song's audio is fetched by
+    /// `load_song` on first play, stays cached, and is never fetched twice.
+    #[test]
+    fn refresh_reads_the_manifest_and_play_downloads_the_audio_once() {
+        let shim = Shim::start();
+        let song = Song {
+            id: "tone".into(),
+            title: "Tone".into(),
+            artist: "Test".into(),
+            duration_ms: 500,
+            audio_ext: "wav".into(),
+            assets_rev: 7,
+            ..Song::default()
+        };
+        let mut library = Library::default();
+        library.songs.push(song.clone());
+        shim.put(
+            "rune-music/library.json",
+            &serde_json::to_vec(&library).unwrap(),
+        );
+        shim.put(
+            &format!("rune-music/{}", song.audio_key()),
+            &wav_bytes(4_000),
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "rune-music-lazy-{}-{}",
+            std::process::id(),
+            crate::model::now_ms()
+        ));
+        let cache_root = dir.join("cache");
+        let settings = Settings {
+            account: shim.addr.clone(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            bucket: "rune-music".into(),
+            volume: 0.5,
+            ..Default::default()
+        };
+
+        let report = sync_library(SyncJob {
+            settings: settings.clone(),
+            local: Library::default(),
+            cache_root: cache_root.clone(),
+            library_path: dir.join("library.json"),
+        })
+        .unwrap();
+
+        assert_eq!(report.library.songs.len(), 1);
+        assert!(!report.library.songs[0].cached_audio);
+        assert!(!song.audio_path_in(&cache_root).is_file());
+        assert_eq!(shim.audio_gets(), 0, "refresh must not download assets");
+
+        rune_media::audio::set_headless_audio_for_thread(Some(true));
+        let loaded = load_song(LoadJob {
+            song: report.library.songs[0].clone(),
+            settings: settings.clone(),
+            cache_root: cache_root.clone(),
+            volume: 0.5,
+        })
+        .unwrap();
+        assert!(song.audio_path_in(&cache_root).is_file());
+        assert!(loaded.duration_ms >= 450 && loaded.duration_ms <= 550);
+        assert_eq!(shim.audio_gets(), 1);
+        drop(loaded);
+
+        // The cache is permanent: opening the song again downloads nothing.
+        let loaded = load_song(LoadJob {
+            song: report.library.songs[0].clone(),
+            settings,
+            cache_root: cache_root.clone(),
+            volume: 0.5,
+        })
+        .unwrap();
+        assert_eq!(shim.audio_gets(), 1, "cached audio was downloaded twice");
+        drop(loaded);
+        rune_media::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

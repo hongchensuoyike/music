@@ -108,6 +108,19 @@ fn bottom_navigation_switches_pages() {
 }
 
 #[test]
+fn settings_refreshes_the_library_without_a_manual_sync_button() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    let r = rt(state);
+    assert!(r.find("settings/status").is_some());
+    assert!(
+        r.find("settings/sync").is_none(),
+        "the library refreshes on launch; settings must not ask for a manual sync"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn add_page_opens_with_a_file_picker() {
     let (state, dir) = fixture();
     let mut r = rt(state);

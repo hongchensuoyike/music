@@ -290,42 +290,6 @@ where
     }
 }
 
-pub fn secondary_tx<F>(
-    t: &AppTheme,
-    label: impl Into<String>,
-    key: &str,
-    enabled: bool,
-    on: F,
-) -> El
-where
-    F: Fn(&mut State, &mut rune::Tx) + 'static,
-{
-    let label = label.into();
-    let base = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(enabled)
-        .w_full()
-        .h(46.0)
-        .radius(14.0)
-        .center()
-        .fill(t.surface)
-        .border(1.0, t.line_strong)
-        .motion(motion::SNAPPY)
-        .child(
-            text(label)
-                .font(LABEL)
-                .color(if enabled { t.text } else { t.faint })
-                .truncate(),
-        );
-    if enabled {
-        base.hover(t.surface_2).press(t.line).on_press(on)
-    } else {
-        base.opacity(0.6)
-    }
-}
-
 pub fn danger<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
 where
     F: Fn(&mut State) + 'static,

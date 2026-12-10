@@ -39,8 +39,6 @@ pub enum ConnState {
 
 #[derive(Clone, Debug, Default)]
 pub struct SyncReport {
-    pub downloaded: usize,
-    pub bytes: u64,
     pub created_bucket: bool,
     pub created_library: bool,
     pub library: Library,
@@ -719,16 +717,6 @@ impl State {
                         created_library: report.created_library,
                     };
                     self.last_sync_ms = super::now_ms();
-                    if report.downloaded > 0 {
-                        self.toast = Some(crate::tf!(
-                            "toast.cached_songs",
-                            &[
-                                ("count", &report.downloaded),
-                                ("size", &cache::human_bytes(report.bytes)),
-                            ]
-                        ));
-                        self.toast_until = clock + 3.0;
-                    }
                     if let Some(id) = &self.playing_id {
                         if !self.songs.iter().any(|s| &s.id == id) {
                             self.stop_audio();
