@@ -18,13 +18,25 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const READ_TIMEOUT: Duration = Duration::from_secs(45);
 const JSON_LIMIT: u64 = 16 << 20;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct R2Config {
     pub scheme: String,
     pub host: String,
     pub access_key: String,
     pub secret_key: String,
     pub bucket: String,
+}
+
+impl std::fmt::Debug for R2Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("R2Config")
+            .field("scheme", &self.scheme)
+            .field("host", &self.host)
+            .field("access_key", &"<redacted>")
+            .field("secret_key", &"<redacted>")
+            .field("bucket", &self.bucket)
+            .finish()
+    }
 }
 
 impl R2Config {

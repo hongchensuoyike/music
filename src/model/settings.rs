@@ -16,7 +16,7 @@ fn default_volume() -> f32 {
     DEFAULT_VOLUME
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
     /// Account ID (`abc123…`) or a full S3 endpoint
     /// (`https://abc123.r2.cloudflarestorage.com`), whichever the user pastes.
@@ -30,6 +30,18 @@ pub struct Settings {
     pub bucket: String,
     #[serde(default = "default_volume")]
     pub volume: f32,
+}
+
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("account", &self.account)
+            .field("access_key", &"<redacted>")
+            .field("secret_key", &"<redacted>")
+            .field("bucket", &self.bucket)
+            .field("volume", &self.volume)
+            .finish()
+    }
 }
 
 impl Default for Settings {
