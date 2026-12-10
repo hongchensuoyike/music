@@ -23,6 +23,9 @@ pub struct AppTheme {
     pub warn_soft: Color,
     pub danger: Color,
     pub danger_soft: Color,
+    /// The app icon's green badge and the white sound wave inside it; the music tab wears it.
+    pub logo_bg: Color,
+    pub logo_fg: Color,
     pub shadow: Color,
 }
 
@@ -51,6 +54,8 @@ pub fn theme(dark: bool) -> AppTheme {
             warn_soft: c("#F1B45A").alpha(0.15),
             danger: c("#FF7B8A"),
             danger_soft: c("#FF7B8A").alpha(0.13),
+            logo_bg: c("#1FA96B"),
+            logo_fg: Color::WHITE,
             shadow: Color::BLACK.alpha(0.55),
         }
     } else {
@@ -73,6 +78,8 @@ pub fn theme(dark: bool) -> AppTheme {
             warn_soft: c("#F1B45A").alpha(0.2),
             danger: c("#C3354B"),
             danger_soft: c("#C3354B").alpha(0.09),
+            logo_bg: c("#1FA96B"),
+            logo_fg: Color::WHITE,
             shadow: Color::BLACK.alpha(0.10),
         }
     }

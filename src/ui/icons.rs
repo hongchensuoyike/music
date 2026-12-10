@@ -138,6 +138,34 @@ pub fn music(size: f32, c: Color) -> El {
     )
 }
 
+/// The app icon as a tab glyph: the rounded green badge and five-bar sound wave from
+/// `assets/app-icon.svg`, redrawn with flat fills so it stays crisp at tab size and 2× snapshots.
+/// `badge`/`mark` let the caller dim it when the tab is inactive.
+pub fn app_icon(size: f32, badge: Color, mark: Color) -> El {
+    let s = size / 1024.0;
+    let mut root = el().size(size, size).child(
+        el().absolute(40.0 * s, 40.0 * s)
+            .size(944.0 * s, 944.0 * s)
+            .radius(228.0 * s)
+            .fill(badge),
+    );
+    for (x, y, h) in [
+        (168.0, 392.0, 240.0),
+        (316.0, 302.0, 420.0),
+        (464.0, 212.0, 600.0),
+        (612.0, 302.0, 420.0),
+        (760.0, 392.0, 240.0),
+    ] {
+        root = root.child(
+            el().absolute(x * s, y * s)
+                .size(96.0 * s, h * s)
+                .radius(48.0 * s)
+                .fill(mark),
+        );
+    }
+    root.a11y_hidden()
+}
+
 pub fn sliders(size: f32, c: Color) -> El {
     let rail = |y: f32, knob: f32| {
         vec![

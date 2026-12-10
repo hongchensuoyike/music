@@ -7,7 +7,7 @@ use crate::model::{Screen, State};
 pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let search = ui_icon(
         t,
-        icons::search(18.0, if s.search_open { t.brand } else { t.text }),
+        icons::search(16.5, if s.search_open { t.brand } else { t.text }),
         "music/search",
         "搜索",
         |s: &mut State, tx: &mut Tx| {
@@ -22,7 +22,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     );
     let add = ui_icon(
         t,
-        icons::plus(18.0, t.text),
+        icons::plus(16.5, t.text),
         "music/add",
         "添加音乐",
         |s: &mut State, _tx: &mut Tx| {
@@ -296,6 +296,8 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
 }
 
 pub fn nav(s: &State, t: &AppTheme) -> El {
+    let music_on = s.screen == Screen::Music;
+    let settings_on = s.screen == Screen::Settings;
     row()
         .key("bottom-nav")
         .w_full()
@@ -305,39 +307,26 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
         .center_y()
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+        // Icon-only tabs: the music tab wears the app's own badge, dimmed when it is not current.
         .child(nav_item(
-            t,
             "nav/music",
             "音乐",
-            icons::music(
-                22.0,
-                if s.screen == Screen::Music {
-                    t.brand
-                } else {
-                    t.muted
-                },
+            icons::app_icon(
+                27.0,
+                if music_on { t.logo_bg } else { t.faint },
+                if music_on { t.logo_fg } else { t.surface },
             ),
-            s.screen == Screen::Music,
             |s: &mut State| s.go(Screen::Music),
         ))
         .child(nav_item(
-            t,
             "nav/settings",
             "设置",
-            icons::sliders(
-                21.0,
-                if s.screen == Screen::Settings {
-                    t.brand
-                } else {
-                    t.muted
-                },
-            ),
-            s.screen == Screen::Settings,
+            icons::sliders(26.0, if settings_on { t.brand } else { t.muted }),
             |s: &mut State| s.go(Screen::Settings),
         ))
 }
 
-fn nav_item<F>(t: &AppTheme, key: &str, label: &str, icon: El, active: bool, on: F) -> El
+fn nav_item<F>(key: &str, label: &str, icon: El, on: F) -> El
 where
     F: Fn(&mut State) + 'static,
 {
@@ -349,16 +338,9 @@ where
         .grow(1.0)
         .h_full()
         .center()
-        .gap(metrics::n(1))
         .radius(14.0)
-        .fill(if active { t.brand_soft } else { t.surface })
         .on_press(on)
         .child(icon)
-        .child(
-            text(label.to_string())
-                .font(TIME)
-                .color(if active { t.brand } else { t.muted }),
-        )
 }
 
 fn ui_icon<F>(t: &AppTheme, icon: El, key: &str, label: &str, on: F, active: bool) -> El
@@ -370,8 +352,8 @@ where
         .role("button")
         .label(label.to_string())
         .focusable(true)
-        .size(40.0, 40.0)
-        .radius(20.0)
+        .size(34.0, 34.0)
+        .radius(17.0)
         .center()
         .fill(if active { t.brand_soft } else { t.surface })
         .border(1.0, if active { t.brand.alpha(0.35) } else { t.line })
