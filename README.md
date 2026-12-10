@@ -1,0 +1,121 @@
+# Rune Music
+
+一个用 **Rust + Rune** 写的个人音乐播放器：手机尺寸的窗口，桌面端也按手机布局显示。
+歌曲、歌词和封面都放在你自己的 **Cloudflare R2** 里，同时在这台设备上保留完整缓存，
+所以断网、慢网或者关掉 VPN 之后，已经同步过的歌仍然能播放。
+
+界面参照 TOTP Vault 的页面结构：底部只有「音乐」和「设置」两个导航按钮；音乐页直接
+是歌曲列表，点歌进入歌曲详情页播放。
+
+## 页面
+
+| 页面 | 内容 |
+| --- | --- |
+| 音乐 | 标题、添加按钮、搜索按钮、歌曲列表、可选的迷你播放条 |
+| 歌曲详情 | 顶部封面 / 歌名 / 艺术家 / 歌词信息；中间滚动歌词并跟随播放高亮；底部进度条、上一首、播放/暂停、下一首、静音 |
+| 添加音乐 | 选择音频、封面、`.lrc` 歌词，填写歌名/艺术家，上传到 R2 |
+| 设置 | R2 凭据（账户 ID 或 S3 Endpoint、Access Key ID、Secret Access Key、存储桶）、连接状态、立即同步、本地缓存统计与清理 |
+
+## 数据在哪里
+
+R2 存储桶（默认 `rune-music`，可在设置里改）：
+
+```
+library.json                          # 歌曲列表（唯一的清单文件）
+songs/<id>/audio.mp3                  # 音频
+songs/<id>/cover.jpg                  # 封面（可选）
+songs/<id>/lyrics.lrc                 # 歌词（可选）
+```
+
+- 第一次保存凭据后，应用会 `HEAD` 检查存储桶；不存在就尝试 `PUT` 创建。创建成功后再写入
+  `library.json`，其中 `"app": "rune-music"` 是这个桶的项目标记。已存在则直接读取使用。
+- `id` 是音频内容的 SHA-256 前 20 个十六进制字符，所以同一首歌重复上传不会产生两份。
+- 如果 R2 API 令牌没有建桶权限，应用会明确提示：在 Cloudflare 控制台手动创建该桶，
+  或给令牌 Admin 读写权限。手动建桶后应用会自动写入标记并继续。
+
+本机（`%APPDATA%\Rune Music`、`~/.local/share/Rune Music`，Android 是应用私有目录）：
+
+```
+settings.json         # 凭据 + 音量
+library.json          # 本地歌曲列表
+cache/<id>/audio.*    # 完整音频缓存
+cache/<id>/cover.*    # 完整封面缓存
+cache/<id>/lyrics.lrc # 完整歌词缓存
+```
+
+文件写入使用「临时文件 + rename」，崩溃不会留下半个 JSON。Unix 上 `settings.json`
+以 0600 写入；凭据目前是本地明文保存（见下面的限制）。
+
+## 为什么没有用数据库
+
+这个应用的数据量是「一个人自己的歌」，不需要 SQL：
+
+- 歌曲数量通常几十到几千，一个 `library.json` 足够；列表加载和搜索都在内存里完成。
+- 音频、封面、歌词本来就应该是文件，放进数据库反而多一层读写和迁移成本。
+- 云端的唯一真相是 R2 上的 `library.json`；本地用同名 JSON 缓存，不需要 schema 迁移。
+- 真到了需要几万首、复杂查询或多用户并发的规模，再换 SQLite/服务端数据库也不迟。
+
+所以：**设置、歌曲列表用 JSON 持久化；媒体用文件；播放器状态只在内存里。**
+
+## 首次配置
+
+1. 在 Cloudflare 控制台进入 **R2 → Manage R2 API Tokens**，创建一个令牌：
+   - 只读写对象：`Object Read & Write`。
+   - 想让应用自动创建存储桶：`Admin Read & Write`。
+2. 记下 **Access Key ID**、**Secret Access Key**，以及账户首页的 **Account ID**。
+3. 在应用的「设置」里填入：
+   - `账户 ID 或 S3 Endpoint`：`abc123...` 或 `https://abc123.r2.cloudflarestorage.com`
+   - `Access Key ID`
+   - `Secret Access Key`
+   - `存储桶`：默认 `rune-music`
+4. 点「保存并连接」。状态变成「已连接」后，回到音乐页点右上角 `+` 上传第一首歌。
+
+> R2 的 S3 端点在中国大陆通常需要代理/VPN。应用不会把网络请求放到 UI 线程，
+> 请求失败时继续使用本地缓存，不会卡住界面。TUN 模式的代理不需要额外设置；
+> 只提供 HTTP 代理的客户端，可以设置 `HTTPS_PROXY`、`HTTP_PROXY` 或 `ALL_PROXY`
+> 环境变量后再启动应用。
+
+## 运行与构建
+
+需要与 TOTP 相同的环境：Rust 工具链，以及同级目录的 Rune checkout `../rune`。
+
+```sh
+cargo run                       # 打开窗口
+cargo test                      # 单元测试 + Runtime 交互测试
+cargo run -- --snap out.png --scene music --settle --scale 2
+cargo run -- --snap out.png --scene detail --settle --scale 2 --theme light
+```
+
+`--scene` 可用的名字见 `src/scenes.rs`：`music`、`music-empty`、`music-search`、
+`detail`、`add`、`settings`、`settings-connected`、`settings-syncing`、`settings-error`。
+
+发布构建：
+
+```sh
+cargo build --release
+```
+
+## 已知限制
+
+- 播放使用 Rune 的 `AudioClip`：整首歌解码为 PCM。Rune 的上限约为 11 分钟
+  （64M samples / 256 MiB），超长单曲会解码失败。普通 3–6 分钟歌曲没有问题。
+- 云端清单是单个 `library.json`，多设备同时上传时是「后写覆盖」。这是个人单用户应用的
+  取舍；真正的多端并发需要给清单加版本号/条件写。
+- R2 凭据目前保存在本机的 `settings.json`。如果设备多人共用，建议之后接入系统钥匙串
+  （Rune 的 `credentials` 在桌面可用，Android 需要单独实现）。
+- 手机布局目前以 390×844 的窗口呈现；真正的 iOS/Android 打包还需要像 TOTP 一样补上
+  宿主工程（`android_jni`、`ios_host`、清单/权限）。共享的 `src/` 代码本身不依赖桌面。
+
+## 代码结构
+
+```
+src/lib.rs          AppSpec、poll、键盘、启动同步
+src/view.rs         根视图：手机列、标题栏、页面、浮层
+src/model/          Screen/State、歌曲与清单、LRC 解析、设置
+src/cloud/          R2 SigV4 客户端、上传/同步/删除/加载任务
+src/cache.rs        应用目录、原子写、缓存扫描与统计
+src/theme.rs        深/浅色调色板与间距
+src/ui/             音乐、详情、添加、设置和共用控件
+src/scenes.rs       无窗口快照/测试夹具
+src/tests/          Runtime 交互测试
+```

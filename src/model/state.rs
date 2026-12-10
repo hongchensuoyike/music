@@ -1,0 +1,845 @@
+use std::path::PathBuf;
+
+use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, TextEdit, Tx, Waker};
+
+use super::lyrics::{self, Lyrics};
+use super::settings::{self, Settings};
+use super::song::{Library, Song};
+use crate::cache;
+use crate::cloud;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Music,
+    Song,
+    Add,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SyncState {
+    #[default]
+    Idle,
+    Syncing,
+    Error,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum ConnState {
+    #[default]
+    Unset,
+    Configured,
+    Checking,
+    Ready {
+        created_bucket: bool,
+        created_library: bool,
+    },
+    Error(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SyncReport {
+    pub downloaded: usize,
+    pub bytes: u64,
+    pub created_bucket: bool,
+    pub created_library: bool,
+    pub library: Library,
+}
+
+pub struct LoadedSong {
+    pub player: AudioClipPlayer,
+    pub duration_ms: u64,
+    pub cover: Option<Vec<u8>>,
+    pub lyrics: Option<String>,
+}
+
+#[derive(Default)]
+pub struct AddDraft {
+    pub audio: Option<rune::FileHandle>,
+    pub cover: Option<rune::FileHandle>,
+    pub lyrics: Option<rune::FileHandle>,
+    pub title: TextEdit,
+    pub artist: TextEdit,
+    pub error: Option<String>,
+    pub uploading: bool,
+}
+
+impl AddDraft {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn ready(&self) -> bool {
+        self.audio.is_some() && !self.title.text.trim().is_empty()
+    }
+}
+
+pub struct SettingsForm {
+    pub account: TextEdit,
+    pub access: TextEdit,
+    pub secret: TextEdit,
+    pub bucket: TextEdit,
+}
+
+impl SettingsForm {
+    pub fn from_settings(s: &Settings) -> Self {
+        Self {
+            account: TextEdit::new(s.account.clone()),
+            access: TextEdit::new(s.access_key.clone()),
+            secret: TextEdit::new(s.secret_key.clone()),
+            bucket: TextEdit::new(s.bucket.clone()),
+        }
+    }
+}
+
+impl Default for SettingsForm {
+    fn default() -> Self {
+        Self::from_settings(&Settings::default())
+    }
+}
+
+pub struct State {
+    pub screen: Screen,
+    pub songs: Vec<Song>,
+    pub selected: Option<String>,
+    pub search: TextEdit,
+    pub search_open: bool,
+    pub add: AddDraft,
+    pub settings: Settings,
+    pub form: SettingsForm,
+    pub settings_path: PathBuf,
+    pub library_path: PathBuf,
+    pub cache_root: PathBuf,
+
+    pub sync: SyncState,
+    pub conn: ConnState,
+    pub sync_message: Option<String>,
+    pub last_sync_ms: i64,
+    pub sync_latest: Latest<Result<SyncReport, String>>,
+    pub upload_latest: Latest<Result<Song, String>>,
+    pub load_latest: Latest<Result<LoadedSong, String>>,
+    pub delete_latest: Latest<Result<(), String>>,
+
+    pub player: Option<AudioClipPlayer>,
+    pub playing_id: Option<String>,
+    pub audio_loading: bool,
+    pub audio_error: Option<String>,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub playing: bool,
+    pub lyrics: Lyrics,
+    pub lyric_index: Option<usize>,
+    pub cover_image: Option<Image>,
+    pub image_cache: Option<ImageCache>,
+    pub waker: Option<Waker>,
+
+    pub toast: Option<String>,
+    pub toast_until: f64,
+    pub delete_confirm: Option<String>,
+    pub clear_cache_confirm: bool,
+    pub remove_creds_confirm: bool,
+    pub cache_bytes: u64,
+    pub cache_files: usize,
+    pub cache_dirs: usize,
+    pub mobile: bool,
+    pub ready: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl State {
+    pub fn new() -> Self {
+        Self::build(
+            cache::settings_path(),
+            cache::library_path(),
+            cache::cache_root(),
+            true,
+        )
+    }
+
+    fn build(
+        settings_path: PathBuf,
+        library_path: PathBuf,
+        cache_root: PathBuf,
+        load_disk: bool,
+    ) -> Self {
+        let settings = if load_disk {
+            settings::load(&settings_path)
+        } else {
+            Settings::default()
+        };
+        let mut songs = if load_disk {
+            cache::load_library(&library_path)
+                .map(|library| library.songs)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        cache::scan_cache(&cache_root, &mut songs);
+        let conn = if settings.is_configured() {
+            ConnState::Configured
+        } else {
+            ConnState::Unset
+        };
+        Self {
+            screen: Screen::Music,
+            songs,
+            selected: None,
+            search: TextEdit::new(""),
+            search_open: false,
+            add: AddDraft::default(),
+            form: SettingsForm::from_settings(&settings),
+            settings,
+            settings_path,
+            library_path,
+            cache_root,
+            sync: SyncState::Idle,
+            conn,
+            sync_message: None,
+            last_sync_ms: 0,
+            sync_latest: Latest::default(),
+            upload_latest: Latest::default(),
+            load_latest: Latest::default(),
+            delete_latest: Latest::default(),
+            player: None,
+            playing_id: None,
+            audio_loading: false,
+            audio_error: None,
+            position_ms: 0,
+            duration_ms: 0,
+            playing: false,
+            lyrics: Lyrics::default(),
+            lyric_index: None,
+            cover_image: None,
+            image_cache: None,
+            waker: None,
+            toast: None,
+            toast_until: 0.0,
+            delete_confirm: None,
+            clear_cache_confirm: false,
+            remove_creds_confirm: false,
+            cache_bytes: 0,
+            cache_files: 0,
+            cache_dirs: 0,
+            mobile: cfg!(any(target_os = "android", target_os = "ios")),
+            ready: false,
+        }
+    }
+
+    /// A deterministic state for snapshots and tests. It never reads the user's files.
+    pub fn with_fixtures() -> Self {
+        let mut state = Self::build(PathBuf::new(), PathBuf::new(), PathBuf::new(), false);
+        state.image_cache = Some(ImageCache::new(std::sync::Arc::new(|| {}) as rune::Waker));
+        state.songs = fixture_songs();
+        state.selected = state.songs.first().map(|s| s.id.clone());
+        state.duration_ms = state.songs.first().map_or(0, |s| s.duration_ms);
+        state.lyrics = lyrics::parse(FIXTURE_LYRICS);
+        state.screen = Screen::Music;
+        state
+    }
+
+    #[cfg(test)]
+    pub fn with_fixtures_at(
+        settings_path: PathBuf,
+        library_path: PathBuf,
+        cache_root: PathBuf,
+    ) -> Self {
+        let mut state = Self::build(settings_path, library_path, cache_root, false);
+        state.image_cache = Some(ImageCache::new(std::sync::Arc::new(|| {}) as rune::Waker));
+        state.songs = fixture_songs();
+        state.selected = state.songs.first().map(|s| s.id.clone());
+        state.duration_ms = state.songs.first().map_or(0, |s| s.duration_ms);
+        state.lyrics = lyrics::parse(FIXTURE_LYRICS);
+        state
+    }
+
+    pub fn go(&mut self, screen: Screen) {
+        self.screen = screen;
+    }
+
+    pub fn back(&mut self) {
+        match self.screen {
+            Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
+            Screen::Music => {}
+        }
+    }
+
+    pub fn current_song(&self) -> Option<&Song> {
+        self.selected
+            .as_deref()
+            .and_then(|id| self.songs.iter().find(|s| s.id == id))
+            .or_else(|| {
+                self.playing_id
+                    .as_deref()
+                    .and_then(|id| self.songs.iter().find(|s| s.id == id))
+            })
+    }
+
+    pub fn visible_songs(&self) -> Vec<&Song> {
+        let query = self.search.text.trim().to_lowercase();
+        if query.is_empty() {
+            return self.songs.iter().collect();
+        }
+        self.songs
+            .iter()
+            .filter(|song| {
+                song.title.to_lowercase().contains(&query)
+                    || song.artist.to_lowercase().contains(&query)
+                    || song.album.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    pub fn open_song(&mut self, id: &str, tx: &mut Tx) {
+        if self.current_song().is_some_and(|s| s.id == id) && self.player.is_some() {
+            self.screen = Screen::Song;
+            return;
+        }
+        let Some(song) = self.songs.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        self.stop_audio();
+        self.screen = Screen::Song;
+        self.selected = Some(song.id.clone());
+        self.playing_id = Some(song.id.clone());
+        self.audio_loading = true;
+        self.audio_error = None;
+        self.position_ms = 0;
+        self.duration_ms = song.duration_ms;
+        self.lyric_index = None;
+        self.cover_image = None;
+        // Lyrics are small and local; show them immediately instead of waiting for the
+        // audio decode.
+        self.lyrics = std::fs::read(song.lyrics_path_in(&self.cache_root))
+            .ok()
+            .map(|bytes| lyrics::parse(&String::from_utf8_lossy(&bytes)))
+            .unwrap_or_default();
+
+        let job = cloud::LoadJob {
+            song: song.clone(),
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            volume: self.settings.volume,
+        };
+        self.load_latest.request(job, cloud::load_song);
+        tx.instant();
+    }
+
+    pub fn toggle_play(&mut self, tx: &mut Tx) {
+        if self.audio_loading {
+            return;
+        }
+        let Some(player) = &self.player else {
+            if let Some(id) = self.selected.clone() {
+                self.open_song(&id, tx);
+            }
+            return;
+        };
+        if player.is_playing() {
+            player.pause();
+            self.playing = false;
+        } else {
+            player.play();
+            self.playing = true;
+        }
+        tx.instant();
+    }
+
+    pub fn next_song(&mut self, tx: &mut Tx) {
+        if let Some(next) = self.neighbour(1) {
+            self.open_song(&next, tx);
+        }
+    }
+
+    pub fn prev_song(&mut self, tx: &mut Tx) {
+        if let Some(prev) = self.neighbour(-1) {
+            self.open_song(&prev, tx);
+        }
+    }
+
+    fn cancel_sync(&mut self) {
+        self.sync_latest.cancel();
+        if self.sync == SyncState::Syncing {
+            self.sync = SyncState::Idle;
+        }
+        if matches!(self.conn, ConnState::Checking) {
+            self.conn = if self.settings.is_configured() {
+                ConnState::Configured
+            } else {
+                ConnState::Unset
+            };
+        }
+    }
+
+    fn neighbour(&self, delta: i32) -> Option<String> {
+        if self.songs.is_empty() {
+            return None;
+        }
+        let current = self
+            .playing_id
+            .as_deref()
+            .or(self.selected.as_deref())
+            .and_then(|id| self.songs.iter().position(|s| s.id == id));
+        let index = current?;
+        let len = self.songs.len() as i64;
+        let next = (index as i64 + i64::from(delta)).rem_euclid(len);
+        Some(self.songs[next as usize].id.clone())
+    }
+
+    pub fn seek_fraction(&mut self, fraction: f32) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        let fraction = fraction.clamp(0.0, 1.0);
+        let position = std::time::Duration::from_millis(
+            (self.duration_ms as f64 * f64::from(fraction)) as u64,
+        );
+        player.seek(position);
+        self.position_ms = position.as_millis() as u64;
+        self.lyric_index = self.lyrics.index_at(self.position_ms);
+    }
+
+    pub fn toggle_mute(&mut self, tx: &mut Tx) {
+        if let Some(player) = &self.player {
+            let muted = !player.muted();
+            player.set_muted(muted);
+            tx.instant();
+        }
+    }
+
+    pub fn stop_audio(&mut self) {
+        if let Some(player) = &self.player {
+            player.stop();
+        }
+        self.player = None;
+        self.playing = false;
+        self.audio_loading = false;
+        self.cover_image = None;
+    }
+
+    pub fn save_and_connect(&mut self, tx: &mut Tx) {
+        let mut next = Settings {
+            account: self.form.account.text.clone(),
+            access_key: self.form.access.text.clone(),
+            secret_key: self.form.secret.text.clone(),
+            bucket: self.form.bucket.text.clone(),
+            volume: self.settings.volume,
+        };
+        next.normalize();
+        if let Err(error) = next.validate() {
+            self.cancel_sync();
+            self.conn = ConnState::Error(error.into());
+            tx.instant();
+            return;
+        }
+        if let Err(error) = settings::save(&self.settings_path, &next) {
+            self.cancel_sync();
+            self.conn = ConnState::Error(error);
+            tx.instant();
+            return;
+        }
+        self.settings = next;
+        self.form = SettingsForm::from_settings(&self.settings);
+        self.conn = ConnState::Checking;
+        // A round that is already running was signed with the old credentials; its
+        // answer must not overwrite the status of the new connection.
+        self.sync_latest.cancel();
+        self.upload_latest.cancel();
+        self.add.uploading = false;
+        self.sync = SyncState::Idle;
+        self.start_sync(tx);
+    }
+
+    pub fn clear_credentials(&mut self, tx: &mut Tx) {
+        self.sync_latest.cancel();
+        self.upload_latest.cancel();
+        self.add.uploading = false;
+        self.settings = Settings::default();
+        self.form = SettingsForm::from_settings(&self.settings);
+        let _ = settings::save(&self.settings_path, &self.settings);
+        self.conn = ConnState::Unset;
+        self.sync = SyncState::Idle;
+        self.sync_message = None;
+        self.remove_creds_confirm = false;
+        self.toast = Some("已清除 R2 凭据，本地缓存仍然保留".into());
+        self.toast_until = tx.clock() + 3.0;
+        tx.instant();
+    }
+    pub fn start_sync(&mut self, tx: &mut Tx) {
+        if !self.settings.is_configured() {
+            self.conn = ConnState::Unset;
+            self.sync_message = Some("请先在设置中填写 R2 凭据".into());
+            tx.instant();
+            return;
+        }
+        if self.sync == SyncState::Syncing {
+            return;
+        }
+        self.sync = SyncState::Syncing;
+        self.sync_message = None;
+        let job = cloud::SyncJob {
+            settings: self.settings.clone(),
+            local: Library {
+                app: super::song::APP_TAG.into(),
+                version: 1,
+                songs: self.songs.clone(),
+            },
+            cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+        };
+        self.sync_latest.request(job, cloud::sync_library);
+        tx.instant();
+    }
+
+    pub fn start_sync_if_configured(&mut self, tx: &mut Tx) {
+        if self.settings.is_configured() {
+            self.start_sync(tx);
+        }
+    }
+
+    pub fn refresh_cache_stats(&mut self) {
+        let (bytes, files, dirs) = cache::cache_stats(&self.cache_root);
+        self.cache_bytes = bytes;
+        self.cache_files = files;
+        self.cache_dirs = dirs;
+        cache::scan_cache(&self.cache_root, &mut self.songs);
+    }
+
+    pub fn clear_cache(&mut self, tx: &mut Tx) {
+        self.stop_audio();
+        match cache::clear_cache(&self.cache_root) {
+            Ok(()) => {
+                for song in &mut self.songs {
+                    song.cached_audio = false;
+                    song.cached_cover = false;
+                    song.cached_lyrics = false;
+                }
+                self.refresh_cache_stats();
+                self.toast = Some("本地缓存已清空".into());
+                self.toast_until = tx.clock() + 3.0;
+                tx.instant();
+            }
+            Err(error) => {
+                self.toast = Some(error);
+                self.toast_until = tx.clock() + 4.0;
+                tx.instant();
+            }
+        }
+    }
+
+    pub fn begin_upload(&mut self) {
+        self.add.error = None;
+        // An upload reads the remote manifest and writes it back; a simultaneous sync
+        // could replace this device's state with an older snapshot.
+        self.cancel_sync();
+        if self.add.audio.is_none() {
+            self.add.error = Some("请选择音频文件".into());
+            return;
+        }
+        if self.add.title.text.trim().is_empty() {
+            self.add.error = Some("请填写歌曲名".into());
+            return;
+        }
+        if !self.settings.is_configured() {
+            self.add.error = Some("请先在设置中连接 Cloudflare R2".into());
+            return;
+        }
+        self.add.uploading = true;
+        let job = cloud::UploadJob {
+            audio: self.add.audio.clone().expect("checked above"),
+            cover: self.add.cover.clone(),
+            lyrics: self.add.lyrics.clone(),
+            title: self.add.title.text.clone(),
+            artist: self.add.artist.text.clone(),
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            now_ms: super::now_ms(),
+        };
+        self.upload_latest.request(job, cloud::upload_song);
+    }
+
+    pub fn request_delete(&mut self, id: &str) {
+        self.delete_confirm = Some(id.to_string());
+    }
+
+    pub fn confirm_delete(&mut self, tx: &mut Tx) {
+        let Some(id) = self.delete_confirm.take() else {
+            return;
+        };
+        self.cancel_sync();
+        let Some(song) = self.songs.iter().find(|s| s.id == id).cloned() else {
+            return;
+        };
+        let settings = if self.settings.is_configured() {
+            Some(self.settings.clone())
+        } else {
+            None
+        };
+        let job = cloud::DeleteJob {
+            song,
+            settings,
+            cache_root: self.cache_root.clone(),
+        };
+        self.delete_latest.request(job, cloud::delete_song);
+        tx.instant();
+    }
+
+    pub fn save_library(&self) {
+        let library = Library {
+            app: super::song::APP_TAG.into(),
+            version: 1,
+            songs: self.songs.clone(),
+        };
+        let _ = cache::save_library(&self.library_path, &library);
+    }
+
+    pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+
+        if let Some(result) = self.sync_latest.take() {
+            changed = true;
+            match result {
+                Ok(report) => {
+                    self.songs = report.library.songs;
+                    self.refresh_cache_stats();
+                    self.save_library();
+                    self.sync = SyncState::Idle;
+                    self.sync_message = None;
+                    self.conn = ConnState::Ready {
+                        created_bucket: report.created_bucket,
+                        created_library: report.created_library,
+                    };
+                    self.last_sync_ms = super::now_ms();
+                    if report.downloaded > 0 {
+                        self.toast = Some(format!(
+                            "已缓存 {} 首歌曲（{}）",
+                            report.downloaded,
+                            cache::human_bytes(report.bytes)
+                        ));
+                        self.toast_until = clock + 3.0;
+                    }
+                    if let Some(id) = &self.playing_id {
+                        if !self.songs.iter().any(|s| &s.id == id) {
+                            self.stop_audio();
+                            self.playing_id = None;
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.sync = SyncState::Error;
+                    self.conn = ConnState::Error(error.clone());
+                    self.sync_message = Some(error);
+                }
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.upload_latest.take() {
+            changed = true;
+            self.add.uploading = false;
+            match result {
+                Ok(song) => {
+                    self.songs.retain(|s| s.id != song.id);
+                    self.songs.push(song);
+                    self.songs.sort_by(|a, b| {
+                        b.added_ms
+                            .cmp(&a.added_ms)
+                            .then_with(|| a.title.cmp(&b.title))
+                    });
+                    self.refresh_cache_stats();
+                    self.save_library();
+                    self.add.reset();
+                    self.screen = Screen::Music;
+                    self.toast = Some("上传完成，已加入音乐库".into());
+                    self.toast_until = clock + 3.0;
+                }
+                Err(error) => self.add.error = Some(error),
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.load_latest.take() {
+            changed = true;
+            self.audio_loading = false;
+            match result {
+                Ok(loaded) => {
+                    self.duration_ms = loaded.duration_ms;
+                    self.position_ms = 0;
+                    self.playing = true;
+                    self.lyric_index = None;
+                    if let Some(bytes) = loaded.cover {
+                        if let Some(cache) = &self.image_cache {
+                            let bytes: std::sync::Arc<[u8]> = bytes.into();
+                            self.cover_image = Some(cache.load(bytes));
+                        }
+                    }
+                    if let Some(text) = loaded.lyrics {
+                        self.lyrics = lyrics::parse(&text);
+                    }
+                    if let Some(waker) = &self.waker {
+                        loaded.player.set_waker(waker.clone());
+                    }
+                    loaded.player.set_volume(self.settings.volume);
+                    loaded.player.set_muted(false);
+                    loaded.player.play();
+                    self.player = Some(loaded.player);
+                    self.audio_error = None;
+                }
+                Err(error) => {
+                    self.audio_error = Some(error);
+                    self.player = None;
+                    self.playing = false;
+                }
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.delete_latest.take() {
+            changed = true;
+            match result {
+                Ok(()) => {
+                    if let Some(id) = &self.playing_id {
+                        if !self.songs.iter().any(|s| &s.id == id) {
+                            self.stop_audio();
+                            self.playing_id = None;
+                        }
+                    }
+                    self.refresh_cache_stats();
+                    self.save_library();
+                    self.screen = Screen::Music;
+                    self.toast = Some("歌曲已删除".into());
+                    self.toast_until = clock + 3.0;
+                }
+                Err(error) => {
+                    self.toast = Some(error);
+                    self.toast_until = clock + 4.0;
+                }
+            }
+            tx.instant();
+        }
+
+        if self.playing {
+            let mut ended = false;
+            let mut snapshot: Option<u64> = None;
+            let mut still = false;
+            if let Some(player) = &self.player {
+                ended = player
+                    .take_events()
+                    .iter()
+                    .any(|event| matches!(event, AudioEvent::Ended));
+                snapshot = Some(player.position().duration().as_millis() as u64);
+                still = player.is_playing();
+            }
+            if ended {
+                if let Some(next) = self.neighbour(1) {
+                    self.open_song(&next, tx);
+                } else {
+                    self.playing = false;
+                    self.position_ms = self.duration_ms;
+                }
+                changed = true;
+            } else if let Some(position) = snapshot {
+                if position != self.position_ms {
+                    self.position_ms = position;
+                    changed = true;
+                }
+                let index = self.lyrics.index_at(position);
+                if index != self.lyric_index {
+                    self.lyric_index = index;
+                    if let Some(index) = index {
+                        let y = (index as f32 * 36.0 - 54.0).max(0.0);
+                        tx.scroll_to_instant("song/lyrics-body", 0.0, y);
+                    }
+                    changed = true;
+                }
+                if still != self.playing {
+                    self.playing = still;
+                    changed = true;
+                }
+                if still {
+                    tx.wake_at(clock + 0.10);
+                }
+            }
+        }
+
+        if self.toast_until > 0.0 && clock >= self.toast_until {
+            self.toast = None;
+            self.toast_until = 0.0;
+            changed = true;
+        } else if self.toast.is_some() && self.toast_until > clock {
+            // A toast is the only timer that does not belong to playback or a worker.
+            tx.wake_at(self.toast_until);
+        }
+
+        changed
+    }
+}
+
+fn fixture_songs() -> Vec<Song> {
+    let now = super::now_ms();
+    let mut songs = vec![
+        Song {
+            id: "aurora".into(),
+            title: "Aurora".into(),
+            artist: "Aria".into(),
+            album: "Night Drive".into(),
+            duration_ms: 214_000,
+            audio_ext: "mp3".into(),
+            cover_ext: None,
+            lyrics_lines: 3,
+            size_bytes: 8_400_000,
+            added_ms: now - 2_000_000,
+            updated_ms: now - 2_000_000,
+            assets_rev: 1,
+            cached_audio: true,
+            cached_cover: false,
+            cached_lyrics: true,
+        },
+        Song {
+            id: "harbor".into(),
+            title: "Harbor Lights".into(),
+            artist: "The Long Way".into(),
+            album: "Tides".into(),
+            duration_ms: 188_000,
+            audio_ext: "flac".into(),
+            cover_ext: None,
+            lyrics_lines: 0,
+            size_bytes: 28_100_000,
+            added_ms: now - 3_000_000,
+            updated_ms: now - 3_000_000,
+            assets_rev: 1,
+            cached_audio: true,
+            cached_cover: false,
+            cached_lyrics: false,
+        },
+        Song {
+            id: "paper-moon".into(),
+            title: "Paper Moon".into(),
+            artist: "Yuki".into(),
+            album: "Small Hours".into(),
+            duration_ms: 242_000,
+            audio_ext: "m4a".into(),
+            cover_ext: None,
+            lyrics_lines: 0,
+            size_bytes: 6_200_000,
+            added_ms: now - 4_000_000,
+            updated_ms: now - 4_000_000,
+            assets_rev: 1,
+            cached_audio: false,
+            cached_cover: false,
+            cached_lyrics: false,
+        },
+    ];
+    songs.sort_by(|a, b| b.added_ms.cmp(&a.added_ms));
+    songs
+}
+
+const FIXTURE_LYRICS: &str = "\
+[00:00.00]Aurora, a line of light\n\
+[00:12.00]across the quiet harbour\n\
+[00:27.00]we drive until the morning\n\
+[00:42.00]and let the city sleep\n";

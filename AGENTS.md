@@ -1,0 +1,74 @@
+# Rune Music — agent rules
+
+A phone-shaped Rune app (Rust + sibling `../rune` checkout) for a personal music library on
+Cloudflare R2. Read `README.md` first for the user-facing story; this file is the working contract.
+
+## Commands
+
+```sh
+cargo run
+cargo test
+cargo fmt -p rune-music
+cargo run -- --snap snapshots/music.png --scene music --settle --scale 2
+cargo run -- --snap snapshots/detail.png --scene detail --settle --scale 2 --theme light
+```
+
+`--scene` names live in `src/scenes.rs`. `scripts/` has no launchers yet; the cargo commands above
+are the whole workflow.
+
+## Shape
+
+```
+src/lib.rs        AppSpec, poll, keyboard, startup sync
+src/view.rs       root phone column, titlebar, page switch, sheets, toast
+src/model/        Screen/State, songs + Library, LRC parser, Settings
+src/cloud/        R2 SigV4 client; upload/sync/delete/load jobs
+src/cache.rs      app dirs, atomic writes, cache scan/stats
+src/theme.rs      dark/light palette + metrics
+src/ui/           music list, detail/player, add, settings, shared widgets
+src/scenes.rs     headless fixtures
+src/tests/        Runtime interaction tests
+```
+
+## Hard rules
+
+- **Phone first.** The desktop window is 390 pt wide; the content column is identical on a phone.
+  Height is resizable (min 480 pt) so small laptops fit, but width is pinned in `WindowOptions`
+  and re-asserted from the root's `on_layout_tx`.
+- **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
+  header; the detail page owns its playback bar and has no bottom nav.
+- **No SQL database.** `settings.json` + `library.json` + files under `cache/<id>/` are the store.
+  Media never goes in JSON. If scale ever demands it, add SQLite with a migration plan first.
+- **Everything is cached.** Audio, cover and lyrics must exist locally before playback; upload
+  writes the cache after the remote manifest succeeds, and sync downloads every missing asset.
+- **R2 is remote truth.** Bucket default `rune-music`; `library.json` carries `"app": "rune-music"`.
+  Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
+  retried, not silently accepted as an empty library). Do not write a manifest entry before its
+  objects exist.
+- **All network and decode work is off the UI thread** (`Latest` + `poll`). `view` is pure: no I/O,
+  no locks, no sleeps.
+- **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
+  offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
+- **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,
+  `metrics::n`.
+- **Test every interaction by state → presented geometry**, not by pixel colour. Use
+  `Runtime::new(...)`, `rt.poll = Some(poll)`, `rt.on_key = Some(on_key)`; `tap` helper in
+  `src/tests/mod.rs`.
+- **Commit every finished change** with `git add -A && git commit`.
+
+## R2 client
+
+- SigV4 with region `auto`, service `s3`, path-style URLs on
+  `https://<account>.r2.cloudflarestorage.com/<bucket>/<key>`.
+- `x-amz-content-sha256` is the SHA-256 of the body; `content-type` is signed when present.
+- `src/cloud/r2.rs` has the AWS worked-example test (`f0e8bdb…`) and a local S3 shim test. Keep both
+  green when touching signing or request flow.
+- Optional HTTP proxy: reads `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` at agent creation.
+
+## Media
+
+- Playback is `rune::AudioClipPlayer` (decoded PCM) with `AudioTrim::Auto`; supported containers
+  come from `rune/audio-decode`. Rune's 64M-sample cap is about 11 minutes per track.
+- Progress and lyric highlighting poll at 10 Hz only while playing; idle is zero work.
+- Lyrics are LRC: multiple `[mm:ss.xx]` stamps per line, `[offset:]` honoured; plain text remains
+  untimed and is shown without a highlight.

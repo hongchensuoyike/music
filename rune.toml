@@ -1,0 +1,8 @@
+# `rune dev` hot-patches function bodies in these files; structure changes still rebuild.
+[dev]
+bin = "rune-music"
+patch = [
+  "src/view.rs",
+  "src/scenes.rs",
+  "src/ui/**/*.rs",
+]

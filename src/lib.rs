@@ -1,0 +1,123 @@
+//! Rune Music: a phone-shaped personal music player with an R2-backed library and a
+//! complete local cache.
+#![deny(unsafe_code)]
+
+mod cache;
+mod cloud;
+mod model;
+mod scenes;
+mod theme;
+mod ui;
+mod view;
+
+use rune::{App, AppSpec, Key, KeyEvent, Tx, WindowOptions};
+
+use model::{Screen, State, PHONE_H, PHONE_W, TITLEBAR_H, WINDOW_H_MAX, WINDOW_H_MIN};
+
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.poll(clock, tx)
+}
+
+fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match &ev.key {
+        Key::Escape => {
+            if s.delete_confirm.is_some() {
+                s.delete_confirm = None;
+            } else if s.clear_cache_confirm {
+                s.clear_cache_confirm = false;
+            } else if s.remove_creds_confirm {
+                s.remove_creds_confirm = false;
+            } else if s.screen != Screen::Music {
+                s.back();
+            } else if s.search_open {
+                s.search_open = false;
+                s.search = rune::TextEdit::new("");
+            } else {
+                return false;
+            }
+            true
+        }
+        Key::Text(text) if text == "/" && s.screen == Screen::Music => {
+            s.search_open = true;
+            tx.focus("music/search-input", true);
+            true
+        }
+        Key::Text(text) if text == " " && s.screen == Screen::Song => {
+            s.toggle_play(tx);
+            true
+        }
+        Key::Left if s.screen == Screen::Song => {
+            s.prev_song(tx);
+            true
+        }
+        Key::Right if s.screen == Screen::Song => {
+            s.next_song(tx);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn start() {
+    rune::set_app_id("rune-music");
+    let app = app();
+    app.run();
+}
+
+fn app() -> App<State> {
+    let spec = AppSpec::<State> {
+        fonts: FONTS,
+        scenes: scenes::SCENES,
+        poll: Some(poll),
+        on_key: Some(on_key),
+        setup: Some(|s: &mut State, waker| {
+            s.image_cache = Some(rune::ImageCache::new(waker.clone()));
+            s.waker = Some(waker.clone());
+            s.sync_latest.set_waker(waker.clone());
+            s.upload_latest.set_waker(waker.clone());
+            s.load_latest.set_waker(waker.clone());
+            s.delete_latest.set_waker(waker);
+        }),
+        ..AppSpec::new(
+            "Rune Music",
+            (PHONE_W, PHONE_H + TITLEBAR_H),
+            State::new,
+            view::view,
+        )
+    };
+
+    let app = App::new(spec)
+        .centered()
+        .titlebar(rune::Titlebar::new(TITLEBAR_H))
+        .on_close(|s: &mut State, _tx: &mut Tx| s.stop_audio())
+        .window_options(
+            WindowOptions::default()
+                .resizable(true)
+                .min_size((PHONE_W, WINDOW_H_MIN))
+                .max_size((PHONE_W, WINDOW_H_MAX)),
+        );
+
+    let handle = app.handle();
+    let app = app.on_ready(move |_window| {
+        let handle = handle.clone();
+        handle.update(|s, tx| {
+            s.ready = true;
+            s.refresh_cache_stats();
+            s.start_sync_if_configured(tx);
+            tx.instant();
+        });
+    });
+    app
+}
+
+/// Embedded UI fonts: three Inter faces plus the full Noto Sans CJK SC face, so Chinese
+/// renders identically on Windows, macOS, Linux, iOS and Android.
+const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/Inter-Regular.ttf"),
+    include_bytes!("../assets/Inter-Medium.ttf"),
+    include_bytes!("../assets/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/NotoSansCJKsc-Regular.otf"),
+];
+
+#[cfg(test)]
+mod tests;

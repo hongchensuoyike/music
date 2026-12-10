@@ -1,0 +1,44 @@
+//! Pure application model: screens, library metadata, settings and playback state.
+
+pub mod lyrics;
+pub mod settings;
+pub mod song;
+
+mod state;
+
+pub use state::{ConnState, LoadedSong, Screen, SettingsForm, State, SyncReport, SyncState};
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const PHONE_W: f32 = 390.0;
+pub const PHONE_H: f32 = 844.0;
+pub const TITLEBAR_H: f32 = 40.0;
+/// The desktop window keeps the phone width but its height may be dragged down to fit a
+/// small laptop screen. The content is a flexible column, so only the list gets shorter.
+pub const WINDOW_H_MIN: f32 = 480.0;
+pub const WINDOW_H_MAX: f32 = 10_000.0;
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// "3:42" from milliseconds.
+pub fn time_text(ms: u64) -> String {
+    let total = ms / 1000;
+    let minutes = total / 60;
+    let seconds = total % 60;
+    format!("{minutes}:{seconds:02}")
+}
+
+/// A short, stable colour seed for a song (used by the generated cover tile).
+pub fn hue_of(id: &str) -> f32 {
+    let mut hash: u32 = 2_166_136_261;
+    for b in id.as_bytes() {
+        hash ^= u32::from(*b);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    (hash % 360) as f32
+}

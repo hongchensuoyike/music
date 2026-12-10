@@ -1,0 +1,119 @@
+//! Named headless states used by snapshots and tests.
+
+use rune::{FileHandle, TextEdit};
+
+use crate::model::{settings::Settings, ConnState, Screen, State, SyncState};
+
+pub(crate) type Scene = (&'static str, fn(&mut State));
+
+pub(crate) const SCENES: &[Scene] = &[
+    ("music", scene_music),
+    ("music-empty", scene_empty),
+    ("music-search", scene_search),
+    ("music-playing", scene_playing),
+    ("detail", scene_detail),
+    ("add", scene_add),
+    ("settings", scene_settings),
+    ("settings-connected", scene_settings_connected),
+    ("settings-syncing", scene_settings_syncing),
+    ("settings-error", scene_settings_error),
+];
+
+pub(crate) fn scene_music(s: &mut State) {
+    *s = State::with_fixtures();
+}
+
+pub(crate) fn scene_empty(s: &mut State) {
+    scene_music(s);
+    s.songs.clear();
+    s.selected = None;
+}
+
+pub(crate) fn scene_search(s: &mut State) {
+    scene_music(s);
+    s.search_open = true;
+    s.search = TextEdit::new("aurora");
+}
+
+pub(crate) fn scene_playing(s: &mut State) {
+    scene_music(s);
+    if let Some(song) = s.songs.first() {
+        s.selected = Some(song.id.clone());
+        s.playing_id = Some(song.id.clone());
+        s.duration_ms = song.duration_ms;
+    }
+    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
+        .expect("a one-second silent clip");
+    if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
+        player.set_volume(0.0);
+        s.player = Some(player);
+    }
+    s.playing = false;
+}
+
+pub(crate) fn scene_detail(s: &mut State) {
+    scene_music(s);
+    s.screen = Screen::Song;
+    if let Some(song) = s.songs.first() {
+        s.selected = Some(song.id.clone());
+        s.playing_id = Some(song.id.clone());
+        s.duration_ms = song.duration_ms;
+    }
+    s.position_ms = 16_000;
+    s.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
+    s.lyric_index = s.lyrics.index_at(s.position_ms);
+}
+
+pub(crate) fn scene_add(s: &mut State) {
+    scene_music(s);
+    s.screen = Screen::Add;
+    s.add.audio = Some(FileHandle::from_bytes("Aurora.mp3", Vec::new()));
+    s.add.cover = Some(FileHandle::from_bytes("aurora.jpg", Vec::new()));
+    s.add.lyrics = Some(FileHandle::from_bytes("aurora.lrc", Vec::new()));
+    s.add.title = TextEdit::new("Aurora");
+    s.add.artist = TextEdit::new("Aria");
+}
+
+fn demo_settings() -> Settings {
+    Settings {
+        account: "demo-account".into(),
+        access_key: "demo-access-key".into(),
+        secret_key: "demo-secret".into(),
+        bucket: "rune-music".into(),
+        volume: 0.85,
+    }
+}
+
+pub(crate) fn scene_settings(s: &mut State) {
+    scene_music(s);
+    s.screen = Screen::Settings;
+    s.refresh_cache_stats();
+}
+
+pub(crate) fn scene_settings_connected(s: &mut State) {
+    scene_settings(s);
+    s.settings = demo_settings();
+    s.form = crate::model::SettingsForm::from_settings(&s.settings);
+    s.conn = ConnState::Ready {
+        created_bucket: false,
+        created_library: false,
+    };
+    s.last_sync_ms = crate::model::now_ms() - 120_000;
+    s.cache_bytes = 84_000_000;
+    s.cache_files = 18;
+    s.cache_dirs = 6;
+}
+
+pub(crate) fn scene_settings_syncing(s: &mut State) {
+    scene_settings_connected(s);
+    s.sync = SyncState::Syncing;
+    s.conn = ConnState::Checking;
+    s.last_sync_ms = 0;
+}
+
+pub(crate) fn scene_settings_error(s: &mut State) {
+    scene_settings_connected(s);
+    s.sync = SyncState::Error;
+    s.conn = ConnState::Error("网络连接失败：连接超时。访问 R2 通常需要可用的代理/VPN。".into());
+    s.sync_message = Some("网络连接失败：连接超时".into());
+}

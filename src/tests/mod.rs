@@ -1,0 +1,165 @@
+//! Runtime tests: input -> state -> presented geometry, without a window.
+
+use super::*;
+use rune::{Env, Runtime};
+use std::path::PathBuf;
+
+fn rt(state: State) -> Runtime<State> {
+    let mut rt = Runtime::new(
+        state,
+        view::view,
+        (PHONE_W, PHONE_H + TITLEBAR_H),
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    rt.poll = Some(poll);
+    rt.on_key = Some(on_key);
+    rt.frame(0.0);
+    rt.settle_all();
+    rt
+}
+
+fn fixture() -> (State, PathBuf) {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "rune-music-test-{}-{}-{n}",
+        std::process::id(),
+        model::now_ms()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = State::with_fixtures_at(
+        dir.join("settings.json"),
+        dir.join("library.json"),
+        dir.join("cache"),
+    );
+    (state, dir)
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    rt.settle_all();
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+#[test]
+fn music_lists_songs_and_opens_the_detail_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    assert!(r.find("screen/music").is_some());
+    assert!(r.find("song/aurora").is_some());
+    assert!(r.find("song/harbor").is_some());
+
+    tap(&mut r, "song/aurora");
+    assert!(r.find("screen/detail").is_some());
+    assert!(r.find("song/top").is_some());
+    assert!(r.find("song/lyrics-body").is_some());
+    assert!(r.find("song/controls").is_some());
+
+    let [_, _, _, h] = r.presented("song/controls").unwrap().0;
+    let y = r.presented("song/controls").unwrap().0[1];
+    assert!(
+        y + h <= PHONE_H + TITLEBAR_H,
+        "playback bar runs off the window"
+    );
+
+    tap(&mut r, "header/back");
+    assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn search_filters_and_clears() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/search");
+    r.paste("harbor");
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(r.find("song/harbor").is_some());
+    assert!(r.find("song/aurora").is_none());
+
+    tap(&mut r, "music/search-clear");
+    assert!(r.find("song/aurora").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn bottom_navigation_switches_pages() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "nav/settings");
+    assert!(r.find("screen/settings").is_some());
+    assert!(r.find("settings/account").is_some());
+    assert!(r.find("settings/save").is_some());
+
+    tap(&mut r, "nav/music");
+    assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn add_page_opens_with_a_file_picker() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/add");
+    assert!(r.find("screen/add").is_some());
+    assert!(r.find("add/pick-audio").is_some());
+    assert!(r.find("add/pick-cover").is_some());
+    assert!(r.find("add/pick-lyrics").is_some());
+    assert!(r.find("add/title").is_some());
+    assert!(r.find("add/upload").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn delete_asks_for_confirmation_and_cancel_keeps_the_song() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/delete");
+    assert!(r.find("sheet").is_some());
+    assert!(r.find("delete/confirm").is_some());
+    tap(&mut r, "delete/cancel");
+    assert!(r.find("sheet").is_none());
+    assert!(r.find("screen/detail").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn bottom_navigation_reaches_the_phone_edge() {
+    let (state, dir) = fixture();
+    let r = rt(state);
+    let [_, y, w, h] = r.presented("bottom-nav").unwrap().0;
+    assert_eq!(w, PHONE_W);
+    assert!(y + h <= PHONE_H + TITLEBAR_H + 0.5, "nav is clipped");
+    assert!(y > 0.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn keyboard_shortcuts_open_search_and_go_back() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    r.key(rune::KeyEvent {
+        key: rune::Key::Text("/".into()),
+        mods: Default::default(),
+    });
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("music/search-input").is_some());
+    r.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("music/search-input").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

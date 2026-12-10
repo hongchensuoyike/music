@@ -1,0 +1,657 @@
+//! Shared drawing: pages, cards, fields, buttons, covers and overlays.
+#![allow(dead_code)]
+
+use rune::tok::motion;
+use rune::{
+    canvas_with, col, el, row, text, Align, Color, El, Shape, ShapeGradient, SurfaceFit, TextStyle,
+};
+use rune_kit::{Field, Kit, TextInput};
+
+use crate::model::song::Song;
+use crate::model::{hue_of, State};
+use crate::theme::{metrics, AppTheme};
+
+pub mod add;
+pub mod detail;
+pub mod icons;
+pub mod music;
+pub mod settings;
+
+pub const TITLE: TextStyle = TextStyle::new(27.0, 650.0);
+pub const HEADING: TextStyle = TextStyle::new(17.0, 600.0);
+pub const BODY: TextStyle = TextStyle::new(14.0, 450.0);
+pub const LABEL: TextStyle = TextStyle::new(13.0, 550.0);
+pub const CAPTION: TextStyle = TextStyle::new(11.5, 450.0);
+pub const MICRO: TextStyle = TextStyle::new(10.0, 600.0);
+pub const TIME: TextStyle = TextStyle::new(11.0, 500.0).mono();
+
+pub const BODY_GAP: f32 = metrics::PAD;
+
+pub fn screen(name: &'static str, header: Option<El>, body: El, footer: Option<El>) -> El {
+    let mut root = col()
+        .key(format!("screen/{name}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0);
+    if let Some(header) = header {
+        root = root.child(header);
+    }
+    root = root.child(body);
+    if let Some(footer) = footer {
+        root = root.child(footer);
+    }
+    root
+}
+
+pub fn body(children: impl IntoIterator<Item = El>) -> El {
+    let mut children: Vec<El> = children.into_iter().collect();
+    children.push(
+        el().key("body/bottom-space")
+            .w_full()
+            .h(BODY_GAP)
+            .a11y_hidden(),
+    );
+    col()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(Default::default())
+        .gap(BODY_GAP)
+        .px(metrics::PAD)
+        .pt(metrics::PAD)
+        .pb(0.0)
+        .children(children)
+}
+
+pub fn header(
+    s: &State,
+    t: &AppTheme,
+    title: impl Into<String>,
+    trailing: Option<El>,
+    back: bool,
+) -> El {
+    let mut content = row()
+        .key("header/content")
+        .w_full()
+        .h_full()
+        .center_y()
+        .gap(metrics::n(4))
+        .px(metrics::PAD);
+    if back {
+        content = content.child(icon_button(
+            t,
+            icons::back(18.0, t.text),
+            "header/back",
+            "返回",
+            |s: &mut State| s.back(),
+        ));
+    }
+    let title = title.into();
+    if title.is_empty() {
+        content = content.child(el().grow(1.0));
+    } else {
+        content = content.child(
+            text(title)
+                .font(HEADING)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    }
+    if let Some(trailing) = trailing {
+        content = content.child(trailing);
+    }
+    let _ = s;
+    row().key("header").w_full().h(58.0).child(content)
+}
+
+pub fn icon_button<F>(t: &AppTheme, icon: El, key: &str, label: impl Into<String>, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label.into())
+        .focusable(true)
+        .size(38.0, 38.0)
+        .radius(19.0)
+        .center()
+        .fill(t.surface_2)
+        .border(1.0, t.line)
+        .hover(lighten(t.surface_2, t.dark))
+        .press(t.line_strong)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(icon)
+}
+
+pub fn card(t: &AppTheme) -> El {
+    col()
+        .w_full()
+        .gap(metrics::n(5))
+        .padding(metrics::CARD_PAD)
+        .radius(metrics::CARD_RADIUS)
+        .fill(t.surface)
+        .border(1.0, t.line)
+}
+
+pub fn section(t: &AppTheme, label: impl Into<String>) -> El {
+    text(label.into())
+        .font(MICRO)
+        .color(t.faint)
+        .w_full()
+        .pt(metrics::n(2))
+        .px(metrics::n(2))
+}
+
+pub fn divider(t: &AppTheme) -> El {
+    el().w_full().h(1.0).fill(t.line)
+}
+
+pub fn field_label(t: &AppTheme, label: impl Into<String>) -> El {
+    text(label.into()).font(LABEL).color(t.muted).w_full()
+}
+
+pub fn input<S, F>(
+    k: &Kit,
+    key: &str,
+    edit: &rune::TextEdit,
+    field: F,
+    placeholder: &str,
+    secure: bool,
+) -> El
+where
+    S: 'static,
+    F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
+{
+    let mut input = TextInput::new(edit)
+        .placeholder(placeholder)
+        .width(None)
+        .height(metrics::FIELD_H)
+        .on_edit(field);
+    if secure {
+        input = input.secure();
+    }
+    input.build(k).key(key)
+}
+
+pub fn labelled(k: &Kit, label: impl Into<String>, control: El) -> El {
+    Field::new().label(label).control(control).build(k)
+}
+
+pub fn primary<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let label = label.into();
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .w_full()
+        .h(50.0)
+        .radius(15.0)
+        .center()
+        .motion(motion::SNAPPY)
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if enabled { t.on_brand } else { t.faint })
+                .truncate(),
+        );
+    if enabled {
+        base.fill(t.brand)
+            .hover(lighten(t.brand, t.dark))
+            .press_scale(0.985)
+            .on_press(on)
+    } else {
+        base.fill(t.surface_2).border(1.0, t.line)
+    }
+}
+
+pub fn secondary<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let label = label.into();
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .center()
+        .fill(t.surface)
+        .border(1.0, t.line_strong)
+        .motion(motion::SNAPPY)
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if enabled { t.text } else { t.faint })
+                .truncate(),
+        );
+    if enabled {
+        base.hover(t.surface_2).press(t.line).on_press(on)
+    } else {
+        base.opacity(0.6)
+    }
+}
+
+pub fn primary_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    let label = label.into();
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .w_full()
+        .h(50.0)
+        .radius(15.0)
+        .center()
+        .motion(motion::SNAPPY)
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if enabled { t.on_brand } else { t.faint })
+                .truncate(),
+        );
+    if enabled {
+        base.fill(t.brand)
+            .hover(lighten(t.brand, t.dark))
+            .press_scale(0.985)
+            .on_press(on)
+    } else {
+        base.fill(t.surface_2).border(1.0, t.line)
+    }
+}
+
+pub fn secondary_tx<F>(
+    t: &AppTheme,
+    label: impl Into<String>,
+    key: &str,
+    enabled: bool,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    let label = label.into();
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .center()
+        .fill(t.surface)
+        .border(1.0, t.line_strong)
+        .motion(motion::SNAPPY)
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if enabled { t.text } else { t.faint })
+                .truncate(),
+        );
+    if enabled {
+        base.hover(t.surface_2).press(t.line).on_press(on)
+    } else {
+        base.opacity(0.6)
+    }
+}
+
+pub fn danger<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .center()
+        .fill(t.danger_soft)
+        .hover(t.danger.alpha(0.2))
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(text(label).font(LABEL).color(t.danger).truncate())
+}
+
+pub fn danger_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .center()
+        .fill(t.danger_soft)
+        .hover(t.danger.alpha(0.2))
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(text(label).font(LABEL).color(t.danger).truncate())
+}
+pub fn nav_row<F>(
+    t: &AppTheme,
+    key: &str,
+    title: impl Into<String>,
+    value: Option<String>,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let title = title.into();
+    let mut right = row().gap(metrics::n(3)).center_y();
+    if let Some(value) = value {
+        right = right.child(
+            text(value)
+                .font(CAPTION)
+                .color(t.muted)
+                .max_w(150.0)
+                .truncate(),
+        );
+    }
+    right = right.child(icons::chevron(14.0, t.faint));
+    row()
+        .key(key)
+        .role("button")
+        .label(title.clone())
+        .focusable(true)
+        .w_full()
+        .min_h(46.0)
+        .gap(metrics::n(5))
+        .center_y()
+        .radius(10.0)
+        .px(metrics::n(1))
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(text(title).font(BODY).color(t.text).grow(1.0).truncate())
+        .child(right)
+}
+
+pub fn pick_row(
+    t: &AppTheme,
+    key: &str,
+    icon: El,
+    title: &str,
+    value: Option<String>,
+    on: impl Fn(&mut State, &mut rune::Tx) + 'static,
+) -> El {
+    let mut value_row = row().gap(metrics::n(3)).center_y();
+    value_row = value_row.child(
+        text(value.unwrap_or_else(|| "未选择".into()))
+            .font(CAPTION)
+            .color(t.muted)
+            .max_w(170.0)
+            .truncate(),
+    );
+    value_row = value_row.child(icons::chevron(14.0, t.faint));
+    row()
+        .key(key)
+        .role("button")
+        .label(title.to_string())
+        .focusable(true)
+        .w_full()
+        .min_h(52.0)
+        .gap(metrics::n(5))
+        .center_y()
+        .radius(12.0)
+        .child(
+            el().size(36.0, 36.0)
+                .radius(11.0)
+                .center()
+                .fill(t.surface_2)
+                .child(icon),
+        )
+        .child(
+            text(title.to_string())
+                .font(BODY)
+                .color(t.text)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(value_row)
+        .hover(t.surface_2)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+}
+
+pub fn notice(t: &AppTheme, message: impl Into<String>) -> El {
+    row()
+        .w_full()
+        .gap(metrics::n(4))
+        .padding(metrics::n(6))
+        .radius(12.0)
+        .fill(t.warn_soft)
+        .child(
+            text(message.into())
+                .font(CAPTION)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .w_full()
+                .wrap_anywhere(),
+        )
+}
+
+pub fn error_notice(t: &AppTheme, message: impl Into<String>) -> El {
+    row()
+        .w_full()
+        .gap(metrics::n(4))
+        .padding(metrics::n(6))
+        .radius(12.0)
+        .fill(t.danger_soft)
+        .child(
+            text(message.into())
+                .font(CAPTION)
+                .color(t.danger)
+                .grow(1.0)
+                .min_w(0.0)
+                .w_full()
+                .wrap_anywhere(),
+        )
+}
+
+pub fn empty(t: &AppTheme, glyph: El, title: impl Into<String>, message: impl Into<String>) -> El {
+    col()
+        .w_full()
+        .gap(metrics::n(5))
+        .padding(metrics::n(14))
+        .items_center()
+        .child(
+            el().size(64.0, 64.0)
+                .radius(32.0)
+                .center()
+                .fill(t.surface_2)
+                .child(glyph),
+        )
+        .child(
+            text(title.into())
+                .font(HEADING)
+                .color(t.text)
+                .align(Align::Center),
+        )
+        .child(
+            text(message.into())
+                .font(BODY)
+                .color(t.muted)
+                .w_full()
+                .wrap()
+                .align(Align::Center),
+        )
+}
+
+pub fn toast(t: &AppTheme, message: &str) -> El {
+    row()
+        .key("toast")
+        .role("status")
+        .label(message.to_string())
+        .h(40.0)
+        .max_w(340.0)
+        .px(metrics::n(7))
+        .radius(20.0)
+        .center()
+        .fill(if t.dark { t.surface_2 } else { t.surface })
+        .border(1.0, t.line_strong)
+        .shadow(6.0, 18.0, t.shadow)
+        .child(
+            text(message.to_string())
+                .font(CAPTION)
+                .color(t.text)
+                .truncate(),
+        )
+}
+
+pub fn sheet(
+    t: &AppTheme,
+    title: impl Into<String>,
+    message: impl Into<String>,
+    actions: Vec<El>,
+    on_dismiss: impl Fn(&mut State) + Clone + 'static,
+) -> El {
+    let dismiss = on_dismiss.clone();
+    col()
+        .key("sheet")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_center()
+        .items_center()
+        .fill(Color::BLACK.alpha(0.48))
+        .on_press(move |s: &mut State| dismiss(s))
+        .child(
+            col()
+                .key("sheet/panel")
+                .w(330.0)
+                .gap(metrics::n(6))
+                .padding(metrics::n(10))
+                .radius(24.0)
+                .fill(t.surface)
+                .border(1.0, t.line)
+                .shadow(-8.0, 40.0, t.shadow)
+                .on_press(|_: &mut State| {})
+                .child(
+                    text(title.into())
+                        .font(HEADING)
+                        .color(t.text)
+                        .w_full()
+                        .wrap(),
+                )
+                .child(
+                    text(message.into())
+                        .font(BODY)
+                        .color(t.muted)
+                        .w_full()
+                        .wrap(),
+                )
+                .children(actions),
+        )
+}
+
+pub fn lighten(color: Color, dark: bool) -> Color {
+    if dark {
+        color.mix(Color::WHITE, 0.06)
+    } else {
+        color.mix(Color::BLACK, 0.04)
+    }
+}
+
+/// A generated gradient cover tile with the song's initial. The list uses this instead
+/// of decoding every cover; the detail page swaps in the real image once it is loaded.
+pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
+    // A small curated set of gradients instead of a raw hue: every cover reads as a
+    // deliberate piece of artwork rather than muddy HSL.
+    const COVERS: [(u32, u32); 8] = [
+        (0x7C3AED, 0x4C1D95),
+        (0x0EA5E9, 0x0C4A6E),
+        (0x10B981, 0x064E3B),
+        (0xF43F5E, 0x881337),
+        (0xF59E0B, 0x78350F),
+        (0x8B5CF6, 0x5B21B6),
+        (0x14B8A6, 0x134E4A),
+        (0xEC4899, 0x831843),
+    ];
+    let pair = COVERS[(hue_of(&song.id) as usize) % COVERS.len()];
+    let mut c1 = rgb(pair.0);
+    let mut c2 = rgb(pair.1);
+    if !t.dark {
+        c1 = c1.mix(Color::WHITE, 0.18);
+        c2 = c2.mix(Color::WHITE, 0.10);
+    }
+    let initial = song
+        .title
+        .chars()
+        .find(|c| !c.is_whitespace())
+        .map(|c| c.to_uppercase().collect::<String>())
+        .unwrap_or_else(|| "♪".into());
+    canvas_with(move |_, _| {
+        Shape::new().rounded_rect_gradient(
+            [0.0, 0.0, size, size],
+            size * 0.22,
+            ShapeGradient::vertical(c1, c2),
+        )
+    })
+    .size(size, size)
+    .center()
+    .clip_rounded(size * 0.22)
+    .child(
+        text(initial)
+            .font(TextStyle::new(size * 0.34, 700.0))
+            .color(if t.dark {
+                Color::WHITE.alpha(0.92)
+            } else {
+                Color::BLACK.alpha(0.62)
+            }),
+    )
+}
+
+fn rgb(v: u32) -> Color {
+    Color {
+        r: ((v >> 16) & 0xff) as f32 / 255.0,
+        g: ((v >> 8) & 0xff) as f32 / 255.0,
+        b: (v & 0xff) as f32 / 255.0,
+        a: 1.0,
+    }
+}
+
+pub fn cover_image(song: &Song, image: Option<&rune::Image>, size: f32, t: &AppTheme) -> El {
+    match image {
+        Some(image) => el()
+            .w(size)
+            .h(size)
+            .radius(size * 0.22)
+            .clip_rounded(size * 0.22)
+            .fill(t.surface_2)
+            .role("img")
+            .label(format!("{} 的封面", song.title))
+            .child(
+                el().w_full()
+                    .h_full()
+                    .pixels_fit(image.pixels(), SurfaceFit::Fill),
+            ),
+        None => cover_tile(song, size, t),
+    }
+}

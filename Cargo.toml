@@ -1,0 +1,49 @@
+[package]
+name = "rune-music"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Offline-first personal music player on Cloudflare R2, built with Rune"
+
+[lib]
+name = "rune_music"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rune-music"
+path = "src/main.rs"
+
+[dependencies]
+rune = { path = "../rune/crates/rune", features = ["audio-decode", "native-file-dialog", "segmenter-dictionaries"] }
+rune-kit = { path = "../rune/crates/rune-kit", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+hmac = "0.13.0"
+sha2 = "0.11.1"
+ureq = "2.12.1"
+dirs = "7.0.0"
+thiserror = "2.0.21"
+zeroize = "1.9.1"
+
+[dev-dependencies]
+rune-media = { path = "../rune/crates/rune-media" }
+
+# Cargo does not inherit [patch.crates-io] from dependencies; patch from the same sibling
+# checkout as `rune` so one tree carries everything.
+[patch.crates-io]
+wgpu-hal = { path = "../rune/vendor/wgpu-hal" }
+naga = { path = "../rune/vendor/naga" }
+winit = { path = "../rune/vendor/winit" }
+sctk-adwaita = { path = "../rune/vendor/sctk-adwaita" }
+parley_engine = { path = "../rune/vendor/parley_engine" }
+
+# Dependencies produce line tables only; this crate keeps full debug info.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
