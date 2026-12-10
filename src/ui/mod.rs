@@ -56,22 +56,23 @@ pub fn screen(
     root
 }
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
+    body_with(children, BODY_GAP, metrics::PAD)
+}
+
+/// A page body with its item gap and side inset spelled out, for pages that keep their own
+/// rhythm instead of the default `PAD`.
+pub fn body_with(children: impl IntoIterator<Item = El>, gap: f32, pad: f32) -> El {
     let mut children: Vec<El> = children.into_iter().collect();
-    children.push(
-        el().key("body/bottom-space")
-            .w_full()
-            .h(BODY_GAP)
-            .a11y_hidden(),
-    );
+    children.push(el().key("body/bottom-space").w_full().h(gap).a11y_hidden());
     col()
         .key("body")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(Default::default())
-        .gap(BODY_GAP)
-        .px(metrics::PAD)
-        .pt(metrics::PAD)
+        .gap(gap)
+        .px(pad)
+        .pt(pad)
         .pb(0.0)
         .children(children)
 }
@@ -150,13 +151,10 @@ pub fn card(t: &AppTheme) -> El {
         .border(1.0, t.line)
 }
 
+/// A section label. It carries no padding of its own: the page body's gap already spaces it
+/// from the card above and below, so the page keeps a single rhythm.
 pub fn section(t: &AppTheme, label: impl Into<String>) -> El {
-    text(label.into())
-        .font(MICRO)
-        .color(t.faint)
-        .w_full()
-        .pt(metrics::n(2))
-        .px(metrics::n(2))
+    text(label.into()).font(MICRO).color(t.faint).w_full()
 }
 
 pub fn divider(t: &AppTheme) -> El {
