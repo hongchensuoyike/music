@@ -59,6 +59,19 @@ fn playable(mut state: State) -> State {
     state
 }
 
+fn wrapped_lyrics(lines: usize) -> String {
+    (0..lines)
+        .map(|i| {
+            if i % 7 == 3 {
+                format!("[00:{:02}.00]{}", i, "这是一句长到要换行的歌词".repeat(5))
+            } else {
+                format!("[00:{:02}.00]Line {i}", i)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn long_lyrics(lines: usize) -> String {
     (0..lines)
         .map(|i| format!("[00:{:02}.00]Line {i}", i))
@@ -1056,6 +1069,113 @@ fn the_tonearm_parks_at_the_rim_when_paused() {
         (arm(&r) - parked).abs() < 1e-3,
         "pausing parks the stylus at the rim again ({})",
         arm(&r)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A line long enough to wrap takes two lines. The page still shows whole rows: the run is
+/// solved from the rows' real heights, so the first row starts at the viewport's top and the
+/// row after the run starts exactly at its end.
+#[test]
+fn the_lyrics_show_whole_rows_whatever_their_heights() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&wrapped_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    state.playing_id = state.selected.clone();
+    state.duration_ms = 60_000;
+    state.position_ms = 20_000;
+    state.lyric_index = Some(20);
+    let mut r = rt(state);
+
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+    // The page solves its run from the rows' heights, which it hears after it first draws.
+    for _ in 0..8 {
+        r.frame(1.0 / 60.0);
+    }
+
+    let [_, vy, _, vh] = r
+        .presented("song/lyrics-body")
+        .expect("the lyrics viewport")
+        .0;
+    let bottom = vy + vh;
+    // Every row the viewport shows, as its top and height, in page order.
+    let mut shown: Vec<(f32, f32)> = Vec::new();
+    for index in 0..40 {
+        let Some(([_, y, _, h], _)) = r.presented(&format!("song/lyric/{index}")) else {
+            continue;
+        };
+        let whole = y >= vy - 0.5 && y + h <= bottom + 0.5;
+        let outside = y + h <= vy + 0.5 || y >= bottom - 0.5;
+        assert!(
+            whole || outside,
+            "line {index} is cut at an edge: {y}..{}",
+            y + h
+        );
+        if whole {
+            shown.push((y, h));
+        }
+    }
+    assert!(shown.len() > 3, "a page of lyrics, not {}", shown.len());
+    let (first, _) = shown[0];
+    let (last, last_h) = *shown.last().unwrap();
+    assert!(
+        (first - vy).abs() < 0.5,
+        "the run starts at {first}, viewport {vy}"
+    );
+    assert!(
+        (last + last_h - bottom).abs() < 0.5,
+        "the run ends at {}, viewport {bottom}",
+        last + last_h
+    );
+    // Every gap is the same: the solved gap stretches between all of them.
+    let gap = shown[1].0 - (shown[0].0 + shown[0].1);
+    for pair in shown.windows(2) {
+        let this = pair[1].0 - (pair[0].0 + pair[0].1);
+        assert!((this - gap).abs() < 0.01, "gaps differ: {gap} and {this}");
+    }
+    // The active line stays in the middle of the page.
+    let [_, ay, _, ah] = r.presented("song/lyric/20").expect("the active line").0;
+    assert!(
+        (ay + ah / 2.0 - (vy + vh / 2.0)).abs() < 20.0,
+        "the active line sits at {}, not the middle",
+        ay + ah / 2.0
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A song with only a few lines has nothing to fill the page with: it keeps its own spacing
+/// and sits in the middle, with as much room above as below.
+#[test]
+fn a_short_lyric_sheet_sits_in_the_middle_of_the_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(3));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    state.playing_id = state.selected.clone();
+    state.duration_ms = 60_000;
+    state.position_ms = 1_000;
+    state.lyric_index = Some(1);
+    let mut r = rt(state);
+
+    tap(&mut r, "song/lyrics-preview");
+    for _ in 0..8 {
+        r.frame(1.0 / 60.0);
+    }
+
+    let [_, vy, _, vh] = r
+        .presented("song/lyrics-body")
+        .expect("the lyrics viewport")
+        .0;
+    let [_, first_y, _, _] = r.presented("song/lyric/0").expect("the first line").0;
+    let [_, last_y, _, last_h] = r.presented("song/lyric/2").expect("the last line").0;
+    let above = first_y - vy;
+    let below = vy + vh - (last_y + last_h);
+    assert!(above > 24.0, "the sheet leaves {above} pt above it");
+    assert!(
+        (above - below).abs() < 1.0,
+        "{above} pt above the sheet, {below} below"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -545,7 +545,7 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         .mb(metrics::GAP)
         .on_press(|s: &mut State, tx: &mut Tx| {
             s.screen = Screen::Lyrics;
-            s.center_lyric(tx);
+            s.follow_lyric(tx);
             tx.instant();
         })
         .children(lines)
@@ -566,18 +566,24 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
             .key("song/lyrics-empty"),
         );
     } else {
-        children.push(el().key("song/lyrics-top").w_full().h(54.0).a11y_hidden());
+        // No blank run above or below the rows: the follower places a whole run against the
+        // viewport's edges, so the list starts on its first row and ends on its last.
         for (index, line) in s.lyrics.lines.iter().enumerate() {
             let active = s.lyric_index == Some(index);
             let mut row_line = row()
                 .key(format!("song/lyric/{index}"))
                 .w_full()
-                .min_h(36.0)
+                .min_h(crate::model::LYRIC_ROW_H)
                 .gap(0.0)
                 .px(metrics::n(4))
                 .py(metrics::n(2))
                 .radius(10.0)
                 .center_y();
+            // The follower needs every row's real height, since a line long enough to wrap
+            // takes two lines and moves where a run of whole rows ends.
+            if let Some(rect) = s.lyric_rects.get(index) {
+                row_line = row_line.drawn_rect_into(rect);
+            }
             if s.lyrics.timed {
                 // A timed line is a seek target: tapping it plays from its timestamp.
                 row_line = row_line
@@ -610,33 +616,39 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
                 ),
             );
         }
-        children.push(
-            el().key("song/lyrics-bottom")
-                .w_full()
-                .h(120.0)
-                .a11y_hidden(),
-        );
     }
 
+    // A sheet too short for the page takes equal blank runs above and below, so it sits in
+    // the middle of the viewport instead of against its top edge.
+    let pad = || (s.lyric_pad > 0.0).then(|| el().w_full().h(s.lyric_pad).a11y_hidden());
     let scroll_y = s.lyric_scroll_y.clone();
     let scroll_events = s.lyric_scroll_events.clone();
+    let viewport = s.lyric_viewport.clone();
     let body = col()
         .key("song/lyrics-body")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(Default::default())
-        .gap(metrics::n(2))
         .px(metrics::PAD)
         .on_scroll_offset(move |at: ScrollPos| {
             scroll_y.set(at.offset[1]);
+            // Where the page ends is what the follower fits whole rows into, so the viewport
+            // reports its height here: a window resize reaches the follower the same way.
+            viewport.set(at.viewport[1]);
             // Programmatic centring must not start the hold: only the user's own wheel, pan
             // or fling does.
             if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum) {
                 scroll_events.set(scroll_events.get() + 1.0);
             }
         })
-        .child(col().w_full().children(children));
+        .child(
+            col()
+                .w_full()
+                .children(pad())
+                .child(col().w_full().gap(s.lyric_gap).children(children))
+                .children(pad()),
+        );
 
     let mut area = col()
         .key("song/lyrics")

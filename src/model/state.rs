@@ -6,7 +6,7 @@ use super::lyrics::{self, Lyrics};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::{LYRIC_HOLD_SECS, RECORD_FRAME_SECS, RECORD_TURN_SECS};
+use super::{LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_FRAME_SECS, RECORD_TURN_SECS};
 use crate::cache;
 use crate::cloud;
 
@@ -151,6 +151,21 @@ pub struct State {
     pub lyric_scroll_y: Live<f32>,
     pub lyric_scroll_events: Live<f32>,
     pub lyric_scroll_seen: f32,
+    /// The lyrics viewport's height, reported by the viewport itself as it lays out and
+    /// scrolls: the follower fits whole rows into it, so a window resize moves them.
+    pub lyric_viewport: Live<f32>,
+    /// Where each frame draws each lyric row, by line index. The follower reads their heights,
+    /// since a line long enough to wrap takes two lines and moves where the runs end. A row the
+    /// page has not drawn yet counts as one line.
+    pub lyric_rects: Vec<Live<[f32; 4]>>,
+    /// The gap between lyric rows, solved so a whole run of rows fills the viewport exactly.
+    pub lyric_gap: f32,
+    /// Blank space above and below the rows: a sheet too short to fill the page sits in the
+    /// middle of it instead of against its top.
+    pub lyric_pad: f32,
+    /// The run, gap and pad last placed. The follower leaves the viewport where the reader put
+    /// it until this changes.
+    pub lyric_fit_applied: Option<(usize, f32, f32)>,
     pub cover_image: Option<Image>,
     pub image_cache: Option<ImageCache>,
     pub waker: Option<Waker>,
@@ -256,6 +271,11 @@ impl State {
             lyric_scroll_y: Live::new(0.0),
             lyric_scroll_events: Live::new(0.0),
             lyric_scroll_seen: 0.0,
+            lyric_viewport: Live::new(0.0),
+            lyric_rects: Vec::new(),
+            lyric_gap: LYRIC_GAP,
+            lyric_pad: 0.0,
+            lyric_fit_applied: None,
             cover_image: None,
             image_cache: None,
             waker: None,
@@ -362,10 +382,12 @@ impl State {
         self.cover_image = None;
         // Lyrics are small and local; show them immediately instead of waiting for the
         // audio decode.
-        self.lyrics = std::fs::read(song.lyrics_path_in(&self.cache_root))
-            .ok()
-            .map(|bytes| lyrics::parse(&String::from_utf8_lossy(&bytes)))
-            .unwrap_or_default();
+        self.adopt_lyrics(
+            std::fs::read(song.lyrics_path_in(&self.cache_root))
+                .ok()
+                .map(|bytes| lyrics::parse(&String::from_utf8_lossy(&bytes)))
+                .unwrap_or_default(),
+        );
 
         let job = cloud::LoadJob {
             song: song.clone(),
@@ -397,7 +419,7 @@ impl State {
                     }
                 }
                 if let Some(text) = loaded.lyrics {
-                    self.lyrics = lyrics::parse(&text);
+                    self.adopt_lyrics(lyrics::parse(&text));
                 }
                 if let Some(waker) = &self.waker {
                     loaded.player.set_waker(waker.clone());
@@ -437,7 +459,7 @@ impl State {
             self.lyric_hold_until = 0.0;
         }
         if self.playing {
-            self.center_lyric(tx);
+            self.follow_lyric(tx);
         }
         tx.instant();
     }
@@ -573,7 +595,7 @@ impl State {
         self.position_ms = position.as_millis() as u64;
         self.lyric_index = self.lyrics.index_at(self.position_ms);
         self.lyric_hold_until = 0.0;
-        self.center_lyric(tx);
+        self.follow_lyric(tx);
         tx.instant();
     }
 
@@ -599,15 +621,127 @@ impl State {
         self.position_ms = at_ms;
         self.lyric_index = self.lyrics.index_at(at_ms).or(Some(index));
         self.lyric_hold_until = 0.0;
-        self.center_lyric(tx);
+        self.follow_lyric(tx);
         tx.instant();
     }
 
-    /// Centres the active lyric line in the lyrics viewport.
-    pub(crate) fn center_lyric(&self, tx: &mut Tx) {
-        if let Some(index) = self.lyric_index {
-            tx.scroll_center_in_instant("song/lyrics-body", format!("song/lyric/{index}"));
+    /// Places the active lyric line so every row in view is whole: the gap between rows is
+    /// solved so an exact run of rows fills the viewport, and the run grows from the active
+    /// line on its shorter side, so that line sits as near the middle as the list allows.
+    /// Returns true when the solved gap or pad changed and the page has to be drawn again.
+    pub(crate) fn follow_lyric(&mut self, tx: &mut Tx) -> bool {
+        let count = self.lyrics.lines.len();
+        let Some(active) = self.lyric_index.filter(|index| *index < count) else {
+            self.lyric_fit_applied = None;
+            return false;
+        };
+        let Some((first, _, gap, pad)) = self.lyric_fit() else {
+            // The page has not drawn yet, so there is no run to solve for: centre the line the
+            // plain way. Poll asks for the frame that brings the viewport's height, and places
+            // the run once it has it.
+            self.lyric_fit_applied = None;
+            tx.scroll_center_in_instant("song/lyrics-body", format!("song/lyric/{active}"));
+            return false;
+        };
+        self.lyric_fit_applied = Some((first, gap, pad));
+        let changed = (gap - self.lyric_gap).abs() > 0.01 || (pad - self.lyric_pad).abs() > 0.01;
+        self.lyric_gap = gap;
+        self.lyric_pad = pad;
+        if pad > 0.0 {
+            // A sheet shorter than the page sits in the middle of it: its own pads are the
+            // only scroll there is.
+            tx.scroll_to_instant("song/lyrics-body", 0.0, 0.0);
+        } else {
+            // The run's first row at the top of the viewport: the row above it is scrolled fully
+            // out, and the gap was solved so the row after the run starts exactly at the end.
+            tx.scroll_key_to(format!("song/lyric/{first}"), 0.0);
         }
+        changed
+    }
+
+    /// The first and last row of the run, the gap that makes that run fill the viewport
+    /// exactly, and the blank pad a sheet too short for the page takes above and below it.
+    fn lyric_fit(&self) -> Option<(usize, usize, f32, f32)> {
+        let count = self.lyrics.lines.len();
+        let active = self.lyric_index.filter(|index| *index < count)?;
+        let view_h = self.lyric_viewport.get();
+        if view_h <= LYRIC_ROW_H {
+            return None;
+        }
+        let height = |index: usize| {
+            let h = self
+                .lyric_rects
+                .get(index)
+                .map_or(0.0, |rect| rect.get()[3]);
+            if h > 0.0 {
+                h
+            } else {
+                LYRIC_ROW_H
+            }
+        };
+        let (mut first, mut last) = (active, active);
+        // Grow the run a row at a time, always on its shorter side, while it still fits at the
+        // design gap. A viewport with room for one row keeps that row alone.
+        loop {
+            let gaps = (last - first) as f32;
+            let sum: f32 = (first..=last).map(height).sum();
+            if sum + (gaps + 1.0) * LYRIC_GAP > view_h {
+                break;
+            }
+            let above: f32 =
+                (first..active).map(height).sum::<f32>() + (active - first) as f32 * LYRIC_GAP;
+            let below: f32 =
+                (active + 1..=last).map(height).sum::<f32>() + (last - active) as f32 * LYRIC_GAP;
+            match (first > 0, last + 1 < count) {
+                (true, true) if above <= below => first -= 1,
+                (true, true) | (false, true) => last += 1,
+                (true, false) => first -= 1,
+                (false, false) => break,
+            }
+        }
+        // A run of tall, wrapped rows can still overrun a short viewport: drop the taller end
+        // until it fits with the rows almost touching.
+        loop {
+            let gaps = (last - first) as f32;
+            let sum: f32 = (first..=last).map(height).sum();
+            if gaps <= 0.0 || sum <= view_h {
+                break;
+            }
+            let above: f32 = (first..active).map(height).sum();
+            let below: f32 = (active + 1..=last).map(height).sum();
+            if first < active && (last == active || above >= below) {
+                first += 1;
+            } else if last > active {
+                last -= 1;
+            } else {
+                break;
+            }
+        }
+        let gaps = (last - first) as f32;
+        let sum: f32 = (first..=last).map(height).sum();
+        // A sheet with room to spare keeps its designed spacing and sits in the middle of the
+        // page rather than stretching its lines apart; anything longer fills the page.
+        if first == 0 && last + 1 == count {
+            let block = sum + gaps * LYRIC_GAP;
+            if block <= view_h {
+                return Some((first, last, LYRIC_GAP, (view_h - block) * 0.5));
+            }
+        }
+        let gap = if gaps > 0.0 {
+            ((view_h - sum) / gaps).max(0.0)
+        } else {
+            LYRIC_GAP
+        };
+        Some((first, last, gap, 0.0))
+    }
+
+    /// Adopts the current song's lyrics, forgetting where the last song's rows were drawn.
+    fn adopt_lyrics(&mut self, lyrics: Lyrics) {
+        self.lyrics = lyrics;
+        self.lyric_rects.clear();
+        self.lyric_gap = LYRIC_GAP;
+        self.lyric_pad = 0.0;
+        self.lyric_fit_applied = None;
     }
 
     /// Starts (or extends) the window in which manual scrolling keeps the lyrics still.
@@ -1057,7 +1191,7 @@ impl State {
                     // While the user is reading elsewhere the highlight still moves, but the
                     // viewport stays where they put it.
                     if self.lyric_hold_until <= clock {
-                        self.center_lyric(tx);
+                        self.follow_lyric(tx);
                     }
                     changed = true;
                 }
@@ -1093,13 +1227,55 @@ impl State {
             self.record_spun_at = clock;
         }
 
+        // A song's rows are drawn again for it, and each reports where it was drawn: the run
+        // of whole rows is placed from those heights, so a different song starts over.
+        let lines = self.lyrics.lines.len();
+        if self.lyric_rects.len() != lines {
+            self.lyric_rects = (0..lines).map(|_| Live::new([0.0; 4])).collect();
+            self.lyric_fit_applied = None;
+        }
+
+        // A new active line, a resized viewport or a freshly drawn row moves the run that
+        // fills the page: place it again, unless the reader has scrolled away from it.
+        if self.screen == Screen::Lyrics
+            && self.lyric_index.is_some()
+            && self.lyric_hold_until <= clock
+        {
+            match self.lyric_fit() {
+                // The page has not drawn yet, so its height is still unknown: ask for the frame
+                // that reports it. Once it is known the run is placed once and stays.
+                None => {
+                    if self.lyric_viewport.get() <= 0.0 {
+                        tx.request_poll();
+                    }
+                }
+                Some((first, last, gap, pad)) => {
+                    if !same_fit(Some((first, gap, pad)), self.lyric_fit_applied)
+                        && self.follow_lyric(tx)
+                    {
+                        changed = true;
+                    }
+                    // A row the page has not drawn yet has no height to solve with: ask for the
+                    // frame that draws it, so the run is solved from real heights rather than
+                    // counting a wrapped line as one.
+                    if (first..=last).any(|index| {
+                        self.lyric_rects
+                            .get(index)
+                            .is_none_or(|rect| rect.get()[3] <= 0.0)
+                    }) {
+                        tx.request_poll();
+                    }
+                }
+            }
+        }
+
         if self.lyric_hold_until > 0.0 {
             let remaining = self.lyric_hold_remaining();
             if clock >= self.lyric_hold_until {
                 self.lyric_hold_until = 0.0;
                 self.lyric_hold_shown = 0;
                 if self.playing {
-                    self.center_lyric(tx);
+                    self.follow_lyric(tx);
                 }
                 changed = true;
             } else {
@@ -1140,6 +1316,17 @@ impl State {
         }
 
         changed
+    }
+}
+
+/// Whether two solved runs place the same row with the same gap and pad, to a sub-pixel.
+fn same_fit(a: Option<(usize, f32, f32)>, b: Option<(usize, f32, f32)>) -> bool {
+    match (a, b) {
+        (Some((first, gap, pad)), Some((other, other_gap, other_pad))) => {
+            first == other && (gap - other_gap).abs() < 0.01 && (pad - other_pad).abs() < 0.01
+        }
+        (None, None) => true,
+        _ => false,
     }
 }
 

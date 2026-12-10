@@ -56,6 +56,11 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   disc; the three-line lyric preview under the title opens the full lyrics page. The lyrics
   page's down chevron returns to the song page, and both pages carry the same bottom
   transport.
+- **The lyrics page shows whole rows.** The follower solves the gap between rows from their
+  measured heights (a wrapped line is two lines tall) so an exact run of rows fills the
+  viewport: the first row starts at its top edge and the row after the run starts at its end,
+  so no line is ever cut in half. A sheet too short for the page keeps the designed gap and is
+  padded to sit in the middle. `LYRIC_GAP`/`LYRIC_ROW_H` are the only spacing constants.
 - **Playback extras live on the detail page.** The repeat mode (list / one / off, saved in
   `settings.json`) cycles from the transport; the moon pill in the header shows the sleep
   timer's remaining time and opens a 15–90 minute sheet. The timer runs on the app clock, only

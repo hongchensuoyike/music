@@ -24,6 +24,12 @@ pub const WINDOW_H_MAX: f32 = 10_000.0;
 pub const TABLET_MIN_W: f32 = 600.0;
 /// How long the lyrics stop following playback after the user scrolls them.
 pub const LYRIC_HOLD_SECS: f64 = 3.0;
+/// The height a lyric row takes when its text fits one line; lines the view has not measured
+/// yet are counted at this height.
+pub const LYRIC_ROW_H: f32 = 36.0;
+/// The gap between lyric rows the follower starts from. It stretches or tightens it a little
+/// so a whole run of rows exactly fills the viewport: no row is ever cut in half at an edge.
+pub const LYRIC_GAP: f32 = 2.0;
 /// One full turn of the record. Slower than a real 33⅓ rpm platter so the label can be read,
 /// but steady enough to read as a spinning record rather than an animation.
 pub const RECORD_TURN_SECS: f64 = 24.0;
