@@ -56,7 +56,10 @@ src/tests/        Runtime interaction tests
 - **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
   offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
 - **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,
-  `metrics::n`.
+  `metrics::n`. Structural spacing is one 12 pt rhythm — `metrics::GAP` (also `PAD` and
+  `CARD_PAD`) for page insets, block gaps, card padding and the rows inside a card. `metrics::n`
+  is only for tight component-internal spacing that would break the control if it grew (song
+  rows, title/subtitle pairs, lyric lines).
 - **Strings are translation keys.** Every user-visible string is `crate::t!("area.key")` or
   `crate::tf!("area.key", &[("name", &value)])`; the key is English, the catalogue row carries both
   languages, so a typo fails the build. Chinese follows the Cloudflare dashboard's Simplified

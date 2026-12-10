@@ -56,23 +56,22 @@ pub fn screen(
     root
 }
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
-    body_with(children, BODY_GAP, metrics::PAD)
-}
-
-/// A page body with its item gap and side inset spelled out, for pages that keep their own
-/// rhythm instead of the default `PAD`.
-pub fn body_with(children: impl IntoIterator<Item = El>, gap: f32, pad: f32) -> El {
     let mut children: Vec<El> = children.into_iter().collect();
-    children.push(el().key("body/bottom-space").w_full().h(gap).a11y_hidden());
+    children.push(
+        el().key("body/bottom-space")
+            .w_full()
+            .h(BODY_GAP)
+            .a11y_hidden(),
+    );
     col()
         .key("body")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(Default::default())
-        .gap(gap)
-        .px(pad)
-        .pt(pad)
+        .gap(BODY_GAP)
+        .px(metrics::PAD)
+        .pt(metrics::PAD)
         .pb(0.0)
         .children(children)
 }
@@ -89,7 +88,7 @@ pub fn header(
         .w_full()
         .h_full()
         .center_y()
-        .gap(metrics::n(4))
+        .gap(metrics::GAP)
         .px(metrics::PAD);
     if back {
         content = content.child(icon_button(
@@ -144,7 +143,7 @@ where
 pub fn card(t: &AppTheme) -> El {
     col()
         .w_full()
-        .gap(metrics::n(5))
+        .gap(metrics::GAP)
         .padding(metrics::CARD_PAD)
         .radius(metrics::CARD_RADIUS)
         .fill(t.surface)
@@ -372,7 +371,7 @@ where
     F: Fn(&mut State) + 'static,
 {
     let title = title.into();
-    let mut right = row().gap(metrics::n(3)).center_y();
+    let mut right = row().gap(metrics::GAP).center_y();
     if let Some(value) = value {
         right = right.child(
             text(value)
@@ -390,10 +389,10 @@ where
         .focusable(true)
         .w_full()
         .min_h(46.0)
-        .gap(metrics::n(5))
+        .gap(metrics::GAP)
         .center_y()
         .radius(10.0)
-        .px(metrics::n(1))
+        .px(metrics::GAP)
         .hover(t.surface_2)
         .press(t.line)
         .motion(motion::SNAPPY)
@@ -410,7 +409,7 @@ pub fn pick_row(
     value: Option<String>,
     on: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
-    let mut value_row = row().gap(metrics::n(3)).center_y();
+    let mut value_row = row().gap(metrics::GAP).center_y();
     value_row = value_row.child(
         text(value.unwrap_or_else(|| crate::t!("common.not_chosen").to_string()))
             .font(CAPTION)
@@ -426,7 +425,7 @@ pub fn pick_row(
         .focusable(true)
         .w_full()
         .min_h(52.0)
-        .gap(metrics::n(5))
+        .gap(metrics::GAP)
         .center_y()
         .radius(12.0)
         .child(
@@ -452,8 +451,8 @@ pub fn pick_row(
 pub fn notice(t: &AppTheme, message: impl Into<String>) -> El {
     row()
         .w_full()
-        .gap(metrics::n(4))
-        .padding(metrics::n(6))
+        .gap(metrics::GAP)
+        .padding(metrics::GAP)
         .radius(12.0)
         .fill(t.warn_soft)
         .child(
@@ -470,8 +469,8 @@ pub fn notice(t: &AppTheme, message: impl Into<String>) -> El {
 pub fn error_notice(t: &AppTheme, message: impl Into<String>) -> El {
     row()
         .w_full()
-        .gap(metrics::n(4))
-        .padding(metrics::n(6))
+        .gap(metrics::GAP)
+        .padding(metrics::GAP)
         .radius(12.0)
         .fill(t.danger_soft)
         .child(
@@ -488,8 +487,8 @@ pub fn error_notice(t: &AppTheme, message: impl Into<String>) -> El {
 pub fn empty(t: &AppTheme, glyph: El, title: impl Into<String>, message: impl Into<String>) -> El {
     col()
         .w_full()
-        .gap(metrics::n(5))
-        .padding(metrics::n(14))
+        .gap(metrics::GAP)
+        .padding(metrics::GAP)
         .items_center()
         .child(
             el().size(64.0, 64.0)
@@ -521,7 +520,7 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
         .label(message.to_string())
         .h(40.0)
         .max_w(340.0)
-        .px(metrics::n(7))
+        .px(metrics::GAP)
         .radius(20.0)
         .center()
         .fill(if t.dark { t.surface_2 } else { t.surface })
@@ -556,8 +555,8 @@ pub fn sheet(
             col()
                 .key("sheet/panel")
                 .w(330.0)
-                .gap(metrics::n(6))
-                .padding(metrics::n(10))
+                .gap(metrics::GAP)
+                .padding(metrics::GAP)
                 .radius(24.0)
                 .fill(t.surface)
                 .border(1.0, t.line)

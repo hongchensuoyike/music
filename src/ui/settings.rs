@@ -7,15 +7,6 @@ use crate::cache;
 use crate::model::{settings as prefs, ConnState, State, SyncState};
 use crate::ui::music::nav;
 
-/// The settings page keeps one 12 pt rhythm: every gap between rows and every inset, inside
-/// cards as well as around them.
-const GAP: f32 = 12.0;
-
-/// A settings card: the shared card with the page's 12 pt gap and inset.
-fn card(t: &AppTheme) -> El {
-    super::card(t).gap(GAP).padding(GAP)
-}
-
 pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     let mut items: Vec<El> = Vec::new();
 
@@ -215,13 +206,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             ),
     );
 
-    screen(
-        s,
-        "settings",
-        None,
-        body_with(items, GAP, GAP),
-        Some(nav(s, t)),
-    )
+    screen(s, "settings", None, body(items), Some(nav(s, t)))
 }
 
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
@@ -244,11 +229,11 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         ),
         ConnState::Error(message) => (t.danger, message.clone()),
     };
-    let mut card = ui_card(t).key("settings/status");
+    let mut card = card(t).key("settings/status");
     card = card.child(
         row()
             .w_full()
-            .gap(GAP)
+            .gap(metrics::GAP)
             .center_y()
             .child(el().size(8.0, 8.0).radius(4.0).fill(color))
             .child(
@@ -267,7 +252,7 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
     if s.sync == SyncState::Syncing {
         card = card.child(
             row()
-                .gap(GAP)
+                .gap(metrics::GAP)
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
                 .child(
@@ -288,10 +273,6 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     }
     card
-}
-
-fn ui_card(t: &AppTheme) -> El {
-    card(t)
 }
 
 fn relative_time(ms: i64) -> String {
@@ -384,7 +365,7 @@ where
     col()
         .key(key)
         .w_full()
-        .gap(GAP)
+        .gap(metrics::GAP)
         .child(
             text(label.to_string())
                 .font(BODY)
@@ -396,7 +377,7 @@ where
             row()
                 .key(format!("{key}/controls"))
                 .w_full()
-                .gap(GAP)
+                .gap(metrics::GAP)
                 .center_y()
                 .child(step_button(
                     t,

@@ -101,7 +101,7 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     if s.audio_loading {
         info = info.child(
             row()
-                .gap(metrics::n(3))
+                .gap(metrics::GAP)
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
                 .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand)),
@@ -116,13 +116,13 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
         .key("song/top")
         .w_full()
         .px(metrics::PAD)
-        .pt(metrics::n(2))
-        .pb(metrics::n(4))
-        .gap(metrics::n(5))
+        .pt(metrics::GAP)
+        .pb(metrics::GAP)
+        .gap(metrics::GAP)
         .child(
             row()
                 .w_full()
-                .gap(metrics::n(7))
+                .gap(metrics::GAP)
                 .child(cover_image(song, s.cover_image.as_ref(), 116.0, t))
                 .child(info),
         )
@@ -245,16 +245,16 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     col()
         .key("song/controls")
         .w_full()
-        .gap(metrics::n(3))
+        .gap(metrics::GAP)
         .px(metrics::PAD)
-        .pt(metrics::n(4))
-        .pb(metrics::n(6))
+        .pt(metrics::GAP)
+        .pb(metrics::GAP)
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .child(
             row()
                 .w_full()
-                .gap(metrics::n(4))
+                .gap(metrics::GAP)
                 .center_y()
                 .child(
                     text(time_text(s.position_ms))
@@ -274,7 +274,7 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(
             row()
                 .w_full()
-                .gap(metrics::n(4))
+                .gap(metrics::GAP)
                 .center_y()
                 .child(
                     row()
@@ -300,7 +300,7 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .child(el().grow(1.0))
                 .child(
                     row()
-                        .gap(metrics::n(7))
+                        .gap(metrics::GAP)
                         .center_y()
                         .child(
                             row()

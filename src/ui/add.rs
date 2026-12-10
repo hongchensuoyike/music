@@ -157,7 +157,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
             0,
             row()
                 .w_full()
-                .gap(metrics::n(4))
+                .gap(metrics::GAP)
                 .center_y()
                 .child(rune_kit::Loader::new().size(16.0).color(t.brand).build(k))
                 .child(text(crate::t!("add.busy")).font(CAPTION).color(t.brand)),
@@ -166,10 +166,10 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
     let footer = col()
         .key("add/footer")
         .w_full()
-        .gap(metrics::n(3))
+        .gap(metrics::GAP)
         .px(metrics::PAD)
-        .pt(metrics::n(4))
-        .pb(metrics::n(6))
+        .pt(metrics::GAP)
+        .pb(metrics::GAP)
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .children(footer_items);

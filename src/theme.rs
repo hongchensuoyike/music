@@ -122,8 +122,13 @@ pub mod metrics {
         steps as f32 * UNIT
     }
 
-    pub const PAD: f32 = n(9);
-    pub const CARD_PAD: f32 = n(7);
+    /// The one structural gap: page inset, block spacing, card padding and the rows inside a
+    /// card all sit on the same 12 pt rhythm. `n(..)` stays for the tight, component-internal
+    /// spacing that would break a control if it grew (song rows, text line pairs, lyrics).
+    pub const GAP: f32 = 12.0;
+
+    pub const PAD: f32 = GAP;
+    pub const CARD_PAD: f32 = GAP;
     pub const CARD_RADIUS: f32 = 18.0;
     pub const FIELD_H: f32 = 46.0;
 }
