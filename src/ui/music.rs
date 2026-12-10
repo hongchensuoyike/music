@@ -9,7 +9,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         t,
         icons::search(16.5, if s.search_open { t.brand } else { t.text }),
         "music/search",
-        "搜索",
+        crate::t!("music.search"),
         |s: &mut State, tx: &mut Tx| {
             s.search_open = !s.search_open;
             if s.search_open {
@@ -24,7 +24,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         t,
         icons::plus(16.5, t.text),
         "music/add",
-        "添加音乐",
+        crate::t!("music.add"),
         |s: &mut State, _tx: &mut Tx| {
             s.add.reset();
             s.go(Screen::Add);
@@ -48,7 +48,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         let clear = row()
             .key("music/search-clear")
             .role("button")
-            .label("清除搜索")
+            .label(crate::t!("music.search_clear"))
             .focusable(true)
             .size(28.0, 28.0)
             .center()
@@ -57,7 +57,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             .on_press(|s: &mut State| s.search = TextEdit::new(""))
             .child(icons::x(13.0, t.muted));
         let mut field = TextInput::new(&s.search)
-            .placeholder("搜索歌曲或艺术家")
+            .placeholder(crate::t!("music.search_placeholder"))
             .width(None)
             .height(44.0)
             .leading_icon(k.glyph.search)
@@ -98,7 +98,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             row()
                 .key("music/connect")
                 .role("button")
-                .label("连接 Cloudflare R2")
+                .label(crate::t!("music.connect"))
                 .focusable(true)
                 .w_full()
                 .gap(metrics::n(4))
@@ -110,7 +110,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .on_press(|s: &mut State| s.go(Screen::Settings))
                 .child(icons::cloud(18.0, t.brand))
                 .child(
-                    text("尚未连接 R2，点此填写凭据")
+                    text(crate::t!("music.connect_hint"))
                         .font(CAPTION)
                         .color(t.brand)
                         .grow(1.0)
@@ -130,7 +130,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .center_y()
                 .child(icons::cloud(18.0, t.danger))
                 .child(
-                    text(format!("同步失败：{error}"))
+                    text(crate::tf!("music.sync_failed", &[("error", error)]))
                         .font(CAPTION)
                         .color(t.danger)
                         .grow(1.0)
@@ -146,16 +146,16 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             empty(
                 t,
                 icons::music(26.0, t.faint),
-                "还没有歌曲",
-                "点左上角的 + 选择音频、歌词和封面，上传到自己的 R2 仓库。",
+                crate::t!("music.empty_title"),
+                crate::t!("music.empty_message"),
             )
             .key("music/empty")
         } else {
             empty(
                 t,
                 icons::search(24.0, t.faint),
-                "没有找到",
-                "换一个歌名或艺术家试试。",
+                crate::t!("music.no_match_title"),
+                crate::t!("music.no_match_message"),
             )
             .key("music/no-matches")
         });
@@ -185,7 +185,10 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let row_h = s.settings.row_h as f32;
     let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
-    let label = format!("{}，{}", song.title, song.subtitle());
+    let label = crate::tf!(
+        "music.row_label",
+        &[("title", &song.title), ("artist", &song.subtitle())]
+    );
     row()
         .key(format!("song/{}", song.id))
         .role("button")
@@ -236,13 +239,13 @@ fn availability(song: &crate::model::song::Song, t: &AppTheme) -> El {
             .gap(metrics::n(2))
             .center_y()
             .child(el().size(5.0, 5.0).radius(3.0).fill(t.ok))
-            .child(text("本地").font(TIME).color(t.ok))
+            .child(text(crate::t!("music.row_cached")).font(TIME).color(t.ok))
     } else {
         row()
             .gap(metrics::n(2))
             .center_y()
             .child(icons::cloud(12.0, t.faint))
-            .child(text("云端").font(TIME).color(t.faint))
+            .child(text(crate::t!("music.row_cloud")).font(TIME).color(t.faint))
     }
 }
 
@@ -252,7 +255,7 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     row()
         .key("music/mini")
         .role("button")
-        .label(format!("正在播放 {}", song.title))
+        .label(crate::tf!("music.mini_playing", &[("title", &song.title)]))
         .focusable(true)
         .w_full()
         .h(58.0)
@@ -280,7 +283,11 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
             row()
                 .key("music/mini/play")
                 .role("button")
-                .label(if playing { "暂停" } else { "播放" })
+                .label(if playing {
+                    crate::t!("common.pause")
+                } else {
+                    crate::t!("common.play")
+                })
                 .focusable(true)
                 .size(38.0, 38.0)
                 .radius(19.0)
@@ -317,7 +324,7 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                 // not current.
                 .child(nav_item(
                     "nav/music",
-                    "音乐",
+                    crate::t!("nav.music"),
                     icons::app_icon(
                         27.0,
                         if music_on { t.logo_bg } else { t.faint },
@@ -327,7 +334,7 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                 ))
                 .child(nav_item(
                     "nav/settings",
-                    "设置",
+                    crate::t!("nav.settings"),
                     icons::sliders(26.0, if settings_on { t.brand } else { t.muted }),
                     |s: &mut State| s.go(Screen::Settings),
                 )),

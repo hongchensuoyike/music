@@ -11,12 +11,12 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         return screen(
             s,
             "detail",
-            Some(header(s, t, "正在播放", None, true)),
+            Some(header(s, t, crate::t!("detail.now_playing"), None, true)),
             body(vec![empty(
                 t,
                 icons::music(26.0, t.faint),
-                "没有正在播放的歌",
-                "回到音乐列表选一首。",
+                crate::t!("detail.empty_title"),
+                crate::t!("detail.empty_message"),
             )]),
             None,
         );
@@ -31,7 +31,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                 s.delete_confirm.as_deref().map_or(t.text, |_| t.danger),
             ),
             "song/delete",
-            "删除这首歌",
+            crate::t!("detail.delete"),
             move |s: &mut State| s.request_delete(&id),
         )
     };
@@ -42,7 +42,13 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     screen(
         s,
         "detail",
-        Some(header(s, t, "正在播放", Some(trash), true)),
+        Some(header(
+            s,
+            t,
+            crate::t!("detail.now_playing"),
+            Some(trash),
+            true,
+        )),
         col()
             .key("song/page")
             .w_full()
@@ -58,9 +64,9 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     let mut meta = row().gap(metrics::n(3)).center_y();
     meta = meta.child(
         text(if song.has_lyrics() {
-            format!("LRC · {} 行", song.lyrics_lines)
+            crate::tf!("detail.lyrics_lines", &[("count", &song.lyrics_lines)])
         } else {
-            "暂无歌词".into()
+            crate::t!("detail.no_lyrics").to_string()
         })
         .font(TIME)
         .color(t.muted),
@@ -69,7 +75,7 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     meta = meta.child(text(song.duration_text()).font(TIME).color(t.muted));
     if song.cached_audio {
         meta = meta.child(el().size(3.0, 3.0).radius(2.0).fill(t.faint));
-        meta = meta.child(text("已缓存").font(TIME).color(t.ok));
+        meta = meta.child(text(crate::t!("detail.cached")).font(TIME).color(t.ok));
     }
 
     let mut info = col()
@@ -98,12 +104,12 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
                 .gap(metrics::n(3))
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
-                .child(text("正在缓存并解码…").font(TIME).color(t.brand)),
+                .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand)),
         );
     } else if let Some(error) = &s.audio_error {
         info = info.child(error_notice(t, error).key("song/audio-error"));
     } else if !song.cached_audio && s.player.is_none() {
-        info = info.child(notice(t, "本机没有缓存，播放时会从 R2 下载。").key("song/cloud-hint"));
+        info = info.child(notice(t, crate::t!("detail.cloud_hint")).key("song/cloud-hint"));
     }
 
     col()
@@ -129,8 +135,8 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
             empty(
                 t,
                 icons::lyrics(24.0, t.faint),
-                "还没有歌词",
-                "上传歌曲时选一个 .lrc 文件；带时间轴的歌词会跟着播放高亮。",
+                crate::t!("detail.lyrics_empty_title"),
+                crate::t!("detail.lyrics_empty_message"),
             )
             .key("song/lyrics-empty"),
         );
@@ -216,7 +222,11 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     let play = row()
         .key("song/play")
         .role("button")
-        .label(if playing { "暂停" } else { "播放" })
+        .label(if playing {
+            crate::t!("common.pause")
+        } else {
+            crate::t!("common.play")
+        })
         .focusable(!loading)
         .size(58.0, 58.0)
         .radius(29.0)
@@ -270,7 +280,11 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                     row()
                         .key("song/mute")
                         .role("button")
-                        .label(if muted { "取消静音" } else { "静音" })
+                        .label(if muted {
+                            crate::t!("detail.unmute")
+                        } else {
+                            crate::t!("detail.mute")
+                        })
                         .focusable(true)
                         .size(40.0, 40.0)
                         .radius(20.0)
@@ -292,7 +306,7 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                             row()
                                 .key("song/prev")
                                 .role("button")
-                                .label("上一首")
+                                .label(crate::t!("detail.prev"))
                                 .focusable(true)
                                 .size(46.0, 46.0)
                                 .radius(23.0)
@@ -307,7 +321,7 @@ fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                             row()
                                 .key("song/next")
                                 .role("button")
-                                .label("下一首")
+                                .label(crate::t!("detail.next"))
                                 .focusable(true)
                                 .size(46.0, 46.0)
                                 .radius(23.0)

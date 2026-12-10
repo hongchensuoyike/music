@@ -175,6 +175,13 @@ impl State {
         } else {
             Settings::default()
         };
+        // The saved choice wins; an empty one follows the OS so a first launch already
+        // reads in the user's language.
+        crate::i18n::set_locale(if settings.language.is_empty() {
+            crate::i18n::system_locale()
+        } else {
+            crate::i18n::find_locale(&settings.language).unwrap_or(0)
+        });
         let mut songs = if load_disk {
             cache::load_library(&library_path)
                 .map(|library| library.songs)
@@ -464,6 +471,33 @@ impl State {
         self.settings.appearance.dark(system_dark)
     }
 
+    /// The segmented control's index: 0 follows the system, 1 is English, 2 is Chinese.
+    pub fn locale_choice(&self) -> usize {
+        if self.settings.language.is_empty() {
+            0
+        } else {
+            crate::i18n::find_locale(&self.settings.language).map_or(0, |index| index + 1)
+        }
+    }
+
+    pub fn set_locale_choice(&mut self, choice: usize) {
+        match choice {
+            0 => {
+                self.settings.language.clear();
+                crate::i18n::set_locale(crate::i18n::system_locale());
+            }
+            1 => {
+                self.settings.language = "en".into();
+                crate::i18n::set_locale(0);
+            }
+            _ => {
+                self.settings.language = "zh-CN".into();
+                crate::i18n::set_locale(1);
+            }
+        }
+        self.persist_ui_settings();
+    }
+
     pub fn set_appearance(&mut self, index: usize) {
         self.settings.appearance = Appearance::from_index(index);
         self.persist_ui_settings();
@@ -523,6 +557,7 @@ impl State {
         // the layout the user picked.
         self.settings = Settings {
             appearance: self.settings.appearance,
+            language: self.settings.language.clone(),
             row_h: self.settings.row_h,
             nav_h: self.settings.nav_h,
             nav_content_y: self.settings.nav_content_y,
@@ -535,14 +570,14 @@ impl State {
         self.sync = SyncState::Idle;
         self.sync_message = None;
         self.remove_creds_confirm = false;
-        self.toast = Some("已清除 R2 凭据，本地缓存仍然保留".into());
+        self.toast = Some(crate::t!("toast.creds_cleared").into());
         self.toast_until = tx.clock() + 3.0;
         tx.instant();
     }
     pub fn start_sync(&mut self, tx: &mut Tx) {
         if !self.settings.is_configured() {
             self.conn = ConnState::Unset;
-            self.sync_message = Some("请先在设置中填写 R2 凭据".into());
+            self.sync_message = Some(crate::t!("error.need_creds").into());
             tx.instant();
             return;
         }
@@ -589,7 +624,7 @@ impl State {
                     song.cached_lyrics = false;
                 }
                 self.refresh_cache_stats();
-                self.toast = Some("本地缓存已清空".into());
+                self.toast = Some(crate::t!("toast.cache_cleared").into());
                 self.toast_until = tx.clock() + 3.0;
                 tx.instant();
             }
@@ -607,15 +642,15 @@ impl State {
         // could replace this device's state with an older snapshot.
         self.cancel_sync();
         if self.add.audio.is_none() {
-            self.add.error = Some("请选择音频文件".into());
+            self.add.error = Some(crate::t!("error.pick_audio").into());
             return;
         }
         if self.add.title.text.trim().is_empty() {
-            self.add.error = Some("请填写歌曲名".into());
+            self.add.error = Some(crate::t!("error.need_title").into());
             return;
         }
         if !self.settings.is_configured() {
-            self.add.error = Some("请先在设置中连接 Cloudflare R2".into());
+            self.add.error = Some(crate::t!("error.need_r2").into());
             return;
         }
         self.add.uploading = true;
@@ -685,10 +720,12 @@ impl State {
                     };
                     self.last_sync_ms = super::now_ms();
                     if report.downloaded > 0 {
-                        self.toast = Some(format!(
-                            "已缓存 {} 首歌曲（{}）",
-                            report.downloaded,
-                            cache::human_bytes(report.bytes)
+                        self.toast = Some(crate::tf!(
+                            "toast.cached_songs",
+                            &[
+                                ("count", &report.downloaded),
+                                ("size", &cache::human_bytes(report.bytes)),
+                            ]
                         ));
                         self.toast_until = clock + 3.0;
                     }
@@ -724,7 +761,7 @@ impl State {
                     self.save_library();
                     self.add.reset();
                     self.screen = Screen::Music;
-                    self.toast = Some("上传完成，已加入音乐库".into());
+                    self.toast = Some(crate::t!("toast.uploaded").into());
                     self.toast_until = clock + 3.0;
                 }
                 Err(error) => self.add.error = Some(error),
@@ -781,7 +818,7 @@ impl State {
                     self.refresh_cache_stats();
                     self.save_library();
                     self.screen = Screen::Music;
-                    self.toast = Some("歌曲已删除".into());
+                    self.toast = Some(crate::t!("toast.deleted").into());
                     self.toast_until = clock + 3.0;
                 }
                 Err(error) => {

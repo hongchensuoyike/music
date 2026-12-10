@@ -52,16 +52,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .iter()
             .find(|song| &song.id == id)
             .map(|song| song.title.clone())
-            .unwrap_or_else(|| "这首歌".into());
+            .unwrap_or_else(|| crate::t!("sheet.this_song").into());
         root = root.child(ui::sheet(
             &t,
-            "删除歌曲",
-            format!("将从 R2 和本机缓存中删除《{title}》。此操作不可撤销。"),
+            crate::t!("sheet.delete_title"),
+            crate::tf!("sheet.delete_message", &[("title", &title)]),
             vec![
-                ui::danger_tx(&t, "删除", "delete/confirm", |s, tx| {
+                ui::danger_tx(&t, crate::t!("common.delete"), "delete/confirm", |s, tx| {
                     s.confirm_delete(tx);
                 }),
-                ui::secondary(&t, "取消", "delete/cancel", true, |s| {
+                ui::secondary(&t, crate::t!("common.cancel"), "delete/cancel", true, |s| {
                     s.delete_confirm = None;
                 }),
             ],
@@ -71,14 +71,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.clear_cache_confirm {
         root = root.child(ui::sheet(
             &t,
-            "清空本地缓存",
-            "会删除本机保存的音频、歌词和封面；歌曲列表与 R2 文件保留，下次播放时再下载。",
+            crate::t!("sheet.cache_title"),
+            crate::t!("sheet.cache_message"),
             vec![
-                ui::danger_tx(&t, "清空缓存", "cache/confirm", |s, tx| {
-                    s.clear_cache_confirm = false;
-                    s.clear_cache(tx);
-                }),
-                ui::secondary(&t, "取消", "cache/cancel", true, |s| {
+                ui::danger_tx(
+                    &t,
+                    crate::t!("sheet.cache_confirm"),
+                    "cache/confirm",
+                    |s, tx| {
+                        s.clear_cache_confirm = false;
+                        s.clear_cache(tx);
+                    },
+                ),
+                ui::secondary(&t, crate::t!("common.cancel"), "cache/cancel", true, |s| {
                     s.clear_cache_confirm = false;
                 }),
             ],
@@ -88,13 +93,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.remove_creds_confirm {
         root = root.child(ui::sheet(
             &t,
-            "清除 R2 凭据",
-            "只删除这台设备保存的 Access Key。R2 上的歌曲和本机缓存不会被删除。",
+            crate::t!("sheet.creds_title"),
+            crate::t!("sheet.creds_message"),
             vec![
-                ui::danger_tx(&t, "清除凭据", "creds/confirm", |s, tx| {
-                    s.clear_credentials(tx);
-                }),
-                ui::secondary(&t, "取消", "creds/cancel", true, |s| {
+                ui::danger_tx(
+                    &t,
+                    crate::t!("sheet.creds_confirm"),
+                    "creds/confirm",
+                    |s, tx| {
+                        s.clear_credentials(tx);
+                    },
+                ),
+                ui::secondary(&t, crate::t!("common.cancel"), "creds/cancel", true, |s| {
                     s.remove_creds_confirm = false;
                 }),
             ],
@@ -130,7 +140,7 @@ fn titlebar(t: &AppTheme, insets: rune::ChromeInsets) -> El {
         .center_y()
         .window_drag()
         .child(
-            text("Music")
+            text(crate::t!("app.name"))
                 .key("window/titlebar/title")
                 .font(ui::LABEL)
                 .color(t.muted),

@@ -10,18 +10,38 @@ use crate::ui::music::nav;
 pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     let mut items: Vec<El> = Vec::new();
 
-    items.push(section(t, "界面"));
+    items.push(section(t, crate::t!("settings.interface")));
+    items.push(
+        card(t)
+            .key("settings/language")
+            .gap(metrics::n(3))
+            .child(field_label(t, crate::t!("settings.language")))
+            .child(
+                SegmentedControl::new(
+                    &[crate::t!("settings.language_system"), "English", "简体中文"],
+                    Some(s.locale_choice()),
+                )
+                .label(crate::t!("settings.language"))
+                .width(None)
+                .on_pick(|s: &mut State, picked, _| s.set_locale_choice(picked))
+                .build(k),
+            ),
+    );
     items.push(
         card(t)
             .key("settings/appearance")
             .gap(metrics::n(3))
-            .child(field_label(t, "外观"))
+            .child(field_label(t, crate::t!("settings.appearance")))
             .child(
                 SegmentedControl::new(
-                    &["跟随系统", "浅色", "深色"],
+                    &[
+                        crate::t!("settings.appearance_system"),
+                        crate::t!("settings.appearance_light"),
+                        crate::t!("settings.appearance_dark"),
+                    ],
                     Some(s.settings.appearance.index()),
                 )
-                .label("外观")
+                .label(crate::t!("settings.appearance"))
                 .width(None)
                 .on_pick(|s: &mut State, picked, _| s.set_appearance(picked))
                 .build(k),
@@ -31,38 +51,38 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
         card(t)
             .key("settings/layout")
             .gap(metrics::n(3))
-            .child(field_label(t, "布局"))
+            .child(field_label(t, crate::t!("settings.layout")))
             .children(layout_rows(s, t, k)),
     );
 
-    items.push(section(t, "CLOUDFLARE R2"));
+    items.push(section(t, crate::t!("settings.cloud")));
     items.push(status_card(s, t, k));
     let mut cloud = card(t).key("settings/cloud");
     cloud = cloud
-        .child(field_label(t, "账户 ID 或 S3 Endpoint"))
+        .child(field_label(t, crate::t!("settings.account")))
         .child(
             TextInput::new(&s.form.account)
-                .placeholder("账户 ID 或 S3 Endpoint")
+                .placeholder(crate::t!("settings.account"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .on_edit(|s: &mut State| &mut s.form.account)
                 .build(k)
                 .key("settings/account"),
         )
-        .child(field_label(t, "Access Key ID"))
+        .child(field_label(t, crate::t!("settings.access")))
         .child(
             TextInput::new(&s.form.access)
-                .placeholder("R2 API 令牌的 Access Key ID")
+                .placeholder(crate::t!("settings.access_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .on_edit(|s: &mut State| &mut s.form.access)
                 .build(k)
                 .key("settings/access"),
         )
-        .child(field_label(t, "Secret Access Key"))
+        .child(field_label(t, crate::t!("settings.secret")))
         .child(
             TextInput::new(&s.form.secret)
-                .placeholder("只保存在本机")
+                .placeholder(crate::t!("settings.secret_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .secure()
@@ -70,7 +90,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .build(k)
                 .key("settings/secret"),
         )
-        .child(field_label(t, "存储桶"))
+        .child(field_label(t, crate::t!("settings.bucket")))
         .child(
             TextInput::new(&s.form.bucket)
                 .placeholder(prefs::DEFAULT_BUCKET)
@@ -81,28 +101,34 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .key("settings/bucket"),
         )
         .child(
-            text("凭据来自 R2 的“管理 API 令牌”，不是 Cloudflare 全局 API Token。需要自动建桶时给令牌 Admin 读写权限。")
+            text(crate::t!("settings.creds_hint"))
                 .font(CAPTION)
                 .color(t.muted)
                 .w_full()
                 .wrap(),
         )
         .child(
-            text("保存后会检查存储桶；不存在就自动创建，并写入本应用的 library.json 标记。")
+            text(crate::t!("settings.bucket_hint"))
                 .font(CAPTION)
                 .color(t.muted)
                 .w_full()
                 .wrap(),
         )
-        .child(primary_tx(t, "保存并连接", "settings/save", true, |s: &mut State, tx: &mut Tx| {
-            s.save_and_connect(tx);
-        }))
+        .child(primary_tx(
+            t,
+            crate::t!("settings.save"),
+            "settings/save",
+            true,
+            |s: &mut State, tx: &mut Tx| {
+                s.save_and_connect(tx);
+            },
+        ))
         .child(secondary_tx(
             t,
             if s.sync == SyncState::Syncing {
-                "正在同步…"
+                crate::t!("settings.syncing")
             } else {
-                "立即同步"
+                crate::t!("settings.sync")
             },
             "settings/sync",
             s.settings.is_configured() && s.sync != SyncState::Syncing,
@@ -111,7 +137,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     if s.settings.is_configured() {
         cloud = cloud.child(secondary(
             t,
-            "清除 R2 凭据",
+            crate::t!("settings.clear_creds"),
             "settings/clear-creds",
             true,
             |s: &mut State| s.remove_creds_confirm = true,
@@ -119,7 +145,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
     items.push(cloud);
 
-    items.push(section(t, "本地缓存"));
+    items.push(section(t, crate::t!("settings.cache")));
     items.push(
         card(t)
             .key("settings/cache")
@@ -134,13 +160,16 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                             .grow(1.0),
                     )
                     .child(
-                        text(format!("{} 首 · {} 个文件", s.cache_dirs, s.cache_files))
-                            .font(CAPTION)
-                            .color(t.muted),
+                        text(crate::tf!(
+                            "settings.cache_count",
+                            &[("songs", &s.cache_dirs), ("files", &s.cache_files)]
+                        ))
+                        .font(CAPTION)
+                        .color(t.muted),
                     ),
             )
             .child(
-                text("音频、歌词和封面全部保留在本机。断网、慢网或再开 VPN 都不影响播放。")
+                text(crate::t!("settings.cache_hint"))
                     .font(CAPTION)
                     .color(t.muted)
                     .w_full()
@@ -148,14 +177,14 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             )
             .child(secondary(
                 t,
-                "清空本地缓存",
+                crate::t!("settings.clear_cache"),
                 "settings/clear-cache",
                 s.cache_bytes > 0,
                 |s: &mut State| s.clear_cache_confirm = true,
             )),
     );
 
-    items.push(section(t, "关于"));
+    items.push(section(t, crate::t!("settings.about")));
     items.push(
         card(t)
             .key("settings/about")
@@ -164,7 +193,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .w_full()
                     .center_y()
                     .child(
-                        text("Music")
+                        text(crate::t!("app.name"))
                             .font(rune::TextStyle::new(17.0, 620.0))
                             .color(t.text)
                             .grow(1.0),
@@ -172,7 +201,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .child(text("0.1.0").font(TIME).color(t.faint)),
             )
             .child(
-                text("Rust + Rune。歌曲、歌词和封面存放在你自己的 Cloudflare R2；本机始终保留完整缓存。")
+                text(crate::t!("settings.about_body"))
                     .font(CAPTION)
                     .color(t.muted)
                     .w_full()
@@ -185,20 +214,20 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
 
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
     let (color, label) = match &s.conn {
-        ConnState::Unset => (t.faint, "未连接".to_string()),
-        ConnState::Configured => (t.warn, "已保存凭据，等待同步".to_string()),
-        ConnState::Checking => (t.warn, "正在检测存储桶…".to_string()),
+        ConnState::Unset => (t.faint, crate::t!("settings.unset").to_string()),
+        ConnState::Configured => (t.warn, crate::t!("settings.configured").to_string()),
+        ConnState::Checking => (t.warn, crate::t!("settings.checking").to_string()),
         ConnState::Ready {
             created_bucket,
             created_library,
         } => (
             t.ok,
             if *created_bucket {
-                format!("已创建并连接 {}", s.settings.bucket)
+                crate::tf!("settings.ready_created", &[("bucket", &s.settings.bucket)])
             } else if *created_library {
-                format!("已初始化并连接 {}", s.settings.bucket)
+                crate::tf!("settings.ready_marked", &[("bucket", &s.settings.bucket)])
             } else {
-                format!("已连接 {}", s.settings.bucket)
+                crate::tf!("settings.ready", &[("bucket", &s.settings.bucket)])
             },
         ),
         ConnState::Error(message) => (t.danger, message.clone()),
@@ -229,14 +258,21 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .gap(metrics::n(3))
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
-                .child(text("正在同步歌曲与本地缓存…").font(CAPTION).color(t.brand)),
+                .child(
+                    text(crate::t!("settings.syncing_body"))
+                        .font(CAPTION)
+                        .color(t.brand),
+                ),
         );
     }
     if s.last_sync_ms > 0 {
         card = card.child(
-            text(format!("上次同步：{}", relative_time(s.last_sync_ms)))
-                .font(CAPTION)
-                .color(t.muted),
+            text(crate::tf!(
+                "settings.last_sync",
+                &[("when", &relative_time(s.last_sync_ms))]
+            ))
+            .font(CAPTION)
+            .color(t.muted),
         );
     }
     card
@@ -249,13 +285,13 @@ fn ui_card(t: &AppTheme) -> El {
 fn relative_time(ms: i64) -> String {
     let delta = crate::model::now_ms().saturating_sub(ms).max(0);
     if delta < 60_000 {
-        "刚刚".into()
+        crate::t!("settings.just_now").into()
     } else if delta < 3_600_000 {
-        format!("{} 分钟前", delta / 60_000)
+        crate::tf!("settings.minutes_ago", &[("n", &(delta / 60_000))])
     } else if delta < 86_400_000 {
-        format!("{} 小时前", delta / 3_600_000)
+        crate::tf!("settings.hours_ago", &[("n", &(delta / 3_600_000))])
     } else {
-        format!("{} 天前", delta / 86_400_000)
+        crate::tf!("settings.days_ago", &[("n", &(delta / 86_400_000))])
     }
 }
 
@@ -265,7 +301,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             t,
             k,
             "settings/top-pad",
-            "距顶部高度",
+            crate::t!("settings.top_pad"),
             s.top_pad(),
             prefs::TOP_PAD_MIN,
             prefs::TOP_PAD_MAX,
@@ -277,7 +313,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             t,
             k,
             "settings/row-h",
-            "歌曲行高",
+            crate::t!("settings.row_h"),
             s.settings.row_h,
             prefs::ROW_H_MIN,
             prefs::ROW_H_MAX,
@@ -289,7 +325,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             t,
             k,
             "settings/nav-h",
-            "底部导航高度",
+            crate::t!("settings.nav_h"),
             s.settings.nav_h,
             prefs::NAV_H_MIN,
             prefs::NAV_H_MAX,
@@ -301,7 +337,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             t,
             k,
             "settings/nav-content-y",
-            "底部栏内容垂直位置",
+            crate::t!("settings.nav_y"),
             s.settings.nav_content_y,
             prefs::NAV_CONTENT_Y_MIN,
             prefs::NAV_CONTENT_Y_MAX,

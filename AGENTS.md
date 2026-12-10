@@ -30,6 +30,7 @@ src/model/        Screen/State, songs + Library, LRC parser, Settings
 src/cloud/        R2 SigV4 client; upload/sync/delete/load jobs
 src/cache.rs      app dirs, atomic writes, cache scan/stats
 src/theme.rs      dark/light palette + metrics
+src/i18n.rs       every UI string: one key, two columns (en source + zh-CN)
 src/ui/           music list, detail/player, add, settings, shared widgets
 src/scenes.rs     headless fixtures
 src/tests/        Runtime interaction tests
@@ -56,6 +57,12 @@ src/tests/        Runtime interaction tests
   offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
 - **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,
   `metrics::n`.
+- **Strings are translation keys.** Every user-visible string is `crate::t!("area.key")` or
+  `crate::tf!("area.key", &[("name", &value)])`; the key is English, the catalogue row carries both
+  languages, so a typo fails the build. Chinese follows the Cloudflare dashboard's Simplified
+  Chinese wording (`访问密钥 ID`, `秘密访问密钥`, `存储桶`) instead of inventing new terms; only
+  names stay English (`Cloudflare R2`, `English`). The language is a setting
+  (follow system / English / 简体中文) and tests pin it before rendering.
 - **Test every interaction by state → presented geometry**, not by pixel colour. Use
   `Runtime::new(...)`, `rt.poll = Some(poll)`, `rt.on_key = Some(on_key)`; `tap` helper in
   `src/tests/mod.rs`.

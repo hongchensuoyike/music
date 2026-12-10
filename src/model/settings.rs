@@ -92,6 +92,10 @@ pub struct Settings {
     pub access_key: String,
     #[serde(default)]
     pub secret_key: String,
+    /// The chosen UI language: empty means "follow the system", otherwise a BCP 47 tag
+    /// such as `en` or `zh-CN`.
+    #[serde(default)]
+    pub language: String,
     #[serde(default = "default_bucket")]
     pub bucket: String,
     #[serde(default = "default_volume")]
@@ -114,6 +118,7 @@ impl std::fmt::Debug for Settings {
             .field("account", &self.account)
             .field("access_key", &"<redacted>")
             .field("secret_key", &"<redacted>")
+            .field("language", &self.language)
             .field("bucket", &self.bucket)
             .field("volume", &self.volume)
             .field("appearance", &self.appearance)
@@ -131,6 +136,7 @@ impl Default for Settings {
             account: String::new(),
             access_key: String::new(),
             secret_key: String::new(),
+            language: String::new(),
             bucket: default_bucket(),
             volume: default_volume(),
             appearance: Appearance::System,
@@ -147,6 +153,7 @@ impl Settings {
         self.account = self.account.trim().trim_end_matches('/').to_string();
         self.access_key = self.access_key.trim().to_string();
         self.secret_key = self.secret_key.trim().to_string();
+        self.language = self.language.trim().to_string();
         self.bucket = self.bucket.trim().to_ascii_lowercase();
         if self.bucket.is_empty() {
             self.bucket = default_bucket();
@@ -208,29 +215,29 @@ impl Settings {
     pub fn bucket_error(&self) -> Option<&'static str> {
         let b = self.bucket.trim();
         if b.len() < 3 || b.len() > 63 {
-            return Some("存储桶名称需为 3–63 个字符");
+            return Some(crate::t!("error.bucket_len"));
         }
         if b.starts_with('-') || b.ends_with('-') {
-            return Some("存储桶名称不能以 - 开头或结尾");
+            return Some(crate::t!("error.bucket_dash"));
         }
         if !b
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         {
-            return Some("存储桶名称只能包含小写字母、数字和 -");
+            return Some(crate::t!("error.bucket_chars"));
         }
         None
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.account.trim().is_empty() {
-            return Err("请填写账户 ID 或 S3 Endpoint");
+            return Err(crate::t!("error.need_account"));
         }
         if self.access_key.trim().is_empty() {
-            return Err("请填写 Access Key ID");
+            return Err(crate::t!("error.need_access"));
         }
         if self.secret_key.trim().is_empty() {
-            return Err("请填写 Secret Access Key");
+            return Err(crate::t!("error.need_secret"));
         }
         if let Some(error) = self.bucket_error() {
             return Err(error);
@@ -250,11 +257,15 @@ pub fn load(path: &Path) -> Settings {
 
 /// Write-then-rename so a crash cannot leave half a credential file behind.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
-    let parent = path.parent().ok_or_else(|| "没有配置目录".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("无法创建配置目录：{e}"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| crate::t!("error.no_config_dir").to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| crate::tf!("error.create_config_dir", &[("error", &e)]))?;
     let tmp = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("无法写入设置：{e}"))?;
+    std::fs::write(&tmp, &bytes)
+        .map_err(|e| crate::tf!("error.write_settings", &[("error", &e)]))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -264,7 +275,8 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     if path.exists() {
         let _ = std::fs::remove_file(path);
     }
-    let result = std::fs::rename(&tmp, path).map_err(|e| format!("无法保存设置：{e}"));
+    let result = std::fs::rename(&tmp, path)
+        .map_err(|e| crate::tf!("error.save_settings", &[("error", &e)]));
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

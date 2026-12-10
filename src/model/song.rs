@@ -58,7 +58,7 @@ impl Song {
 
     pub fn subtitle(&self) -> String {
         match (self.artist.trim(), self.album.trim()) {
-            ("", "") => "未知艺术家".into(),
+            ("", "") => crate::t!("song.unknown_artist").into(),
             ("", album) => album.into(),
             (artist, "") => artist.into(),
             (artist, album) => format!("{artist} · {album}"),

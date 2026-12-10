@@ -19,15 +19,15 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 "add/pick-audio",
                 icons::music(18.0, t.brand),
-                "音频文件",
+                crate::t!("add.audio"),
                 audio_name,
                 |_s: &mut State, tx: &mut Tx| {
                     let options = FileDialogOptions {
-                        title: "选择音频".into(),
+                        title: crate::t!("add.audio_title").into(),
                         ..Default::default()
                     }
                     .filter(
-                        "音频",
+                        crate::t!("add.audio_filter"),
                         &["mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "aiff"],
                     );
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
@@ -40,7 +40,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some("无法打开文件选择器".into()),
+                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             ))
@@ -49,21 +49,24 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 "add/pick-cover",
                 icons::image(18.0, t.text),
-                "封面图片（可选）",
+                crate::t!("add.cover"),
                 cover_name,
                 |_s: &mut State, tx: &mut Tx| {
                     let options = FileDialogOptions {
-                        title: "选择封面".into(),
+                        title: crate::t!("add.cover_title").into(),
                         ..Default::default()
                     }
-                    .filter("图片", &["png", "jpg", "jpeg", "webp", "gif"]);
+                    .filter(
+                        crate::t!("add.image_filter"),
+                        &["png", "jpg", "jpeg", "webp", "gif"],
+                    );
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
                             s.add.cover = Some(handle);
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some("无法打开文件选择器".into()),
+                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             ))
@@ -72,21 +75,21 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 "add/pick-lyrics",
                 icons::lyrics(18.0, t.text),
-                "歌词 .lrc（可选）",
+                crate::t!("add.lyrics"),
                 lyrics_name,
                 |_s: &mut State, tx: &mut Tx| {
                     let options = FileDialogOptions {
-                        title: "选择歌词".into(),
+                        title: crate::t!("add.lyrics_title").into(),
                         ..Default::default()
                     }
-                    .filter("歌词", &["lrc", "txt"]);
+                    .filter(crate::t!("add.lyrics_filter"), &["lrc", "txt"]);
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
                             s.add.lyrics = Some(handle);
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some("无法打开文件选择器".into()),
+                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             )),
@@ -94,20 +97,20 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     let mut details = card(t).key("add/details");
     details = details
-        .child(field_label(t, "歌曲名"))
+        .child(field_label(t, crate::t!("add.title")))
         .child(
             TextInput::new(&s.add.title)
-                .placeholder("例如：Aurora")
+                .placeholder(crate::t!("add.title_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .on_edit(|s: &mut State| &mut s.add.title)
                 .build(k)
                 .key("add/title"),
         )
-        .child(field_label(t, "艺术家（可选）"))
+        .child(field_label(t, crate::t!("add.artist")))
         .child(
             TextInput::new(&s.add.artist)
-                .placeholder("未知艺术家")
+                .placeholder(crate::t!("add.artist_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .on_edit(|s: &mut State| &mut s.add.artist)
@@ -121,23 +124,17 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
 
     if !s.settings.is_configured() {
-        items.push(
-            notice(
-                t,
-                "上传需要先连接 Cloudflare R2。音频、歌词和封面都会存进去，并在本机保留一份。",
-            )
-            .key("add/no-r2"),
-        );
+        items.push(notice(t, crate::t!("add.needs_r2")).key("add/no-r2"));
         items.push(secondary(
             t,
-            "去设置填写凭据",
+            crate::t!("add.open_settings"),
             "add/open-settings",
             true,
             |s: &mut State| s.go(Screen::Settings),
         ));
     } else {
         items.push(
-            text("音频会先写入本机缓存，再上传到 R2；上传完成后即可离线播放。")
+            text(crate::t!("add.hint"))
                 .font(CAPTION)
                 .color(t.muted)
                 .w_full()
@@ -148,9 +145,9 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     let ready = s.add.ready() && s.settings.is_configured() && !s.add.uploading;
     let label = if s.add.uploading {
-        "正在上传…"
+        crate::t!("add.uploading")
     } else {
-        "上传到 R2"
+        crate::t!("add.upload")
     };
     let mut footer_items = vec![primary(t, label, "add/upload", ready, |s: &mut State| {
         s.begin_upload();
@@ -163,11 +160,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .gap(metrics::n(4))
                 .center_y()
                 .child(rune_kit::Loader::new().size(16.0).color(t.brand).build(k))
-                .child(
-                    text("正在计算哈希、解码并上传…")
-                        .font(CAPTION)
-                        .color(t.brand),
-                ),
+                .child(text(crate::t!("add.busy")).font(CAPTION).color(t.brand)),
         );
     }
     let footer = col()
@@ -184,7 +177,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
     screen(
         s,
         "add",
-        Some(header(s, t, "添加音乐", None, true)),
+        Some(header(s, t, crate::t!("add.header"), None, true)),
         body(items),
         Some(footer),
     )

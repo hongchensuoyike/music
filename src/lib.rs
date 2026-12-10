@@ -4,6 +4,7 @@
 
 mod cache;
 mod cloud;
+mod i18n;
 mod model;
 mod scenes;
 mod theme;

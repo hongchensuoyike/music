@@ -115,6 +115,7 @@ pub(crate) fn scene_settings_syncing(s: &mut State) {
 pub(crate) fn scene_settings_error(s: &mut State) {
     scene_settings_connected(s);
     s.sync = SyncState::Error;
-    s.conn = ConnState::Error("网络连接失败：连接超时。访问 R2 通常需要可用的代理/VPN。".into());
-    s.sync_message = Some("网络连接失败：连接超时".into());
+    let timeout = crate::t!("error.timeout");
+    s.conn = ConnState::Error(crate::tf!("r2.network", &[("error", &timeout)]));
+    s.sync_message = Some(crate::tf!("r2.network", &[("error", &timeout)]));
 }

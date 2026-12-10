@@ -56,12 +56,12 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
         .extension()
         .map(|e| e.to_ascii_lowercase())
         .filter(|e| is_audio(e))
-        .ok_or_else(|| "请选择 MP3、M4A、AAC、FLAC、OGG、Opus 或 WAV 音频".to_string())?;
+        .ok_or_else(|| crate::t!("error.bad_audio_type").to_string())?;
 
     // Decoding once here gives the library a real duration and rejects files the player
     // could not open. The decoded clip is dropped; only the compressed file is cached.
     let clip = AudioClip::decode_with_hint(audio.clone(), Some(&ext), AudioTrim::Auto)
-        .map_err(|e| format!("无法解码音频：{e}"))?;
+        .map_err(|e| crate::tf!("error.decode", &[("error", &e)]))?;
     let duration_ms = clip.duration().as_millis() as u64;
     drop(clip);
 
@@ -97,7 +97,7 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
             .extension()
             .map(|e| e.to_ascii_lowercase())
             .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
-            .ok_or_else(|| "封面请选择 PNG、JPG、WEBP 或 GIF 图片".to_string())?;
+            .ok_or_else(|| crate::t!("error.bad_cover_type").to_string())?;
         song.cover_ext = Some(cover_ext.clone());
         cover_bytes = Some((cover_ext, bytes));
     }
@@ -137,7 +137,7 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
     // Cache only after the remote manifest is written: a failed upload leaves no orphan
     // half-song behind, and the next sync can still download this one from R2.
     let dir = song.dir_in(&job.cache_root);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建缓存目录：{e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
     cache::write_atomic(&song.audio_path_in(&job.cache_root), &audio)?;
     if let Some((cover_ext, bytes)) = &cover_bytes {
         cache::write_atomic(&dir.join(format!("cover.{cover_ext}")), bytes)?;
@@ -278,7 +278,7 @@ pub fn sync_library(job: SyncJob) -> Result<SyncReport, String> {
 
 pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
     let dir = job.song.dir_in(&job.cache_root);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建缓存目录：{e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
     let audio_path = job.song.audio_path_in(&job.cache_root);
 
     let client = if job.settings.is_configured() {
@@ -292,11 +292,11 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
     if !audio_path.is_file() {
         let client = client
             .as_ref()
-            .ok_or_else(|| "这首歌还没有下载到本机，请先在设置中连接 R2".to_string())?;
+            .ok_or_else(|| crate::t!("error.not_cached").to_string())?;
         let bytes = client
             .get_object(&job.song.audio_key(), cache::MAX_AUDIO_BYTES)
             .map_err(err)?
-            .ok_or_else(|| "R2 中找不到这首歌的音频文件".to_string())?;
+            .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
         cache::write_atomic(&audio_path, &bytes)?;
     }
 
@@ -346,9 +346,10 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
     }
 
     let clip = AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto)
-        .map_err(|e| format!("无法播放这首歌：{e}"))?;
+        .map_err(|e| crate::tf!("error.play", &[("error", &e)]))?;
     let duration_ms = clip.duration().as_millis() as u64;
-    let player = AudioClipPlayer::open(clip).map_err(|e| format!("无法打开音频输出：{e}"))?;
+    let player = AudioClipPlayer::open(clip)
+        .map_err(|e| crate::tf!("error.audio_output", &[("error", &e)]))?;
     player.set_volume(job.volume.clamp(0.0, 1.0));
 
     let cover = job

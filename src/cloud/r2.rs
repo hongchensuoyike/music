@@ -44,7 +44,7 @@ impl R2Config {
         settings.validate().map_err(|e| R2Error::Config(e.into()))?;
         let host = settings.host();
         if host.is_empty() {
-            return Err(R2Error::Config("账户 ID 或 Endpoint 为空".into()));
+            return Err(R2Error::Config(crate::t!("r2.empty_account").into()));
         }
         Ok(Self {
             scheme: settings.scheme().to_string(),
@@ -75,27 +75,16 @@ impl std::fmt::Display for R2Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Config(m) => write!(f, "{m}"),
-            Self::Network(m) => {
-                write!(f, "网络连接失败：{m}。访问 R2 通常需要可用的代理/VPN。")
-            }
-            Self::Auth => write!(
-                f,
-                "认证失败（401）。请检查 Access Key ID 和 Secret Access Key。"
-            ),
-            Self::Forbidden => write!(
-                f,
-                "没有权限（403）。请确认 R2 API 令牌拥有该存储桶的对象读写权限。"
-            ),
-            Self::CreateDenied => write!(
-                f,
-                "无法创建存储桶。请给 R2 API 令牌 Admin 读写权限，或在 Cloudflare 控制台手动创建该存储桶。"
-            ),
-            Self::NotFound => write!(f, "资源不存在（404）"),
-            Self::Conflict => write!(f, "请求冲突（409）"),
-            Self::RateLimited => write!(f, "请求过于频繁（429），请稍后再试"),
-            Self::Server(code) => write!(f, "Cloudflare 服务错误（HTTP {code}）"),
-            Self::TooLarge => write!(f, "文件超过大小上限"),
-            Self::BadResponse(m) => write!(f, "R2 返回了无法处理的响应：{m}"),
+            Self::Network(m) => f.write_str(&crate::tf!("r2.network", &[("error", m)])),
+            Self::Auth => f.write_str(crate::t!("r2.auth")),
+            Self::Forbidden => f.write_str(crate::t!("r2.forbidden")),
+            Self::CreateDenied => f.write_str(crate::t!("r2.create_denied")),
+            Self::NotFound => f.write_str(crate::t!("r2.not_found")),
+            Self::Conflict => f.write_str(crate::t!("r2.conflict")),
+            Self::RateLimited => f.write_str(crate::t!("r2.rate")),
+            Self::Server(code) => f.write_str(&crate::tf!("r2.server", &[("code", code)])),
+            Self::TooLarge => f.write_str(crate::t!("r2.too_large")),
+            Self::BadResponse(m) => f.write_str(&crate::tf!("r2.bad_response", &[("error", m)])),
         }
     }
 }

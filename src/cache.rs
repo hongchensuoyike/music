@@ -60,20 +60,25 @@ pub fn cache_root() -> PathBuf {
 pub fn read_handle(handle: &rune::FileHandle, max: u64) -> Result<Vec<u8>, String> {
     if let Some(size) = handle.size() {
         if size > max {
-            return Err(format!(
-                "文件太大（{} MB），上限是 {} MB",
-                size / (1 << 20),
-                max / (1 << 20)
+            return Err(crate::tf!(
+                "error.file_too_large",
+                &[("size", &(size / (1 << 20))), ("max", &(max / (1 << 20))),]
             ));
         }
     }
-    let reader = handle.reader().map_err(|e| format!("无法读取文件：{e}"))?;
+    let reader = handle
+        .reader()
+        .map_err(|e| crate::tf!("error.read_file", &[("error", &e)]))?;
     read_capped(reader, max)
 }
 
 pub fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
-    let file =
-        std::fs::File::open(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+    let file = std::fs::File::open(path).map_err(|e| {
+        crate::tf!(
+            "error.read_path",
+            &[("path", &path.display()), ("error", &e)]
+        )
+    })?;
     read_capped(file, max)
 }
 
@@ -83,9 +88,9 @@ fn read_capped(mut reader: impl Read, max: u64) -> Result<Vec<u8>, String> {
         .by_ref()
         .take(max + 1)
         .read_to_end(&mut out)
-        .map_err(|e| format!("读取失败：{e}"))?;
+        .map_err(|e| crate::tf!("error.read_failed", &[("error", &e)]))?;
     if out.len() as u64 > max {
-        return Err(format!("文件超过 {} MB 上限", max / (1 << 20)));
+        return Err(crate::tf!("error.over_limit", &[("max", &(max >> 20))]));
     }
     Ok(out)
 }
@@ -95,23 +100,28 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
-    let parent = path.parent().ok_or_else(|| "没有父目录".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("无法创建缓存目录：{e}"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| crate::t!("error.no_parent").to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!(
         "{}.{}.{n}.tmp",
         path.extension().and_then(|e| e.to_str()).unwrap_or("part"),
         std::process::id()
     ));
-    let mut file = std::fs::File::create(&tmp).map_err(|e| format!("无法写入缓存：{e}"))?;
+    let mut file = std::fs::File::create(&tmp)
+        .map_err(|e| crate::tf!("error.write_cache", &[("error", &e)]))?;
     file.write_all(bytes)
-        .map_err(|e| format!("无法写入缓存：{e}"))?;
+        .map_err(|e| crate::tf!("error.write_cache", &[("error", &e)]))?;
     drop(file);
     #[cfg(windows)]
     if path.exists() {
         let _ = std::fs::remove_file(path);
     }
-    let result = std::fs::rename(&tmp, path).map_err(|e| format!("无法保存缓存：{e}"));
+    let result =
+        std::fs::rename(&tmp, path).map_err(|e| crate::tf!("error.save_cache", &[("error", &e)]));
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -124,10 +134,10 @@ pub fn load_library(path: &Path) -> Result<Library, String> {
 }
 
 pub fn parse_library(bytes: &[u8]) -> Result<Library, String> {
-    let mut library: Library =
-        serde_json::from_slice(bytes).map_err(|e| format!("歌曲列表格式错误：{e}"))?;
+    let mut library: Library = serde_json::from_slice(bytes)
+        .map_err(|e| crate::tf!("error.library_format", &[("error", &e)]))?;
     if !library.app.is_empty() && library.app != APP_TAG {
-        return Err("该存储桶属于另一个应用".into());
+        return Err(crate::t!("error.foreign_bucket").into());
     }
     library.app = APP_TAG.into();
     library.sort();
@@ -205,7 +215,7 @@ pub fn clear_cache(root: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(root) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("无法清空缓存：{e}")),
+        Err(e) => Err(crate::tf!("error.clear_cache", &[("error", &e)])),
     }
 }
 

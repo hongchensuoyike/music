@@ -95,7 +95,7 @@ pub fn header(
             t,
             icons::back(18.0, t.text),
             "header/back",
-            "返回",
+            crate::t!("common.back"),
             |s: &mut State| s.back(),
         ));
     }
@@ -414,7 +414,7 @@ pub fn pick_row(
 ) -> El {
     let mut value_row = row().gap(metrics::n(3)).center_y();
     value_row = value_row.child(
-        text(value.unwrap_or_else(|| "未选择".into()))
+        text(value.unwrap_or_else(|| crate::t!("common.not_chosen").to_string()))
             .font(CAPTION)
             .color(t.muted)
             .max_w(170.0)
@@ -658,7 +658,7 @@ pub fn cover_image(song: &Song, image: Option<&rune::Image>, size: f32, t: &AppT
             .clip_rounded(size * 0.22)
             .fill(t.surface_2)
             .role("img")
-            .label(format!("{} 的封面", song.title))
+            .label(crate::tf!("common.cover_of", &[("title", &song.title)]))
             .child(
                 el().w_full()
                     .h_full()

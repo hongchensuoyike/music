@@ -35,6 +35,9 @@ fn fixture() -> (State, PathBuf) {
         dir.join("library.json"),
         dir.join("cache"),
     );
+    // State::build follows the system language; every test pins Chinese so the presented
+    // text never depends on the machine the suite runs on.
+    crate::i18n::set_locale(1);
     (state, dir)
 }
 
@@ -219,6 +222,31 @@ fn interface_controls_step_and_persist_the_layout() {
     let saved: model::settings::Settings =
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved.row_h, model::settings::DEFAULT_ROW_H + 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn language_choice_switches_and_persists() {
+    let (mut state, dir) = fixture();
+    // "Follow system" is the stored empty tag; the explicit choices map to the control.
+    assert_eq!(state.locale_choice(), 0);
+    assert_eq!(state.settings.language, "");
+
+    state.set_locale_choice(2);
+    assert_eq!(state.locale_choice(), 2);
+    assert_eq!(state.settings.language, "zh-CN");
+    assert_eq!(crate::i18n::locale(), 1);
+    let saved: model::settings::Settings =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.language, "zh-CN");
+
+    state.set_locale_choice(1);
+    assert_eq!(state.settings.language, "en");
+    assert_eq!(state.locale_choice(), 1);
+
+    state.set_locale_choice(0);
+    assert_eq!(state.settings.language, "");
+    crate::i18n::set_locale(1);
     let _ = std::fs::remove_dir_all(dir);
 }
 
