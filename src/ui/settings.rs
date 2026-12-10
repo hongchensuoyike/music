@@ -187,12 +187,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             ),
     );
 
-    screen(
-        "settings",
-        Some(header(s, t, "设置", None, false)),
-        body(items),
-        Some(nav(s, t)),
-    )
+    screen("settings", None, body(items), Some(nav(s, t)))
 }
 
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {

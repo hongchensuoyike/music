@@ -5,13 +5,6 @@ use rune_kit::{Kit, TextInput};
 use crate::model::{Screen, State};
 
 pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
-    let cached = s.songs.iter().filter(|song| song.cached_audio).count();
-    let summary = if s.songs.is_empty() {
-        "把歌放进自己的云仓库".to_string()
-    } else {
-        format!("{} 首歌曲 · {} 已缓存", s.songs.len(), cached)
-    };
-
     let search = ui_icon(
         t,
         icons::search(18.0, if s.search_open { t.brand } else { t.text }),
@@ -46,16 +39,9 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         .px(metrics::PAD)
         .gap(metrics::n(4))
         .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(metrics::n(1))
-                .child(text("音乐").font(TITLE).color(t.text))
-                .child(text(summary).font(CAPTION).color(t.muted).truncate()),
-        )
-        .child(search)
-        .child(add);
+        .child(add)
+        .child(el().grow(1.0))
+        .child(search);
 
     let mut blocks: Vec<El> = Vec::new();
     if s.search_open {
@@ -161,7 +147,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 icons::music(26.0, t.faint),
                 "还没有歌曲",
-                "点右上角的 + 选择音频、歌词和封面，上传到自己的 R2 仓库。",
+                "点左上角的 + 选择音频、歌词和封面，上传到自己的 R2 仓库。",
             )
             .key("music/empty")
         } else {
