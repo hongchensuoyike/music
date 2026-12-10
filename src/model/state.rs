@@ -368,6 +368,46 @@ impl State {
         tx.instant();
     }
 
+    /// Takes a finished `load_song` answer. A success leaves the audio (and any lyrics or
+    /// cover) on disk, so the cache facts are rescanned here: the list and the detail page say
+    /// "cached" the moment the song starts, not after the next launch.
+    pub(crate) fn finish_load(&mut self, result: Result<LoadedSong, String>) {
+        self.audio_loading = false;
+        match result {
+            Ok(loaded) => {
+                self.duration_ms = loaded.duration_ms;
+                self.position_ms = 0;
+                self.playing = true;
+                self.lyric_index = None;
+                self.lyric_hold_until = 0.0;
+                self.lyric_hold_shown = 0;
+                if let Some(bytes) = loaded.cover {
+                    if let Some(cache) = &self.image_cache {
+                        let bytes: std::sync::Arc<[u8]> = bytes.into();
+                        self.cover_image = Some(cache.load(bytes));
+                    }
+                }
+                if let Some(text) = loaded.lyrics {
+                    self.lyrics = lyrics::parse(&text);
+                }
+                if let Some(waker) = &self.waker {
+                    loaded.player.set_waker(waker.clone());
+                }
+                loaded.player.set_volume(self.settings.volume);
+                loaded.player.set_muted(false);
+                loaded.player.play();
+                self.player = Some(loaded.player);
+                self.audio_error = None;
+                self.refresh_cache_stats();
+            }
+            Err(error) => {
+                self.audio_error = Some(error);
+                self.player = None;
+                self.playing = false;
+            }
+        }
+    }
+
     pub fn toggle_play(&mut self, tx: &mut Tx) {
         if self.audio_loading {
             return;
@@ -946,39 +986,7 @@ impl State {
 
         if let Some(result) = self.load_latest.take() {
             changed = true;
-            self.audio_loading = false;
-            match result {
-                Ok(loaded) => {
-                    self.duration_ms = loaded.duration_ms;
-                    self.position_ms = 0;
-                    self.playing = true;
-                    self.lyric_index = None;
-                    self.lyric_hold_until = 0.0;
-                    self.lyric_hold_shown = 0;
-                    if let Some(bytes) = loaded.cover {
-                        if let Some(cache) = &self.image_cache {
-                            let bytes: std::sync::Arc<[u8]> = bytes.into();
-                            self.cover_image = Some(cache.load(bytes));
-                        }
-                    }
-                    if let Some(text) = loaded.lyrics {
-                        self.lyrics = lyrics::parse(&text);
-                    }
-                    if let Some(waker) = &self.waker {
-                        loaded.player.set_waker(waker.clone());
-                    }
-                    loaded.player.set_volume(self.settings.volume);
-                    loaded.player.set_muted(false);
-                    loaded.player.play();
-                    self.player = Some(loaded.player);
-                    self.audio_error = None;
-                }
-                Err(error) => {
-                    self.audio_error = Some(error);
-                    self.player = None;
-                    self.playing = false;
-                }
-            }
+            self.finish_load(result);
             tx.instant();
         }
 

@@ -43,6 +43,37 @@ parley_engine = { path = "../rune/vendor/parley_engine" }
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
+# Decoding audio is the one hot loop a dev build runs: an 11 MB MP3 takes eight seconds of
+# bitstream decoding at opt-level 0, which reads as a download. Optimize just the decoders;
+# the rest of a `cargo run` stays unoptimized and incremental. (Cargo takes no wildcard in
+# these keys, so the decoder crates are listed one by one.)
+[profile.dev.package.symphonia]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 3
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.dev.package.symphonia-core]
+opt-level = 3
+[profile.dev.package.symphonia-format-isomp4]
+opt-level = 3
+[profile.dev.package.symphonia-format-mkv]
+opt-level = 3
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 3
+[profile.dev.package.symphonia-format-riff]
+opt-level = 3
+[profile.dev.package.symphonia-metadata]
+opt-level = 3
+[profile.dev.package.symphonia-utils-xiph]
+opt-level = 3
+
 [profile.release]
 opt-level = "z"
 lto = true

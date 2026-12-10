@@ -102,6 +102,72 @@ fn music_lists_songs_and_opens_the_detail_page() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A finished load leaves the audio on disk, so the cache facts must flip here: the list
+/// said "cloud" until the next launch even when the song had just been downloaded.
+#[test]
+fn a_finished_load_marks_the_song_cached_at_once() {
+    let (mut state, dir) = fixture();
+    let song = state
+        .songs
+        .iter()
+        .find(|s| s.id == "paper-moon")
+        .cloned()
+        .unwrap();
+    assert!(!song.cached_audio);
+    let audio = song.audio_path_in(&dir.join("cache"));
+    std::fs::create_dir_all(audio.parent().unwrap()).unwrap();
+    std::fs::write(&audio, b"audio").unwrap();
+
+    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000]).unwrap();
+    let player = rune::AudioClipPlayer::open_silent(clip).unwrap();
+    state.selected = Some(song.id.clone());
+    state.playing_id = Some(song.id.clone());
+    state.finish_load(Ok(model::LoadedSong {
+        player,
+        duration_ms: 1_000,
+        cover: None,
+        lyrics: None,
+    }));
+
+    let song = state.songs.iter().find(|s| s.id == "paper-moon").unwrap();
+    assert!(
+        song.cached_audio,
+        "a loaded song is cached without a restart"
+    );
+    assert_eq!(state.cache_dirs, 1);
+    assert_eq!(state.cache_files, 1);
+    assert!(state.player.is_some());
+    state.stop_audio();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Opening a song that is already on this device decodes it; nothing is downloading, and
+/// saying so matters: the old label made a cached song look like it downloaded every time.
+#[test]
+fn opening_a_cached_song_says_it_is_decoding() {
+    let (state, dir) = fixture();
+    let mut s = playable(state);
+    s.audio_loading = true;
+    let r = rt(s);
+    assert!(r.find("song/decoding").is_some());
+    assert!(r.find("song/caching").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The fixture's `paper-moon` is not cached, so its opening really does download.
+#[test]
+fn opening_an_uncached_song_says_it_is_downloading() {
+    let (state, dir) = fixture();
+    let mut s = playable(state);
+    s.audio_loading = true;
+    s.selected = Some("paper-moon".into());
+    s.playing_id = s.selected.clone();
+    let r = rt(s);
+    assert!(r.find("song/caching").is_some());
+    assert!(r.find("song/decoding").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_record_sits_between_the_header_and_the_song_text() {
     let (state, dir) = fixture();

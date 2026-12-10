@@ -394,12 +394,20 @@ fn info_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song)
         .child(meta);
 
     if s.audio_loading {
+        // Only a song that is not on this device is downloading; a cached one just
+        // decodes, and saying "caching" there reads as a cache that never sticks.
+        let (key, label) = if song.cached_audio {
+            ("song/decoding", crate::t!("detail.decoding"))
+        } else {
+            ("song/caching", crate::t!("detail.caching"))
+        };
         info = info.child(
             row()
+                .key(key)
                 .gap(metrics::n(5))
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
-                .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand)),
+                .child(text(label).font(TIME).color(t.brand)),
         );
     } else if let Some(error) = &s.audio_error {
         info = info.child(error_notice(t, error).key("song/audio-error"));

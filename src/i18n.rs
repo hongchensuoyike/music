@@ -101,7 +101,8 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.lyrics_lines", ["LRC · {{count}} lines", "LRC · {{count}} 行"]),
     ("detail.no_lyrics", ["No timed lyrics", "暂无歌词"]),
     ("detail.cached", ["Cached", "已缓存"]),
-    ("detail.caching", ["Caching and decoding…", "正在缓存并解码…"]),
+    ("detail.caching", ["Downloading and decoding…", "正在下载并解码…"]),
+    ("detail.decoding", ["Decoding…", "正在解码…"]),
     (
         "detail.cloud_hint",
         [
