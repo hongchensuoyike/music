@@ -15,6 +15,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = match s.screen {
         Screen::Music => ui::music::music(s, &t, &k),
         Screen::Song => ui::detail::detail(s, &t, &k),
+        Screen::Lyrics => ui::lyrics::lyrics(s, &t, &k),
         Screen::Add => ui::add::add(s, &t, &k),
         Screen::Settings => ui::settings::settings(s, &t, &k),
     };

@@ -14,6 +14,7 @@ use crate::cloud;
 pub enum Screen {
     Music,
     Song,
+    Lyrics,
     Add,
     Settings,
 }
@@ -298,6 +299,7 @@ impl State {
 
     pub fn back(&mut self) {
         match self.screen {
+            Screen::Lyrics => self.screen = Screen::Song,
             Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
             Screen::Music => {}
         }
@@ -553,7 +555,7 @@ impl State {
     }
 
     /// Centres the active lyric line in the lyrics viewport.
-    fn center_lyric(&self, tx: &mut Tx) {
+    pub(crate) fn center_lyric(&self, tx: &mut Tx) {
         if let Some(index) = self.lyric_index {
             tx.scroll_center_in_instant("song/lyrics-body", format!("song/lyric/{index}"));
         }

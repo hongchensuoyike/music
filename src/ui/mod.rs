@@ -14,6 +14,7 @@ use crate::theme::{metrics, AppTheme};
 pub mod add;
 pub mod detail;
 pub mod icons;
+pub mod lyrics;
 pub mod music;
 pub mod settings;
 
@@ -83,6 +84,27 @@ pub fn header(
     trailing: Option<El>,
     back: bool,
 ) -> El {
+    let leading = back.then(|| {
+        icon_button(
+            t,
+            icons::back(18.0, t.text),
+            "header/back",
+            crate::t!("common.back"),
+            |s: &mut State| s.back(),
+        )
+    });
+    header_leading(s, t, title, trailing, leading)
+}
+
+/// A header with a caller-drawn leading control: a back arrow on the add page, the down
+/// chevron that collapses a playback page, or none at all.
+pub fn header_leading(
+    s: &State,
+    t: &AppTheme,
+    title: impl Into<String>,
+    trailing: Option<El>,
+    leading: Option<El>,
+) -> El {
     let mut content = row()
         .key("header/content")
         .w_full()
@@ -90,14 +112,8 @@ pub fn header(
         .center_y()
         .gap(metrics::GAP)
         .px(metrics::PAD);
-    if back {
-        content = content.child(icon_button(
-            t,
-            icons::back(18.0, t.text),
-            "header/back",
-            crate::t!("common.back"),
-            |s: &mut State| s.back(),
-        ));
+    if let Some(leading) = leading {
+        content = content.child(leading);
     }
     let title = title.into();
     if title.is_empty() {
@@ -606,11 +622,9 @@ pub fn lighten(color: Color, dark: bool) -> Color {
     }
 }
 
-/// A generated gradient cover tile with the song's initial. The list uses this instead
-/// of decoding every cover; the detail page swaps in the real image once it is loaded.
-pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
-    // A small curated set of gradients instead of a raw hue: every cover reads as a
-    // deliberate piece of artwork rather than muddy HSL.
+/// The two gradient stops of a generated cover tile. A small curated set instead of a raw
+/// hue: every cover reads as a deliberate piece of artwork rather than muddy HSL.
+pub fn cover_colors(song: &Song, dark: bool) -> (Color, Color) {
     const COVERS: [(u32, u32); 8] = [
         (0x4BD68C, 0x0C8358),
         (0x2DD4BF, 0x115E59),
@@ -624,16 +638,27 @@ pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
     let pair = COVERS[(hue_of(&song.id) as usize) % COVERS.len()];
     let mut c1 = rgb(pair.0);
     let mut c2 = rgb(pair.1);
-    if !t.dark {
+    if !dark {
         c1 = c1.mix(Color::WHITE, 0.18);
         c2 = c2.mix(Color::WHITE, 0.10);
     }
-    let initial = song
-        .title
+    (c1, c2)
+}
+
+/// The first letter of a song's title, used as the mark on a generated cover.
+pub fn cover_initial(song: &Song) -> String {
+    song.title
         .chars()
         .find(|c| !c.is_whitespace())
         .map(|c| c.to_uppercase().collect::<String>())
-        .unwrap_or_else(|| "♪".into());
+        .unwrap_or_else(|| "♪".into())
+}
+
+/// A generated gradient cover tile with the song's initial. The list uses this instead
+/// of decoding every cover; the playback pages draw the real image once it is loaded.
+pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
+    let (c1, c2) = cover_colors(song, t.dark);
+    let initial = cover_initial(song);
     canvas_with(move |_, _| {
         Shape::new().rounded_rect_gradient(
             [0.0, 0.0, size, size],

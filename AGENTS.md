@@ -46,6 +46,12 @@ src/tests/        Runtime interaction tests
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place.
+- **Playback pages collapse downwards.** The song page's top-left control is a down chevron
+  that returns to the list (a downward swipe anywhere on the page does the same, while the
+  progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
+  disc; the three-line lyric preview under the title opens the full lyrics page. The lyrics
+  page's down chevron returns to the song page, and both pages carry the same bottom
+  transport.
 - **Playback extras live on the detail page.** The repeat mode (list / one / off, saved in
   `settings.json`) cycles from the transport; the moon pill in the header shows the sleep
   timer's remaining time and opens a 15–90 minute sheet. The timer runs on the app clock, only

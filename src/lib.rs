@@ -45,15 +45,15 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             tx.focus("music/search-input", true);
             true
         }
-        Key::Text(text) if text == " " && s.screen == Screen::Song => {
+        Key::Text(text) if text == " " && matches!(s.screen, Screen::Song | Screen::Lyrics) => {
             s.toggle_play(tx);
             true
         }
-        Key::Left if s.screen == Screen::Song => {
+        Key::Left if matches!(s.screen, Screen::Song | Screen::Lyrics) => {
             s.prev_song(tx);
             true
         }
-        Key::Right if s.screen == Screen::Song => {
+        Key::Right if matches!(s.screen, Screen::Song | Screen::Lyrics) => {
             s.next_song(tx);
             true
         }

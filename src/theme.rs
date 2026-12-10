@@ -26,6 +26,14 @@ pub struct AppTheme {
     /// The app icon's green badge and the white sound wave inside it; the music tab wears it.
     pub logo_bg: Color,
     pub logo_fg: Color,
+    /// The record player on the song page: a dark vinyl disc, its grooves and rim, and the
+    /// silver tonearm. The disc stays dark in both themes, as real black vinyl does.
+    pub vinyl: Color,
+    pub vinyl_light: Color,
+    pub vinyl_edge: Color,
+    pub vinyl_groove: Color,
+    pub metal: Color,
+    pub metal_hi: Color,
     pub shadow: Color,
 }
 
@@ -56,6 +64,12 @@ pub fn theme(dark: bool) -> AppTheme {
             danger_soft: c("#FF7B8A").alpha(0.13),
             logo_bg: c("#34C98A"),
             logo_fg: Color::WHITE,
+            vinyl: c("#16221B"),
+            vinyl_light: c("#31453A"),
+            vinyl_edge: c("#090F0B"),
+            vinyl_groove: Color::WHITE.alpha(0.085),
+            metal: c("#B9C8BE"),
+            metal_hi: Color::WHITE.alpha(0.55),
             shadow: Color::BLACK.alpha(0.55),
         }
     } else {
@@ -80,7 +94,13 @@ pub fn theme(dark: bool) -> AppTheme {
             danger_soft: c("#C3354B").alpha(0.09),
             logo_bg: c("#34C98A"),
             logo_fg: Color::WHITE,
-            shadow: Color::BLACK.alpha(0.10),
+            vinyl: c("#111A15"),
+            vinyl_light: c("#2E3D34"),
+            vinyl_edge: c("#050907"),
+            vinyl_groove: Color::WHITE.alpha(0.06),
+            metal: c("#74837A"),
+            metal_hi: Color::WHITE.alpha(0.65),
+            shadow: Color::BLACK.alpha(0.14),
         }
     }
 }

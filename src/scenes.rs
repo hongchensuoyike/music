@@ -12,7 +12,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music-search", scene_search),
     ("music-playing", scene_playing),
     ("detail", scene_detail),
-    ("detail-hold", scene_detail_hold),
+    ("lyrics", scene_lyrics),
+    ("lyrics-hold", scene_lyrics_hold),
     ("detail-sleep", scene_detail_sleep),
     ("add", scene_add),
     ("settings", scene_settings),
@@ -66,10 +67,16 @@ pub(crate) fn scene_detail(s: &mut State) {
     s.lyric_index = s.lyrics.index_at(s.position_ms);
 }
 
+/// The full lyrics page, opened from the three-line preview on the song page.
+pub(crate) fn scene_lyrics(s: &mut State) {
+    scene_detail(s);
+    s.screen = Screen::Lyrics;
+}
+
 /// The three-second hold after the user scrolls the lyrics: the countdown pill is visible and
 /// playback does not re-centre the active line.
-pub(crate) fn scene_detail_hold(s: &mut State) {
-    scene_detail(s);
+pub(crate) fn scene_lyrics_hold(s: &mut State) {
+    scene_lyrics(s);
     s.playing = true;
     s.clock = 0.0;
     s.lyric_hold_until = crate::model::LYRIC_HOLD_SECS;

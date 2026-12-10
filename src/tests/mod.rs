@@ -85,8 +85,9 @@ fn music_lists_songs_and_opens_the_detail_page() {
 
     tap(&mut r, "song/aurora");
     assert!(r.find("screen/detail").is_some());
-    assert!(r.find("song/top").is_some());
-    assert!(r.find("song/lyrics-body").is_some());
+    assert!(r.find("song/record").is_some());
+    assert!(r.find("song/info").is_some());
+    assert!(r.find("song/lyrics-preview").is_some());
     assert!(r.find("song/controls").is_some());
 
     let [_, _, _, h] = r.presented("song/controls").unwrap().0;
@@ -96,8 +97,143 @@ fn music_lists_songs_and_opens_the_detail_page() {
         "playback bar runs off the window"
     );
 
-    tap(&mut r, "header/back");
+    tap(&mut r, "song/collapse");
     assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_record_sits_between_the_header_and_the_song_text() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [record_x, record_y, record_w, record_h] = r.presented("song/record").unwrap().0;
+    assert!(
+        (record_w - record_h).abs() < 0.5,
+        "the disc is round: {record_w} x {record_h}"
+    );
+    assert!(record_w > 140.0, "the disc is drawn at {record_w} pt");
+    let header_y = r.presented("header").unwrap().0[1];
+    assert!(record_y > header_y, "the disc is below the top bar");
+
+    let [cover_x, cover_y, cover_w, cover_h] = r.presented("song/record/cover").unwrap().0;
+    assert!(
+        cover_x >= record_x && cover_x + cover_w <= record_x + record_w,
+        "the cover stays inside the disc horizontally"
+    );
+    assert!(
+        (cover_w - cover_h).abs() < 0.5,
+        "the label is square: {cover_w} x {cover_h}"
+    );
+    assert!(
+        cover_y > record_y && cover_y + cover_h < record_y + record_h,
+        "the cover sits inside the disc"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(model::lyrics::FIXTURE);
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    state.playing_id = state.selected.clone();
+    let mut r = rt(state);
+
+    // Three preview lines: the current one and its neighbours.
+    assert!(r.find("song/preview/0").is_some());
+    assert!(r.find("song/preview/1").is_some());
+    assert!(r.find("song/preview/2").is_some());
+
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+    assert!(r.find("song/lyrics-body").is_some());
+    assert!(r.find("song/controls").is_some());
+
+    tap(&mut r, "lyrics/collapse");
+    assert!(r.find("screen/detail").is_some());
+    assert!(r.find("song/lyrics-body").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn swiping_down_on_the_song_page_returns_to_the_list() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/record").unwrap().0;
+    let px = x + w / 2.0;
+    let py = y + h / 2.0;
+
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px, py + 60.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px, py + 160.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px, py + 160.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a downward swipe collapses the page"
+    );
+    assert!(r.find("screen/detail").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_lyrics_page_opens_centred_on_the_current_line() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    state.playing_id = state.selected.clone();
+    state.duration_ms = 60_000;
+    state.position_ms = 20_000;
+    state.lyric_index = Some(20);
+    let mut r = rt(state);
+
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+    let [_, vy, _, vh] = r.presented("song/lyrics-body").unwrap().0;
+    let [_, ly, _, lh] = r.presented("song/lyric/20").expect("line 20 is there").0;
+    assert!(
+        (ly + lh / 2.0 - (vy + vh / 2.0)).abs() < 10.0,
+        "the current line should open in the middle: line {}, view {}",
+        ly + lh / 2.0,
+        vy + vh / 2.0
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_down_with_the_mouse_collapses_the_song_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/info").unwrap().0;
+    let px = x + w / 2.0;
+    let py = y + h / 2.0;
+
+    r.pointer_move(px, py);
+    r.pointer_down(px, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_move(px, py + 50.0);
+    r.frame(1.0 / 60.0);
+    r.pointer_move(px, py + 140.0);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(px, py + 140.0);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a drag down collapses the page"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -562,6 +698,8 @@ fn tapping_a_lyric_line_seeks_there_and_centres_it() {
     let (mut state, dir) = fixture();
     state.lyrics = model::lyrics::parse(&long_lyrics(40));
     let mut r = rt(playable(state));
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
 
     // A tap on a visible line jumps playback to its timestamp.
     tap(&mut r, "song/lyric/2");
@@ -590,7 +728,7 @@ fn tapping_a_lyric_line_seeks_there_and_centres_it() {
 #[test]
 fn dragging_the_lyrics_with_the_mouse_scrolls_without_seeking() {
     let (mut state, dir) = fixture();
-    state.screen = Screen::Song;
+    state.screen = Screen::Lyrics;
     state.playing = true;
     state.duration_ms = 900_000;
     state.lyrics = model::lyrics::parse(&long_lyrics(40));
@@ -653,7 +791,7 @@ fn scrolling_the_lyrics_pauses_the_follow_for_three_seconds() {
 #[test]
 fn a_wheel_scroll_starts_the_lyrics_hold_and_shows_the_pill() {
     let (mut state, dir) = fixture();
-    state.screen = Screen::Song;
+    state.screen = Screen::Lyrics;
     state.playing = true;
     state.duration_ms = 900_000;
     state.lyrics = model::lyrics::parse(&long_lyrics(40));
@@ -679,7 +817,7 @@ fn a_wheel_scroll_starts_the_lyrics_hold_and_shows_the_pill() {
 #[test]
 fn swiping_the_lyrics_with_a_finger_starts_the_hold() {
     let (mut state, dir) = fixture();
-    state.screen = Screen::Song;
+    state.screen = Screen::Lyrics;
     state.playing = true;
     state.duration_ms = 900_000;
     state.lyrics = model::lyrics::parse(&long_lyrics(40));
@@ -714,6 +852,7 @@ fn the_lyrics_follow_again_when_the_three_seconds_are_up() {
     let (mut state, dir) = fixture();
     state.lyrics = model::lyrics::parse(&long_lyrics(45));
     let mut r = rt(playable(state));
+    tap(&mut r, "song/lyrics-preview");
     r.state.playing = true;
     r.state.player.as_ref().expect("a player").play();
     r.frame(1.0 / 60.0);

@@ -1,16 +1,28 @@
 use super::*;
-use rune::{col, el, row, text, Drag, Phase, ScrollPos, ScrollSource, Tx};
+use rune::{col, el, row, text, Drag, LineCap, Phase, ScrollPos, ScrollSource, Shape, Tx};
 use rune_kit::{Kit, Loader};
 
 use crate::model::settings::RepeatMode;
-use crate::model::{time_text, State};
+use crate::model::{time_text, Screen, State, PHONE_W};
+
+/// The vinyl disc's largest diameter. It gives way on a short window: the record area is the
+/// one grown block on the page, so everything under it keeps its place.
+const RECORD_MAX: f32 = 268.0;
+/// How far a finger (or the mouse) has to travel down the page before it collapses.
+const SWIPE_DOWN_PT: f32 = 88.0;
 
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
         return screen(
             s,
             "detail",
-            Some(header(s, t, crate::t!("detail.now_playing"), None, true)),
+            Some(header_leading(
+                s,
+                t,
+                crate::t!("detail.now_playing"),
+                None,
+                Some(collapse_button(t, |s| s.back())),
+            )),
             body(vec![empty(
                 t,
                 icons::music(26.0, t.faint),
@@ -35,13 +47,19 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         )
     };
 
-    let top = top_block(s, t, k, song);
-    let lyrics = lyrics_block(s, t);
-    let controls = controls(s, t, k);
+    let page = col()
+        .key("song/page")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(record_area(s, t, song))
+        .child(info_block(s, t, k, song))
+        .child(lyric_preview(s, t));
+
     screen(
         s,
         "detail",
-        Some(header(
+        Some(header_leading(
             s,
             t,
             crate::t!("detail.now_playing"),
@@ -52,16 +70,37 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .child(sleep_button(s, t))
                     .child(trash),
             ),
-            true,
+            Some(collapse_button(t, |s| s.back())),
         )),
-        col()
-            .key("song/page")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(top)
-            .child(lyrics),
-        Some(controls),
+        page,
+        Some(controls(s, t, k)),
+    )
+    // A downward pull anywhere on the page folds it back into the list. A child that drags
+    // for itself (the progress bar) keeps its gesture.
+    .claims_drag_axis(false)
+    .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+        if matches!(d.phase, Phase::Up)
+            && !d.cancelled()
+            && d.dy >= SWIPE_DOWN_PT
+            && d.dy > d.dx.abs()
+        {
+            s.back();
+            tx.instant();
+        }
+    })
+}
+
+/// The down chevron that closes a playback page: the list is always underneath it.
+pub(crate) fn collapse_button<F>(t: &AppTheme, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    icon_button(
+        t,
+        icons::down(19.0, t.text),
+        "song/collapse",
+        crate::t!("detail.collapse"),
+        on,
     )
 }
 
@@ -128,8 +167,190 @@ fn repeat_button(s: &State, t: &AppTheme) -> El {
         .child(glyph)
 }
 
-fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> El {
-    let mut meta = row().gap(metrics::n(3)).center_y();
+/// The record player: a dark vinyl disc with the cover in its label area and a tonearm resting
+/// on the groove while the song plays. The disc grows into whatever room the page leaves it.
+fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
+    let playing = s.playing && s.player.is_some();
+    let theme = *t;
+    let disc = el()
+        .key("song/record")
+        .aspect_fit(1.0)
+        .max_h(RECORD_MAX)
+        .max_w(PHONE_W - 2.0 * metrics::PAD)
+        .radius(RECORD_MAX * 0.5)
+        .shadow(10.0, 30.0, t.shadow)
+        .shape_with(move |[w, h], _| vinyl(w, h, theme))
+        .center()
+        .child(record_cover(song, s.cover_image.as_ref(), t))
+        .child(
+            el().key("song/record/arm")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .origin(0.86, 0.13)
+                .rotate(if playing { 0.0 } else { -0.11 })
+                .shape_with(move |[w, h], _| tonearm(w, h, theme)),
+        );
+
+    row()
+        .key("song/record-area")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .px(metrics::PAD)
+        .center()
+        .child(disc)
+}
+
+/// The cover sits in the middle of the disc like the label of a record. A real cover is a
+/// rounded square (as in most players) so it stays legible; the generated tile keeps the
+/// song's own gradient and initial.
+fn record_cover(song: &crate::model::song::Song, image: Option<&rune::Image>, t: &AppTheme) -> El {
+    let label = crate::tf!("common.cover_of", &[("title", &song.title)]);
+    match image {
+        Some(image) => el()
+            .key("song/record/cover")
+            .w_frac(0.46)
+            .h_frac(0.46)
+            .radius(14.0)
+            .clip_rounded(14.0)
+            .fill(t.surface_2)
+            .role("img")
+            .label(label)
+            .child(
+                el().w_full()
+                    .h_full()
+                    .pixels_fit(image.pixels(), SurfaceFit::Fill),
+            ),
+        None => {
+            let (c1, c2) = cover_colors(song, t.dark);
+            canvas_with(move |[w, h], _| {
+                Shape::new().rounded_rect_gradient(
+                    [0.0, 0.0, w, h],
+                    w.min(h) * 0.14,
+                    ShapeGradient::vertical(c1, c2),
+                )
+            })
+            .key("song/record/cover")
+            .w_frac(0.46)
+            .h_frac(0.46)
+            .radius(14.0)
+            .clip_rounded(14.0)
+            .center()
+            .role("img")
+            .label(label)
+            .child(
+                text(cover_initial(song))
+                    .font(TextStyle::new(30.0, 700.0))
+                    .color(if t.dark {
+                        Color::WHITE.alpha(0.92)
+                    } else {
+                        Color::BLACK.alpha(0.62)
+                    }),
+            )
+        }
+    }
+}
+
+/// The vinyl itself: a radial-gradient disc, concentric grooves and a lit rim.
+fn vinyl(w: f32, h: f32, t: AppTheme) -> Shape {
+    let r = w.min(h) * 0.5;
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    let mut shape = Shape::new().rounded_rect_gradient(
+        [0.0, 0.0, w, h],
+        r,
+        ShapeGradient::radial(
+            [cx, cy],
+            r,
+            [
+                (0.0, t.vinyl_light),
+                (0.42, t.vinyl),
+                (0.86, t.vinyl_edge),
+                (1.0, t.vinyl_edge),
+            ],
+        ),
+    );
+    // Grooves: a few rings just outside the label, spaced so they read at a glance.
+    for step in 0..7 {
+        let radius = r * (0.86 - step as f32 * 0.045);
+        shape = shape.stroke(circle(cx, cy, radius, 96), 1.0, t.vinyl_groove);
+    }
+    // The lit rim and a soft sheen on the upper left.
+    shape = shape.stroke(circle(cx, cy, r - 0.8, 128), 1.6, t.metal.alpha(0.35));
+    shape = shape.stroke(circle(cx, cy, r - 2.6, 128), 1.0, t.vinyl_groove);
+    shape = shape.stroke(
+        arc(cx, cy, r * 0.93, -2.55, -1.95, 40),
+        r * 0.022,
+        t.vinyl_groove,
+    );
+    shape = shape.stroke(
+        arc(cx, cy, r * 0.7, -2.5, -2.0, 30),
+        r * 0.014,
+        t.vinyl_groove,
+    );
+    shape
+}
+
+/// A slim tonearm from the pivot at the upper right, with a counterweight and a head shell.
+fn tonearm(w: f32, h: f32, t: AppTheme) -> Shape {
+    let (px, py) = (w * 0.86, h * 0.13);
+    let (ex, ey) = (w * 0.615, h * 0.365);
+    let mut shape = Shape::new()
+        .line([px, py], [ex, ey], w * 0.019, LineCap::Round, t.metal)
+        .line(
+            [ex, ey],
+            [ex - w * 0.05, ey + h * 0.035],
+            w * 0.034,
+            LineCap::Round,
+            t.metal,
+        )
+        .line(
+            [ex - w * 0.012, ey + h * 0.012],
+            [ex - w * 0.06, ey + h * 0.043],
+            1.4,
+            LineCap::Round,
+            t.metal_hi,
+        )
+        // The pivot cup and its cap.
+        .fill(circle(px, py, w * 0.056, 40), t.metal)
+        .fill(circle(px, py, w * 0.026, 28), t.vinyl_edge)
+        .fill(circle(px, py, w * 0.011, 20), t.metal_hi);
+    // Counterweight on the other side of the pivot.
+    shape = shape.line(
+        [px, py],
+        [px + w * 0.055, py - h * 0.028],
+        w * 0.045,
+        LineCap::Round,
+        t.metal,
+    );
+    shape
+}
+
+fn circle(cx: f32, cy: f32, r: f32, steps: usize) -> Vec<[f32; 2]> {
+    (0..steps)
+        .map(|i| {
+            let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+            [cx + r * a.cos(), cy + r * a.sin()]
+        })
+        .collect()
+}
+
+fn arc(cx: f32, cy: f32, r: f32, from: f32, to: f32, steps: usize) -> Vec<[f32; 2]> {
+    (0..=steps)
+        .map(|i| {
+            let a = from + (to - from) * i as f32 / steps as f32;
+            [cx + r * a.cos(), cy + r * a.sin()]
+        })
+        .collect()
+}
+
+/// Title, artist and the small facts under them.
+fn info_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> El {
+    let mut meta = row()
+        .w_full()
+        .justify_center()
+        .gap(metrics::n(3))
+        .center_y();
     meta = meta.child(
         text(if song.has_lyrics() {
             crate::tf!("detail.lyrics_lines", &[("count", &song.lyrics_lines)])
@@ -147,14 +368,19 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     }
 
     let mut info = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(metrics::n(3))
+        .key("song/info")
+        .w_full()
+        .items_center()
+        .gap(metrics::n(2))
+        .px(metrics::PAD)
+        .pt(metrics::GAP)
+        .pb(metrics::GAP)
         .child(
             text(song.title.clone())
-                .font(rune::TextStyle::new(22.0, 650.0))
+                .font(TextStyle::new(23.0, 650.0))
                 .color(t.text)
                 .w_full()
+                .align(Align::Center)
                 .truncate(),
         )
         .child(
@@ -162,6 +388,7 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
                 .font(BODY)
                 .color(t.muted)
                 .w_full()
+                .align(Align::Center)
                 .truncate(),
         )
         .child(meta);
@@ -169,7 +396,7 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     if s.audio_loading {
         info = info.child(
             row()
-                .gap(metrics::GAP)
+                .gap(metrics::n(5))
                 .center_y()
                 .child(Loader::new().size(14.0).color(t.brand).build(k))
                 .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand)),
@@ -177,26 +404,96 @@ fn top_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) 
     } else if let Some(error) = &s.audio_error {
         info = info.child(error_notice(t, error).key("song/audio-error"));
     } else if !song.cached_audio && s.player.is_none() {
-        info = info.child(notice(t, crate::t!("detail.cloud_hint")).key("song/cloud-hint"));
+        info = info.child(
+            row()
+                .gap(metrics::n(4))
+                .center_y()
+                .child(icons::cloud(14.0, t.faint))
+                .child(
+                    text(crate::t!("detail.cloud_hint"))
+                        .font(TIME)
+                        .color(t.faint)
+                        .truncate(),
+                ),
+        );
+    }
+
+    info
+}
+
+/// The three-line lyric preview. The whole block is the way into the lyrics page, where the
+/// full list scrolls and seeks.
+fn lyric_preview(s: &State, t: &AppTheme) -> El {
+    let mut lines: Vec<El> = Vec::new();
+    if s.lyrics.lines.is_empty() {
+        lines.push(
+            row()
+                .w_full()
+                .h(72.0)
+                .gap(metrics::GAP)
+                .center()
+                .child(icons::lyrics(22.0, t.faint))
+                .child(
+                    text(crate::t!("detail.lyrics_empty_title"))
+                        .font(BODY)
+                        .color(t.muted),
+                ),
+        );
+    } else {
+        let total = s.lyrics.lines.len();
+        let current = s.lyric_index.unwrap_or(0).min(total - 1);
+        let start = current.saturating_sub(1).min(total.saturating_sub(3));
+        for index in start..(start + 3).min(total) {
+            let active = index == current;
+            lines.push(
+                row()
+                    .key(format!("song/preview/{index}"))
+                    .w_full()
+                    .h(26.0)
+                    .center()
+                    .child(
+                        text(s.lyrics.lines[index].text.clone())
+                            .font(TextStyle::new(
+                                if active { 16.5 } else { 14.5 },
+                                if active { 600.0 } else { 450.0 },
+                            ))
+                            .color(if active { t.brand } else { t.muted })
+                            .w_full()
+                            .align(Align::Center)
+                            .truncate(),
+                    ),
+            );
+        }
     }
 
     col()
-        .key("song/top")
+        .key("song/lyrics-preview")
+        .role("button")
+        .label(crate::t!("detail.lyrics_open"))
+        .focusable(true)
         .w_full()
-        .px(metrics::PAD)
-        .pt(metrics::GAP)
-        .pb(metrics::GAP)
-        .gap(metrics::GAP)
-        .child(
-            row()
-                .w_full()
-                .gap(metrics::GAP)
-                .child(cover_image(song, s.cover_image.as_ref(), 116.0, t))
-                .child(info),
-        )
+        .gap(metrics::n(1))
+        .py(metrics::n(5))
+        .px(metrics::GAP)
+        .mx(metrics::PAD)
+        .mb(metrics::GAP)
+        .radius(16.0)
+        .fill(t.surface)
+        .border(1.0, t.line)
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.screen = Screen::Lyrics;
+            s.center_lyric(tx);
+            tx.instant();
+        })
+        .children(lines)
 }
 
-fn lyrics_block(s: &State, t: &AppTheme) -> El {
+/// The full, scrolling lyrics. It keeps the viewport's key so seeking and the follow-hold
+/// work exactly as they did when this list lived on the song page.
+pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
     let mut children: Vec<El> = Vec::new();
     if s.lyrics.is_empty() {
         children.push(
@@ -236,7 +533,7 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
             children.push(
                 row_line.child(
                     text(line.text.clone())
-                        .font(rune::TextStyle::new(
+                        .font(TextStyle::new(
                             if active { 18.0 } else { 15.5 },
                             if active { 620.0 } else { 450.0 },
                         ))
@@ -349,7 +646,7 @@ fn lyrics_block(s: &State, t: &AppTheme) -> El {
     area
 }
 
-fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     let duration = s.duration_ms.max(1) as f32;
     let fraction = (s.position_ms as f32 / duration).clamp(0.0, 1.0);
     let playing = s.playing && s.player.is_some();

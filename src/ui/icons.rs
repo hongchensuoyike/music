@@ -13,6 +13,11 @@ pub fn back(size: f32, c: Color) -> El {
     glyph(&BACK, size, c)
 }
 
+/// The way out of a playback page that slides back down into the list below it.
+pub fn down(size: f32, c: Color) -> El {
+    glyph(&DOWN, size, c)
+}
+
 pub fn chevron(size: f32, c: Color) -> El {
     glyph(&CHEVRON, size, c)
 }
@@ -153,6 +158,12 @@ static BACK: Icon = Icon {
     name: "music-back",
     view: 24.0,
     body: r#"<path d="M14.6 5.4 8 12l6.6 6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static DOWN: Icon = Icon {
+    name: "music-down",
+    view: 24.0,
+    body: r#"<path d="M6 9.4 12 15.4 18 9.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static CHEVRON: Icon = Icon {
