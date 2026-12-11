@@ -183,10 +183,14 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let playing = s.playing_id.as_deref() == Some(song.id.as_str()) && s.player.is_some();
     // The cover follows the row: the row's padding (10 pt on each side) leaves the rest for
-    // the artwork. At the default 72 pt row that is the familiar 52 pt tile.
+    // the artwork. At the default 72 pt row that is the familiar 52 pt tile. Both text
+    // columns span exactly that tile: the title and the duration start on its top edge, the
+    // artist and the local/cloud state end on its bottom edge, so the row reads as artwork
+    // with two lines framing it rather than a table of centred cells.
     let row_h = s.settings.row_h as f32;
     let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
+    let key = |part: &str| format!("song/{}/{part}", song.id);
     let label = crate::tf!(
         "music.row_label",
         &[("title", &song.title), ("artist", &song.subtitle())]
@@ -198,6 +202,7 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .focusable(true)
         .w_full()
         .min_h(row_h)
+        .items_end()
         .gap(metrics::n(5))
         .padding(metrics::n(5))
         .radius(16.0)
@@ -207,20 +212,23 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .press(t.line)
         .motion(rune::tok::motion::SNAPPY)
         .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
-        .child(cover_tile(song, cover, t))
+        .child(cover_tile(song, cover, t).key(key("cover")))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(metrics::n(1))
+                .min_h(cover)
+                .justify_between()
                 .child(
                     text(song.title.clone())
+                        .key(key("title"))
                         .font(HEADING)
                         .color(if playing { t.brand } else { t.text })
                         .truncate(),
                 )
                 .child(
                     text(song.subtitle())
+                        .key(key("artist"))
                         .font(CAPTION)
                         .color(t.muted)
                         .truncate(),
@@ -229,9 +237,15 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .child(
             col()
                 .items_end()
-                .gap(metrics::n(1))
-                .child(text(song.duration_text()).font(TIME).color(t.muted))
-                .child(availability(song, t)),
+                .min_h(cover)
+                .justify_between()
+                .child(
+                    text(song.duration_text())
+                        .key(key("time"))
+                        .font(TIME)
+                        .color(t.muted),
+                )
+                .child(availability(song, t).key(key("state"))),
         )
 }
 

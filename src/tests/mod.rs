@@ -115,6 +115,40 @@ fn music_lists_songs_and_opens_the_detail_page() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The row's two text lines frame the artwork: the song title and the duration start at the
+/// cover's top edge, the artist and the local/cloud state end on its bottom edge, so both
+/// side columns read as header/subtitle pairs instead of centred cells beside a picture.
+#[test]
+fn the_song_row_frames_the_cover_with_its_two_lines() {
+    let (state, dir) = fixture();
+    let r = rt(state);
+    let [_, cover_y, _, cover_h] = r.presented("song/aurora/cover").unwrap().0;
+    let top = cover_y;
+    let bottom = cover_y + cover_h;
+    for key in ["song/aurora/title", "song/aurora/time"] {
+        let [_, y, _, _] = r
+            .presented(key)
+            .unwrap_or_else(|| panic!("no element {key}"))
+            .0;
+        assert!(
+            (y - top).abs() < 0.5,
+            "{key} starts at {y} pt, the cover at {top} pt"
+        );
+    }
+    for key in ["song/aurora/artist", "song/aurora/state"] {
+        let [_, y, _, h] = r
+            .presented(key)
+            .unwrap_or_else(|| panic!("no element {key}"))
+            .0;
+        assert!(
+            (y + h - bottom).abs() < 0.5,
+            "{key} ends at {} pt, the cover at {bottom} pt",
+            y + h
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A finished load leaves the audio on disk, so the cache facts must flip here: the list
 /// said "cloud" until the next launch even when the song had just been downloaded.
 #[test]
