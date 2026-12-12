@@ -5,8 +5,8 @@
 ## 截图
 
 <table>
-<tr><td align="center"><img src="docs/screenshots/music.png" width="200"><br><sub>音乐列表</sub></td><td align="center"><img src="docs/screenshots/detail.png" width="200"><br><sub>播放</sub></td><td align="center"><img src="docs/screenshots/lyrics.png" width="200"><br><sub>歌词</sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/add.png" width="200"><br><sub>添加</sub></td><td align="center"><img src="docs/screenshots/settings.png" width="200"><br><sub>设置</sub></td><td></td></tr>
+<tr><td align="center"><img src="docs/screenshots/list.png" width="200"><br><sub>音乐列表</sub></td><td align="center"><img src="docs/screenshots/player.png" width="200"><br><sub>播放</sub></td><td align="center"><img src="docs/screenshots/lyrics-page.png" width="200"><br><sub>歌词</sub></td></tr>
+<tr><td align="center"><img src="docs/screenshots/upload.png" width="200"><br><sub>添加</sub></td><td align="center"><img src="docs/screenshots/settings-r2.png" width="200"><br><sub>设置</sub></td><td></td></tr>
 </table>
 
 需要 Rust 工具链和同级目录的 Rune checkout（`../rune`）：`cargo run` 开窗口，`cargo test` 跑测试。
