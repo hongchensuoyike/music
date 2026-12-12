@@ -142,7 +142,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     }
 
-    let visible = s.visible_songs();
+    let visible = s.visible_rows();
     if visible.is_empty() {
         blocks.push(if s.search.text.trim().is_empty() {
             empty(
@@ -167,7 +167,11 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .key("music/list")
                 .w_full()
                 .gap(metrics::n(4))
-                .children(visible.into_iter().map(|song| song_row(s, t, song))),
+                .children(
+                    visible.into_iter().map(|(song, lyric)| {
+                        song_row(s, t, song, lyric.map(|hit| hit.text.as_str()))
+                    }),
+                ),
         );
     }
 
@@ -180,7 +184,10 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     screen(s, "music", Some(header), body(blocks), Some(footer))
 }
 
-fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
+/// One list row. `lyric` is the line that matched the query when the hit came from the
+/// lyrics: the row then shows those words instead of the artist, so the reason for the match
+/// is on screen.
+fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Option<&str>) -> El {
     let playing = s.playing_id.as_deref() == Some(song.id.as_str()) && s.player.is_some();
     // The cover follows the row: the row's padding (10 pt on each side) leaves the rest for
     // the artwork. At the default 72 pt row that is the familiar 52 pt tile. Both text
@@ -191,10 +198,16 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
     let key = |part: &str| format!("song/{}/{part}", song.id);
-    let label = crate::tf!(
-        "music.row_label",
-        &[("title", &song.title), ("artist", &song.subtitle())]
-    );
+    let label = match lyric {
+        Some(line) => crate::tf!(
+            "music.row_label_lyric",
+            &[("title", &song.title), ("line", &line.to_string())]
+        ),
+        None => crate::tf!(
+            "music.row_label",
+            &[("title", &song.title), ("artist", &song.subtitle())]
+        ),
+    };
     row()
         .key(format!("song/{}", song.id))
         .role("button")
@@ -226,13 +239,28 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                         .color(if playing { t.brand } else { t.text })
                         .truncate(),
                 )
-                .child(
-                    text(song.subtitle())
+                .child(match lyric {
+                    Some(line) => row()
+                        .key(key("lyric"))
+                        .gap(metrics::n(4))
+                        .center_y()
+                        .w_full()
+                        .min_w(0.0)
+                        .child(icons::lyrics(11.0, t.faint))
+                        .child(
+                            text(line.to_string())
+                                .font(CAPTION)
+                                .color(t.muted)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate(),
+                        ),
+                    None => text(song.subtitle())
                         .key(key("artist"))
                         .font(CAPTION)
                         .color(t.muted)
                         .truncate(),
-                ),
+                }),
         )
         .child(
             col()

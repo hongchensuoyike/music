@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, TextEdit, Tx, Waker};
 
 use super::lyrics::{self, Lyrics};
+use super::search::{self, LyricHit, SearchIndex};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
@@ -150,6 +151,15 @@ pub struct State {
     pub selected: Option<String>,
     pub search: TextEdit,
     pub search_open: bool,
+    /// Folded lyrics of everything cached, so a query can reach the words and not just the
+    /// title. Rebuilt from the cache whenever it changes; never persisted.
+    pub index: SearchIndex,
+    pub index_dirty: bool,
+    /// The lyrics prefetch round in flight, and the songs whose object is missing from R2
+    /// (they are not asked for again this session).
+    pub prefetch_active: bool,
+    pub prefetch_failed: std::collections::HashSet<String>,
+    pub prefetch_latest: Latest<Result<cloud::Prefetched, String>>,
     pub add: AddDraft,
     pub edit: EditDraft,
     pub lyrics_edit: LyricsDraft,
@@ -295,6 +305,11 @@ impl State {
             selected: None,
             search: TextEdit::new(""),
             search_open: false,
+            index: SearchIndex::default(),
+            index_dirty: true,
+            prefetch_active: false,
+            prefetch_failed: Default::default(),
+            prefetch_latest: Latest::default(),
             add: AddDraft::default(),
             edit: EditDraft::default(),
             lyrics_edit: LyricsDraft::default(),
@@ -411,17 +426,22 @@ impl State {
             })
     }
 
-    pub fn visible_songs(&self) -> Vec<&Song> {
+    /// The list rows a query leaves: the song, and the lyric line that matched when the hit
+    /// came from the lyrics rather than from the title, artist or album.
+    pub fn visible_rows(&self) -> Vec<(&Song, Option<&LyricHit>)> {
         let query = self.search.text.trim().to_lowercase();
         if query.is_empty() {
-            return self.songs.iter().collect();
+            return self.songs.iter().map(|song| (song, None)).collect();
         }
         self.songs
             .iter()
-            .filter(|song| {
-                song.title.to_lowercase().contains(&query)
-                    || song.artist.to_lowercase().contains(&query)
-                    || song.album.to_lowercase().contains(&query)
+            .filter_map(|song| {
+                if search::fields_match(song, &query) {
+                    return Some((song, None));
+                }
+                self.index
+                    .lyric(&song.id, &query)
+                    .map(|hit| (song, Some(hit)))
             })
             .collect()
     }
@@ -622,6 +642,9 @@ impl State {
         self.edit_latest.cancel();
         self.lyrics_latest.cancel();
         self.recover_latest.cancel();
+        self.prefetch_latest.cancel();
+        self.prefetch_active = false;
+        self.prefetch_failed.clear();
         self.add.uploading = false;
         self.edit.saving = false;
         self.lyrics_edit.saving = false;
@@ -1054,6 +1077,35 @@ impl State {
         self.cache_files = files;
         self.cache_dirs = dirs;
         cache::scan_cache(&self.cache_root, &mut self.songs);
+        // The cache is the index's only input, so every refresh makes it stale.
+        self.index_dirty = true;
+    }
+
+    /// Starts a lyrics prefetch round when some song still has no text on this device.
+    fn start_prefetch(&mut self) {
+        if self.prefetch_active || !self.settings.is_configured() {
+            return;
+        }
+        const BATCH: usize = 64;
+        let pending: Vec<Song> = self
+            .songs
+            .iter()
+            .filter(|song| {
+                song.has_lyrics() && !song.cached_lyrics && !self.prefetch_failed.contains(&song.id)
+            })
+            .take(BATCH)
+            .cloned()
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+        self.prefetch_active = true;
+        let job = cloud::PrefetchJob {
+            songs: pending,
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+        };
+        self.prefetch_latest.request(job, cloud::prefetch_lyrics);
     }
 
     pub fn clear_cache(&mut self, tx: &mut Tx) {
@@ -1318,6 +1370,28 @@ impl State {
             }
         }
 
+        if self.index_dirty {
+            self.index.rebuild(&self.songs, &self.cache_root);
+            self.index_dirty = false;
+            changed = true;
+        }
+
+        if let Some(result) = self.prefetch_latest.take() {
+            changed = true;
+            self.prefetch_active = false;
+            if let Ok(prefetched) = result {
+                let fetched = prefetched.fetched;
+                // A song whose object is missing from R2 is not asked for again this run.
+                self.prefetch_failed.extend(prefetched.failed);
+                self.refresh_cache_stats();
+                // Only another round when this one brought something home; otherwise the
+                // remaining entries are the ones the bucket does not have.
+                if fetched > 0 {
+                    self.start_prefetch();
+                }
+            }
+        }
+
         if let Some(result) = self.sync_latest.take() {
             changed = true;
             match result {
@@ -1336,6 +1410,9 @@ impl State {
                         created_library: report.created_library,
                     };
                     self.last_sync_ms = super::now_ms();
+                    // A fresh manifest may name lyrics that were missing before.
+                    self.prefetch_failed.clear();
+                    self.start_prefetch();
                     if let Some(id) = &self.playing_id {
                         if !self.songs.iter().any(|s| &s.id == id) {
                             self.stop_audio();

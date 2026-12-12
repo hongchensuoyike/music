@@ -96,6 +96,17 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   a lost update; never rebuild the library by deleting entries the manifest still has.
 - **All network and decode work is off the UI thread** (`Latest` + `poll`). `view` is pure: no I/O,
   no locks, no sleeps.
+- **Search is a memory index, never a store.** `model::search` folds the cached `.lrc` files into a
+  `SearchIndex` that `poll` rebuilds whenever the cache changes (`refresh_cache_stats` marks it
+  dirty); it is never persisted, so losing it costs one rebuild. Title/artist/album match straight
+  off the song; only lyrics are indexed. A lyric hit shows that line in the list row
+  (`music.row_label_lyric`), so the reason for the match is visible. Chinese has no spaces, so the
+  match is a folded substring test — the same answer a trigram FTS would give.
+- **Lyrics prefetch covers the library, not the played songs.** After a successful refresh, a
+  `prefetch_lyrics` round pulls up to 64 missing `.lrc` objects (text only, never audio or cover) and
+  reports the ids whose object is gone from R2 so they are not asked for again. Other rounds only
+  follow a round that brought something home: a library whose lyrics are really missing must not
+  spin.
 - **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
   offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
 - **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,

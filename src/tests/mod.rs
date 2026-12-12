@@ -1284,3 +1284,41 @@ fn clearing_the_lyrics_asks_before_it_writes() {
         .is_some_and(|song| song.has_lyrics()));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A query reaches the words of a song, not just its title: the row then shows the matched
+/// lyric line instead of the artist.
+#[test]
+fn search_reaches_the_lyrics_and_shows_the_line() {
+    let (state, dir) = fixture();
+    std::fs::create_dir_all(dir.join("cache/aurora")).unwrap();
+    std::fs::write(dir.join("cache/aurora/lyrics.lrc"), model::lyrics::FIXTURE).unwrap();
+    let mut r = rt(state);
+
+    tap(&mut r, "music/search");
+    r.paste("quiet harbour");
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("song/aurora").is_some(),
+        "a lyric line finds its song"
+    );
+    assert!(r.find("song/harbor").is_none());
+    assert!(
+        r.find("song/aurora/lyric").is_some(),
+        "the row shows the line that matched"
+    );
+    assert!(r.find("song/aurora/artist").is_none());
+
+    // The title still matches on the same index.
+    tap(&mut r, "music/search-clear");
+    r.paste("harbor lights");
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("song/harbor").is_some());
+    assert!(
+        r.find("song/harbor/lyric").is_none(),
+        "harbor has no lyrics"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

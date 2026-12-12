@@ -81,6 +81,20 @@ pub struct Recovered {
     pub added: usize,
 }
 
+/// Pulls lyrics for songs whose text is not on this device yet. Only `.lrc` objects are
+/// fetched: the audio and cover still download on play.
+pub struct PrefetchJob {
+    pub songs: Vec<Song>,
+    pub settings: Settings,
+    pub cache_root: PathBuf,
+}
+
+pub struct Prefetched {
+    pub fetched: usize,
+    /// Songs whose lyrics object is gone from R2; the caller stops asking for them.
+    pub failed: Vec<String>,
+}
+
 pub struct LoadJob {
     pub song: Song,
     pub settings: Settings,
@@ -581,6 +595,41 @@ pub fn edit_lyrics(job: LyricsEditJob) -> Result<Song, String> {
     cache::save_library(&job.library_path, &library)?;
     cache::save_etag(&job.etag_path, version.as_deref())?;
     Ok(song)
+}
+
+/// Downloads the lyrics for songs that do not have them locally, one object at a time.
+///
+/// The text is a few KB a song, so covering a whole library costs less than one cover image.
+/// A failure is reported per song so a manifest entry pointing at a missing object cannot
+/// keep a prefetch round retrying forever.
+pub fn prefetch_lyrics(job: PrefetchJob) -> Result<Prefetched, String> {
+    let settings = normalize(job.settings)?;
+    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
+    let mut fetched = 0;
+    let mut failed = Vec::new();
+    for song in &job.songs {
+        if !song.has_lyrics() {
+            continue;
+        }
+        let path = song.lyrics_path_in(&job.cache_root);
+        if path.is_file() {
+            continue;
+        }
+        match client.get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES) {
+            Ok(Some(bytes)) => {
+                let dir = song.dir_in(&job.cache_root);
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
+                cache::write_atomic(&path, &bytes)?;
+                fetched += 1;
+            }
+            Ok(None) => failed.push(song.id.clone()),
+            // A network or credential failure is not this song's fault: end the round and
+            // leave the rest for the next one.
+            Err(error) => return Err(err(error)),
+        }
+    }
+    Ok(Prefetched { fetched, failed })
 }
 
 /// Adds a manifest entry for every song object in the bucket that the manifest lost. The

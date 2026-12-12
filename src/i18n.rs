@@ -67,7 +67,10 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     // Music list.
     ("music.search", ["Search", "搜索"]),
     ("music.search_clear", ["Clear search", "清除搜索"]),
-    ("music.search_placeholder", ["Search songs or artists", "搜索歌曲或艺术家"]),
+    (
+        "music.search_placeholder",
+        ["Search songs, artists or lyrics", "搜索歌曲、艺术家或歌词"],
+    ),
     ("music.add", ["Add music", "添加音乐"]),
     ("music.connect", ["Connect Cloudflare R2", "连接 Cloudflare R2"]),
     (
@@ -84,11 +87,21 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ],
     ),
     ("music.no_match_title", ["No results", "没有找到"]),
-    ("music.no_match_message", ["Try another title or artist.", "换一个歌名或艺术家试试。"]),
+    (
+        "music.no_match_message",
+        [
+            "Try another title, artist or lyric.",
+            "换一个歌名、艺术家或歌词片段试试。",
+        ],
+    ),
     ("music.row_cached", ["Local", "本地"]),
     ("music.row_cloud", ["Cloud", "云端"]),
     ("music.mini_playing", ["Playing {{title}}", "正在播放 {{title}}"]),
     ("music.row_label", ["{{title}}, {{artist}}", "{{title}}，{{artist}}"]),
+    (
+        "music.row_label_lyric",
+        ["{{title}}, lyric: {{line}}", "{{title}}，歌词：{{line}}"],
+    ),
     // Detail page.
     ("detail.now_playing", ["Now playing", "正在播放"]),
     ("detail.empty_title", ["Nothing playing", "没有正在播放的歌"]),
@@ -266,6 +279,13 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     (
         "settings.cache_count",
         ["{{songs}} songs · {{files}} files", "{{songs}} 首 · {{files}} 个文件"],
+    ),
+    (
+        "settings.lyrics_indexed",
+        [
+            "{{count}} songs can be found by their lyrics",
+            "{{count}} 首歌可以按歌词搜索",
+        ],
     ),
     ("settings.clear_cache", ["Clear local cache", "清空本地缓存"]),
     ("settings.about", ["About", "关于"]),

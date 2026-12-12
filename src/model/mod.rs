@@ -1,6 +1,7 @@
 //! Pure application model: screens, library metadata, settings and playback state.
 
 pub mod lyrics;
+pub mod search;
 pub mod settings;
 pub mod song;
 pub mod timer;

@@ -133,6 +133,16 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     ),
             )
             .child(
+                text(crate::tf!(
+                    "settings.lyrics_indexed",
+                    &[("count", &s.index.songs)]
+                ))
+                .font(CAPTION)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+            )
+            .child(
                 text(crate::t!("settings.cache_hint"))
                     .font(CAPTION)
                     .color(t.muted)

@@ -10,6 +10,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music", scene_music),
     ("music-empty", scene_empty),
     ("music-search", scene_search),
+    ("music-search-lyrics", scene_search_lyrics),
     ("music-playing", scene_playing),
     ("detail", scene_detail),
     ("lyrics", scene_lyrics),
@@ -38,6 +39,22 @@ pub(crate) fn scene_search(s: &mut State) {
     scene_music(s);
     s.search_open = true;
     s.search = TextEdit::new("aurora");
+}
+
+/// A search that matched a lyric line rather than a title: the row shows the line.
+pub(crate) fn scene_search_lyrics(s: &mut State) {
+    scene_music(s);
+    s.search_open = true;
+    s.search = TextEdit::new("quiet harbour");
+    let lines: Vec<String> = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE)
+        .lines
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    s.index.set_lines("aurora", &lines);
+    // Nothing to read from a fixture cache: keep these lines instead of letting the first
+    // poll rebuild the index from an empty directory.
+    s.index_dirty = false;
 }
 
 pub(crate) fn scene_playing(s: &mut State) {
