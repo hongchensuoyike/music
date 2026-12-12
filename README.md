@@ -12,3 +12,9 @@
 <tr><td align="center"><img src="docs/screenshots/list.png" width="200"><br><sub>音乐列表</sub></td><td align="center"><img src="docs/screenshots/player.png" width="200"><br><sub>播放</sub></td><td align="center"><img src="docs/screenshots/lyrics-page.png" width="200"><br><sub>歌词</sub></td></tr>
 <tr><td align="center"><img src="docs/screenshots/upload.png" width="200"><br><sub>添加</sub></td><td align="center"><img src="docs/screenshots/settings-r2.png" width="200"><br><sub>设置</sub></td><td></td></tr>
 </table>
+
+## 许可证
+
+MIT 协议，全文见 [`LICENSE`](LICENSE)。
+
+软件按「原样」提供，不附带任何明示或默示的担保；使用或无法使用本软件造成的任何后果（包括数据丢失、曲库损坏、设备故障）由使用者自行承担。项目中附带的第三方字体遵循各自许可，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
