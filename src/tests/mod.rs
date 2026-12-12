@@ -1487,16 +1487,15 @@ fn the_playing_record_asks_for_the_next_display_frame() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The arm rests upright: paused, it hangs straight down from its pivot with the head shell
-/// pointing at the floor instead of lying askew across the record, and playing turns it back
-/// onto the label. The rest angle comes from the artwork's own arm direction, so redrawing the
-/// arm keeps the pose vertical.
+/// The arm is a cue arm, not a gate. Its whole travel is a few degrees, and playing lowers the
+/// stylus onto the last groove: just inside the cover's edge, where a record ends. Paused, that
+/// same few degrees lift it and it hangs down the record's right side, clear of the artwork.
 #[test]
-fn the_tonearm_hangs_vertically_when_paused() {
+fn the_tonearm_cues_onto_the_cover_edge() {
     let (state, dir) = fixture();
     let mut r = rt(playable(state));
     // Read the authored arm angle directly: the poll would stop a headless silent player and
-    // re-park the arm before the spring lands.
+    // re-park the arm before the cue lands.
     r.poll = None;
     let arm = |r: &Runtime<State>| {
         r.presented_pose("song/record/arm")
@@ -1504,33 +1503,67 @@ fn the_tonearm_hangs_vertically_when_paused() {
             .rotation()
     };
     let parked = arm(&r);
-    let upright = crate::ui::detail::parked_arm_angle();
+    let rest = crate::model::CUE_REST;
     assert!(
-        (parked - upright).abs() < 1e-3,
-        "a paused record stands the arm upright ({parked} rad, want {upright})"
+        (parked - rest).abs() < 1e-3,
+        "a paused record lifts the arm ({parked} rad, want {rest})"
     );
-    // Upright is straight down the screen; the authored arm leaves the pivot at about 136°.
+    // A cue lever moves the arm a hand's width, not half a right angle: the stylus travels a
+    // tenth of the disc instead of a quarter, so it reads as a mechanism rather than a switch.
     assert!(
-        (upright + 0.81).abs() < 0.05,
+        rest.abs() > 0.15 && rest.abs() < 0.4,
         "the rest pose turns the arm by {} rad",
-        upright
+        rest
+    );
+    // Playing, the stylus sits on the groove just inside the label's edge, not in the middle
+    // of the cover.
+    let radius = crate::ui::detail::stylus_radius();
+    let label = crate::ui::detail::LABEL_DIAMETER * 0.5;
+    assert!(
+        radius < label && radius > label - 0.06,
+        "the stylus lands at {radius} of the disc, want just inside the cover's edge at {label}"
     );
 
-    r.update(|s, _| s.playing = true);
+    // A cue lever is carried, not snapped: half a second into playback the arm has only eased
+    // off its rest pose, and the swing takes a second and a half to carry it onto the groove.
+    // A spring would be most of the way there by now.
+    let mut tx = rune::Tx::default();
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+    r.state.poll(0.0, &mut tx);
     r.frame(0.0);
-    r.settle_all();
+    r.state.poll(0.5, &mut tx);
+    r.frame(0.0);
+    let early = arm(&r);
+    assert!(
+        early > parked * 0.9 && early < parked * 0.6,
+        "the cue is carried, not snapped: {early} rad half a second in"
+    );
+
+    r.state.poll(1.6, &mut tx);
+    r.frame(0.0);
     assert!(
         arm(&r).abs() < 1e-3,
         "playing lowers the stylus onto the record ({})",
         arm(&r)
     );
 
-    r.update(|s, _| s.playing = false);
+    // Pausing lifts it over the same slow swing and leaves it at rest.
+    r.state.playing = false;
+    r.state.poll(2.0, &mut tx);
     r.frame(0.0);
-    r.settle_all();
+    r.state.poll(2.5, &mut tx);
+    r.frame(0.0);
+    let lifting = arm(&r);
+    assert!(
+        lifting > parked * 0.6 && lifting < -0.02,
+        "the arm lifts slowly off the record ({lifting} rad)"
+    );
+    r.state.poll(3.6, &mut tx);
+    r.frame(0.0);
     assert!(
         (arm(&r) - parked).abs() < 1e-3,
-        "pausing stands the arm upright again ({})",
+        "pausing lifts the arm back to its rest pose ({})",
         arm(&r)
     );
     let _ = std::fs::remove_dir_all(dir);

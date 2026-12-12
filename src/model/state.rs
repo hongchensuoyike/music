@@ -8,7 +8,7 @@ use super::search::{self, LyricHit, SearchIndex};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::{LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_TURN_SECS};
+use super::{CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_TURN_SECS};
 use crate::cache;
 use crate::cloud;
 
@@ -223,6 +223,14 @@ pub struct State {
     pub record_angle: Live<f32>,
     /// The app clock of the last turn step. Negative before the first poll.
     pub record_spun_at: f64,
+    /// The tonearm's angle in radians, carried between its rest pose and the groove on the app
+    /// clock like the disc's turn. The cue is a lever: it eases off and settles over a second
+    /// and a half instead of snapping with the button.
+    pub cue_angle: Live<f32>,
+    /// Where the current cue swing started, where it is headed and when it started.
+    pub cue_from: f32,
+    pub cue_to: f32,
+    pub cue_started_at: f64,
     /// The lyrics viewport's scroll offset and a counter of user-driven scrolls (wheel, touch
     /// pan, momentum). The view's scroll observer writes them; poll reads them.
     pub lyric_scroll_y: Live<f32>,
@@ -370,6 +378,10 @@ impl State {
             clock: 0.0,
             record_angle: Live::new(0.0),
             record_spun_at: -1.0,
+            cue_angle: Live::new(CUE_REST),
+            cue_from: CUE_REST,
+            cue_to: CUE_REST,
+            cue_started_at: 0.0,
             lyric_scroll_y: Live::new(0.0),
             lyric_scroll_events: Live::new(0.0),
             lyric_scroll_seen: 0.0,
@@ -1796,6 +1808,38 @@ impl State {
             }
         } else {
             self.record_spun_at = clock;
+        }
+
+        // The cue arm answers playback with its own pace. The rest pose is a few degrees off
+        // the groove, and a lever carries the arm between them: it eases off its rest, moves
+        // at nearly one pace and settles, all on the app clock, so the swing is the same at
+        // any frame rate. A page that does not draw the arm lands the pose at once instead.
+        let want = if self.playing && self.player.is_some() {
+            0.0
+        } else {
+            CUE_REST
+        };
+        if self.screen != Screen::Song {
+            self.cue_from = want;
+            self.cue_to = want;
+            self.cue_angle.set(want);
+        } else {
+            if self.cue_to != want {
+                self.cue_from = self.cue_angle.get();
+                self.cue_to = want;
+                self.cue_started_at = clock;
+            }
+            if self.cue_angle.get() != want {
+                let t = ((clock - self.cue_started_at) / CUE_SECS).clamp(0.0, 1.0) as f32;
+                let carried = t * t * (3.0 - 2.0 * t);
+                self.cue_angle
+                    .set(self.cue_from + (want - self.cue_from) * carried);
+                if t < 1.0 {
+                    // Display-rate frames, exactly like the disc: the arm is a moving part,
+                    // not a value that can be scheduled at 60 Hz beside the display link.
+                    tx.wake_after(std::time::Duration::ZERO);
+                }
+            }
         }
 
         // A song's rows are drawn again for it, and each reports where it was drawn: the run

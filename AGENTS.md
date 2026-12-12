@@ -71,8 +71,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   cover inside a drawn vinyl
   disc — the label is the disc's innermost circle, the cover clipped round at that groove's
   diameter (a square's short side spans the circle; never a stamp floating in the middle), and
-  the drawn cassette label takes the same circle. Paused, the tonearm hangs straight down from
-  its pivot: its rest pose turns the authored arm upright, and playing swings it onto the label.
+  the drawn cassette label takes the same circle. The tonearm is a cue arm: a chrome bearing
+  with its counterweight, a slim tube and an offset head shell whose stylus lands just inside
+  the cover's edge, never in the middle of it. Its travel is a lever's few degrees (`CUE_REST`),
+  and it is carried between the rest pose and the groove on the app clock (`CUE_SECS`, smoothstep
+  in `poll`, the same display-rate frames as the disc), so play and pause move the arm slowly
+  instead of snapping it.
   The three-line lyric preview under the title opens the full lyrics page. The lyrics
   page's down chevron returns to the song page, and both pages carry the same bottom
   transport. The disc turns 24 s/rev while playing and holds its angle when paused; the model

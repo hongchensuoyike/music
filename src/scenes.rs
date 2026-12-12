@@ -13,6 +13,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music-search-lyrics", scene_search_lyrics),
     ("music-playing", scene_playing),
     ("detail", scene_detail),
+    ("detail-playing", scene_detail_playing),
     ("lyrics", scene_lyrics),
     ("lyrics-hold", scene_lyrics_hold),
     ("detail-sleep", scene_detail_sleep),
@@ -84,6 +85,26 @@ pub(crate) fn scene_detail(s: &mut State) {
     s.position_ms = 16_000;
     s.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
     s.lyric_index = s.lyrics.index_at(s.position_ms);
+}
+
+/// The same page with the record turning: the arm is down on the groove, so a snapshot shows
+/// the pose the arm spends most of its time in.
+pub(crate) fn scene_detail_playing(s: &mut State) {
+    scene_detail(s);
+    s.playing = true;
+    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
+        .expect("a one-second silent clip");
+    if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
+        player.set_volume(0.0);
+        // Playing for real, so the poll keeps the state and the arm comes down onto the
+        // record; a silent clip keeps the snapshot quiet.
+        player.play();
+        s.player = Some(player);
+    }
+    // The snapshot starts where the cue has already landed: the arm is on the groove.
+    s.cue_angle.set(0.0);
+    s.cue_from = 0.0;
+    s.cue_to = 0.0;
 }
 
 /// The full lyrics page, opened from the three-line preview on the song page.

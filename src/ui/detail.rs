@@ -10,11 +10,17 @@ use crate::model::{time_text, Screen, State, PHONE_W};
 /// The vinyl disc's largest diameter. It gives way on a short window: the record area is the
 /// one grown block on the page, so everything under it keeps its place.
 const RECORD_MAX: f32 = 268.0;
-/// Where the tonearm is drawn: a pivot at the upper right, the elbow over the label. The
-/// arm's own direction is what the rest pose turns upright, so redrawing it here keeps the
-/// parked arm vertical.
-const ARM_PIVOT: [f32; 2] = [0.86, 0.13];
-const ARM_ELBOW: [f32; 2] = [0.615, 0.365];
+/// Where the tonearm is drawn: the bearing at the upper right, just outside the disc's rim,
+/// the tube running down and in, and the head shell angling onto the cover's edge. The arm's
+/// own direction is what the rest pose turns, so redrawing it here keeps the two poses a
+/// cue's swing apart.
+const ARM_PIVOT: [f32; 2] = [0.885, 0.115];
+/// The joint between the tube and the head shell: a real shell is offset inward from the
+/// tube, which is why the stylus sits square on the groove instead of trailing behind it.
+const ARM_ELBOW: [f32; 2] = [0.779, 0.326];
+/// The stylus on the record: just inside the label's edge, a hair in from the cover, so the
+/// arm only ever moves the few degrees a cue arm really does.
+const ARM_STYLUS: [f32; 2] = [0.732, 0.366];
 /// The label's circle as a fraction of the disc's width: the innermost groove is its edge, so
 /// a cover fills it exactly instead of floating as a stamp in the middle of the record.
 pub(crate) const LABEL_DIAMETER: f32 = 0.59;
@@ -231,9 +237,9 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                 .w_full()
                 .h_full()
                 .origin(ARM_PIVOT[0], ARM_PIVOT[1])
-                .rotate(if playing { 0.0 } else { parked_arm_angle() })
-                // A cueing arm swings at its own pace; the platter stops at once.
-                .rotate_motion(rune::tok::motion::DRIFT)
+                // Bound live: the model carries the cue between its rest pose and the
+                // groove on the app clock, at a lever's pace, without rebuilding the page.
+                .live_rotation(&s.cue_angle)
                 .shape_with(move |[w, h], _| tonearm(w, h, theme)),
         );
 
@@ -247,13 +253,12 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .child(disc)
 }
 
-/// The turn that stands the authored arm upright. Paused, the arm hangs straight down from
-/// its pivot, the head shell pointing at the floor, so it reads as resting on its post
-/// instead of lying askew across the record; playing turns it back onto the label.
-pub(crate) fn parked_arm_angle() -> f32 {
-    let dx = ARM_ELBOW[0] - ARM_PIVOT[0];
-    let dy = ARM_ELBOW[1] - ARM_PIVOT[1];
-    std::f32::consts::FRAC_PI_2 - dy.atan2(dx)
+/// How far the stylus sits from the disc's centre, as a fraction of its width. The test that
+/// the needle lands on the cover's edge reads this, so the numbers stay in one place.
+pub(crate) fn stylus_radius() -> f32 {
+    let dx = ARM_STYLUS[0] - 0.5;
+    let dy = ARM_STYLUS[1] - 0.5;
+    (dx * dx + dy * dy).sqrt()
 }
 
 /// The cover fills the disc's innermost circle like the label of a record: the square artwork
@@ -388,38 +393,193 @@ fn vinyl(w: f32, h: f32, t: AppTheme) -> Shape {
     shape
 }
 
-/// A slim tonearm from the pivot at the upper right, with a counterweight and a head shell.
+/// A turntable tonearm: the chrome bearing with its counterweight behind it, the slim tube,
+/// and the offset head shell carrying the cartridge, the finger lift and the stylus at its
+/// tip. Everything is drawn on the playing pose; the rest pose is that whole arm turned a
+/// cue's swing about the pivot.
 fn tonearm(w: f32, h: f32, t: AppTheme) -> Shape {
-    let (px, py) = (w * ARM_PIVOT[0], h * ARM_PIVOT[1]);
-    let (ex, ey) = (w * ARM_ELBOW[0], h * ARM_ELBOW[1]);
+    let f = w.min(h);
+    let p = [w * ARM_PIVOT[0], h * ARM_PIVOT[1]];
+    let e = [w * ARM_ELBOW[0], h * ARM_ELBOW[1]];
+    let s = [w * ARM_STYLUS[0], h * ARM_STYLUS[1]];
+    let add = |a: [f32; 2], b: [f32; 2]| [a[0] + b[0], a[1] + b[1]];
+    let mul = |a: [f32; 2], k: f32| [a[0] * k, a[1] * k];
+    let unit = |a: [f32; 2]| {
+        let len = (a[0] * a[0] + a[1] * a[1]).sqrt().max(1e-6);
+        [a[0] / len, a[1] / len]
+    };
+    let tube = unit([e[0] - p[0], e[1] - p[1]]);
+    let shell = unit([s[0] - e[0], s[1] - e[1]]);
+    // The tube's lit upper-left side and its shaded underside, which is what makes a round
+    // bar read as chrome rather than as a flat stroke.
+    let lit = [-tube[1], tube[0]];
+    let shade = [tube[1], -tube[0]];
+    let back = [-tube[0], -tube[1]];
+    // A point on the head shell: `along` of its length from the joint, `off` to the lit side.
+    let on_shell = |along: f32, off: f32| add(add(e, mul(shell, f * along)), mul(lit, f * off));
+
+    // The counterweight: a dark machined cylinder on the tube's own axis behind the bearing,
+    // with the slim stub that carries it. Seen from above a cylinder is a rectangle, and the
+    // shading across its width is what rounds it.
+    let on_weight = |along: f32, off: f32| add(add(p, mul(back, f * along)), mul(lit, f * off));
+
     let mut shape = Shape::new()
-        .line([px, py], [ex, ey], w * 0.019, LineCap::Round, t.metal)
         .line(
-            [ex, ey],
-            [ex - w * 0.05, ey + h * 0.035],
-            w * 0.034,
+            p,
+            add(p, mul(back, f * 0.076)),
+            f * 0.011,
             LineCap::Round,
-            t.metal,
+            t.metal.alpha(0.85),
+        )
+        .fill_gradient(
+            // A cylinder with its edges chamfered a hair, so the weight reads as machined
+            // rather than as a box.
+            vec![
+                on_weight(0.074, 0.022),
+                on_weight(0.110, 0.022),
+                on_weight(0.116, 0.016),
+                on_weight(0.116, -0.016),
+                on_weight(0.110, -0.022),
+                on_weight(0.074, -0.022),
+                on_weight(0.068, -0.016),
+                on_weight(0.068, 0.016),
+            ],
+            ShapeGradient::linear(
+                on_weight(0.092, 0.030),
+                on_weight(0.092, -0.030),
+                [
+                    (0.0, t.metal.alpha(0.85)),
+                    (0.30, t.metal.alpha(0.42)),
+                    (1.0, t.metal.alpha(0.20)),
+                ],
+            ),
+        )
+        // The lit rim, the shaded rim and the machined face at its outer end.
+        .line(
+            on_weight(0.068, 0.022),
+            on_weight(0.116, 0.022),
+            f * 0.004,
+            LineCap::Round,
+            t.metal_hi.alpha(0.5),
         )
         .line(
-            [ex - w * 0.012, ey + h * 0.012],
-            [ex - w * 0.06, ey + h * 0.043],
-            1.4,
+            on_weight(0.068, -0.022),
+            on_weight(0.116, -0.022),
+            f * 0.004,
+            LineCap::Round,
+            Color::BLACK.alpha(0.35),
+        )
+        .line(
+            on_weight(0.106, 0.020),
+            on_weight(0.106, -0.020),
+            f * 0.003,
+            LineCap::Round,
+            t.metal_hi.alpha(0.30),
+        )
+        // The tube, and the thin lit edge that gives it a round face.
+        .line(p, e, f * 0.014, LineCap::Round, t.metal)
+        .line(
+            add(p, mul(lit, f * 0.004)),
+            add(e, mul(lit, f * 0.004)),
+            f * 0.004,
             LineCap::Round,
             t.metal_hi,
         )
-        // The pivot cup and its cap.
-        .fill(circle(px, py, w * 0.056, 40), t.metal)
-        .fill(circle(px, py, w * 0.026, 28), t.vinyl_edge)
-        .fill(circle(px, py, w * 0.011, 20), t.metal_hi);
-    // Counterweight on the other side of the pivot.
-    shape = shape.line(
-        [px, py],
-        [px + w * 0.055, py - h * 0.028],
-        w * 0.045,
-        LineCap::Round,
-        t.metal,
-    );
+        .line(
+            add(p, mul(shade, f * 0.004)),
+            add(e, mul(shade, f * 0.004)),
+            f * 0.004,
+            LineCap::Round,
+            Color::BLACK.alpha(0.22),
+        )
+        // The head shell: a narrow joint widening to a chrome face, so it reads as a shell
+        // rather than as a knob on the end of the arm.
+        .fill_gradient(
+            vec![
+                on_shell(0.0, 0.010),
+                on_shell(0.0617, 0.020),
+                on_shell(0.0617, -0.020),
+                on_shell(0.0, -0.010),
+            ],
+            ShapeGradient::linear(
+                on_shell(0.0, 0.026),
+                on_shell(0.0617, -0.026),
+                [
+                    (0.0, t.metal_hi.alpha(0.72)),
+                    (0.42, t.metal),
+                    (1.0, t.metal.alpha(0.45)),
+                ],
+            ),
+        )
+        // The black cartridge showing along the shell's outer edge, and the stylus standing
+        // just past the front corner, a hair off the shell so it reads as touching the record.
+        .line(
+            on_shell(0.026, -0.013),
+            on_shell(0.058, -0.013),
+            f * 0.013,
+            LineCap::Round,
+            t.vinyl_edge.alpha(0.85),
+        )
+        .line(
+            on_shell(0.058, -0.003),
+            s,
+            f * 0.006,
+            LineCap::Round,
+            t.metal_hi,
+        )
+        // The finger lift, a small tab off the shell's outer front corner.
+        .line(
+            on_shell(0.047, 0.014),
+            on_shell(0.060, 0.033),
+            f * 0.007,
+            LineCap::Round,
+            t.metal,
+        )
+        // The bolt through the shell into the cartridge.
+        .fill(
+            circle(
+                on_shell(0.010, 0.0)[0],
+                on_shell(0.010, 0.0)[1],
+                f * 0.005,
+                16,
+            ),
+            t.metal_hi,
+        );
+
+    // The bearing: a soft plate over the vinyl, the polished housing standing on it and the
+    // spindle pin at its centre.
+    shape = shape
+        .fill_gradient(
+            circle(p[0], p[1], f * 0.052, 48),
+            ShapeGradient::radial(
+                p,
+                f * 0.052,
+                [
+                    (0.0, t.metal.alpha(0.34)),
+                    (0.7, t.metal.alpha(0.18)),
+                    (1.0, t.metal.alpha(0.0)),
+                ],
+            ),
+        )
+        .fill_gradient(
+            circle(p[0], p[1], f * 0.036, 40),
+            ShapeGradient::vertical(t.metal_hi.alpha(0.7), t.metal),
+        )
+        .stroke(
+            circle(p[0], p[1], f * 0.036, 40),
+            1.0,
+            t.vinyl_edge.alpha(0.45),
+        )
+        .fill_gradient(
+            circle(p[0], p[1], f * 0.019, 32),
+            ShapeGradient::vertical(t.metal, t.metal.alpha(0.5)),
+        )
+        .stroke(
+            circle(p[0], p[1], f * 0.019, 32),
+            1.0,
+            t.vinyl_edge.alpha(0.3),
+        )
+        .fill(circle(p[0], p[1], f * 0.006, 16), t.metal_hi);
     shape
 }
 

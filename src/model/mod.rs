@@ -37,6 +37,12 @@ pub const LYRIC_GAP: f32 = 2.0;
 /// One full turn of the record. Slower than a real 33⅓ rpm platter so the label can be read,
 /// but steady enough to read as a spinning record rather than an animation.
 pub const RECORD_TURN_SECS: f64 = 24.0;
+/// The tonearm's rest pose, in radians: turned this far from the pose that sets the stylus on
+/// the groove. A cue lever moves the arm a few degrees, never half a right angle.
+pub const CUE_REST: f32 = -0.325;
+/// How long one cue swing takes. A lever is carried by a damper: the arm eases off its rest,
+/// travels at nearly one pace and settles onto the groove, over most of a second and a half.
+pub const CUE_SECS: f64 = 1.5;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
