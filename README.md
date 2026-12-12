@@ -11,6 +11,7 @@
 <table>
 <tr><td align="center"><img src="docs/screenshots/list.png" width="200"><br><sub>音乐列表</sub></td><td align="center"><img src="docs/screenshots/player.png" width="200"><br><sub>播放</sub></td><td align="center"><img src="docs/screenshots/lyrics-page.png" width="200"><br><sub>歌词</sub></td></tr>
 <tr><td align="center"><img src="docs/screenshots/upload.png" width="200"><br><sub>添加</sub></td><td align="center"><img src="docs/screenshots/settings-r2.png" width="200"><br><sub>设置</sub></td><td align="center"><img src="docs/screenshots/search.png" width="200"><br><sub>搜索</sub></td></tr>
+<tr><td align="center"><img src="docs/screenshots/edit-song.png" width="200"><br><sub>编辑歌曲</sub></td><td align="center"><img src="docs/screenshots/edit-lyrics.png" width="200"><br><sub>编辑歌词</sub></td><td align="center"><img src="docs/screenshots/sleep-timer.png" width="200"><br><sub>定时关闭</sub></td></tr>
 </table>
 
 ## 许可证
