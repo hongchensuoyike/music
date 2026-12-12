@@ -1267,6 +1267,24 @@ fn the_record_turns_while_playing_and_holds_its_place_when_paused() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The turn is paced by the display, not by a timer beside it. A 60 Hz timer wake lands a few
+/// milliseconds after the display link's own frame, so the disc is drawn twice per frame — 17 ms
+/// of turn, then 2 ms — and the label visibly shakes. The poll asks for the next frame instead.
+#[test]
+fn the_playing_record_asks_for_the_next_display_frame() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+    r.frame(1.0 / 60.0);
+    assert_eq!(
+        r.next_wake(),
+        Some(std::time::Duration::ZERO),
+        "the spinning disc asks for the display's next frame, not a timed wake"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The arm is cued off the record while paused: the stylus parks at the rim instead of sitting
 /// over the label, and playing brings it back onto the grooves.
 #[test]

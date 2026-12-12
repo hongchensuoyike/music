@@ -8,7 +8,7 @@ use super::search::{self, LyricHit, SearchIndex};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::{LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_FRAME_SECS, RECORD_TURN_SECS};
+use super::{LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_TURN_SECS};
 use crate::cache;
 use crate::cloud;
 
@@ -1788,8 +1788,11 @@ impl State {
                     .set((self.record_angle.get() + step as f32 * turn) % std::f32::consts::TAU);
             }
             // Only the song page draws the disc, so only it pays for display-rate frames.
+            // A zero wake asks for the display's next frame instead of arming a timer: a
+            // timer wake lands beside the display link's own frame and draws the disc
+            // twice in a row (17 ms of turn, then 2 ms), which reads as a shaking label.
             if self.screen == Screen::Song {
-                tx.wake_at(clock + RECORD_FRAME_SECS);
+                tx.wake_after(std::time::Duration::ZERO);
             }
         } else {
             self.record_spun_at = clock;

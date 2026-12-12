@@ -66,7 +66,11 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
   disc; the three-line lyric preview under the title opens the full lyrics page. The lyrics
   page's down chevron returns to the song page, and both pages carry the same bottom
-  transport.
+  transport. The disc turns 24 s/rev while playing and holds its angle when paused; the model
+  integrates the app clock in `poll` and asks for the display's next frame with
+  `wake_after(Duration::ZERO)`. Never pace it with a 60 Hz timer wake: that lands beside the
+  display link's own frame, draws the disc twice per frame (17 ms of turn, then 2 ms) and makes
+  the label shake.
 - **The lyrics page shows whole rows.** The follower solves the gap between rows from their
   measured heights (a wrapped line is two lines tall) so an exact run of rows fills the
   viewport: the first row starts at its top edge and the row after the run starts at its end,
