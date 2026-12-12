@@ -186,6 +186,14 @@ fn a_cached_cover_reaches_the_row_and_the_song_page() {
         r.state.cover_image.is_some(),
         "the song page reads the cover the edit just wrote"
     );
+
+    // Opening the song does not wait for `load_song`'s audio decode to draw the label.
+    r.state.cover_image = None;
+    tap(&mut r, &format!("song/{}", song.id));
+    assert!(
+        r.state.cover_image.is_some(),
+        "the label is there the moment the song page opens"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -490,6 +490,10 @@ impl State {
         // A new record starts with its label upright, then turns once the audio does.
         self.record_angle.snap(0.0);
         self.cover_image = None;
+        // The label is a local file once the song is cached, so it is drawn now instead of
+        // waiting for `load_song`: that job decodes the whole track first (and on a first
+        // play downloads it), which is exactly the wait the artwork used to sit through.
+        self.adopt_cover_image();
         // Lyrics are small and local; show them immediately instead of waiting for the
         // audio decode.
         self.adopt_lyrics(
