@@ -177,34 +177,43 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
         items.push(error_notice(t, error.clone()).key("edit-lyrics/error"));
     }
 
-    let label = if s.lyrics_edit.saving {
-        crate::t!("edit.saving")
-    } else {
-        crate::t!("edit.save")
-    };
-    let mut footer_items = Vec::new();
-    if s.lyrics_edit.saving {
-        footer_items.push(busy(t, k, crate::t!("edit.saving")));
-    }
-    footer_items.push(primary(
+    // One row of actions: the delete on the left, the save on the right, and the save alone
+    // (full width) when there is nothing to clear. While a save is in flight its slot holds
+    // the status line and the save waits disabled in place.
+    let saving = s.lyrics_edit.saving;
+    let save = primary(
         t,
-        label,
+        crate::t!("edit.save"),
         "edit-lyrics/save",
-        true,
+        !saving,
         |s: &mut State| {
             s.save_edit_lyrics();
         },
-    ));
-    if s.current_song().is_some_and(|song| song.has_lyrics()) {
-        footer_items.push(danger(
-            t,
-            crate::t!("edit.lyrics_clear"),
-            "edit-lyrics/clear",
-            |s| {
-                s.lyrics_clear_confirm = true;
-            },
-        ));
+    );
+    let mut actions = row().key("edit-lyrics/actions").w_full().gap(metrics::GAP);
+    if saving {
+        actions = actions
+            .child(action_slot(busy(t, k, crate::t!("edit.saving"))))
+            .child(action_slot(save));
+    } else if s.current_song().is_some_and(|song| song.has_lyrics()) {
+        actions = actions
+            .child(action_slot(
+                danger(
+                    t,
+                    crate::t!("edit.lyrics_clear"),
+                    "edit-lyrics/clear",
+                    |s| {
+                        s.lyrics_clear_confirm = true;
+                    },
+                )
+                .h(50.0),
+            ))
+            .child(action_slot(save));
+    } else {
+        actions = actions.child(save);
     }
+
+    let footer_items = vec![actions];
 
     screen(
         s,
@@ -252,6 +261,12 @@ fn lyrics_row(s: &State, t: &AppTheme) -> El {
         )
         .child(text(value).font(CAPTION).color(t.muted))
         .child(icons::chevron(14.0, t.faint))
+}
+
+/// One cell of a footer row: the row splits the width between its cells, and the button inside
+/// fills the cell it was given.
+fn action_slot(button: El) -> El {
+    col().grow(1.0).min_w(0.0).justify_center().child(button)
 }
 
 fn busy(t: &AppTheme, k: &Kit, label: &'static str) -> El {

@@ -1401,6 +1401,67 @@ fn clearing_the_lyrics_asks_before_it_writes() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The lyrics page's footer is one row: the delete on the left, the save on the right, both
+/// the same height. With nothing to clear the save takes the whole row instead of leaving a
+/// hole beside it.
+#[test]
+fn the_lyrics_footer_holds_its_actions_on_one_row() {
+    let (state, dir) = fixture();
+    std::fs::create_dir_all(dir.join("cache/aurora")).unwrap();
+    std::fs::write(dir.join("cache/aurora/lyrics.lrc"), model::lyrics::FIXTURE).unwrap();
+    let mut r = rt(state);
+
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/edit");
+    tap(&mut r, "edit/lyrics");
+
+    let [fx, _, fw, _] = r
+        .presented("edit-lyrics/actions")
+        .expect("the action row")
+        .0;
+    let [cx, cy, cw, ch] = r.presented("edit-lyrics/clear").expect("the delete").0;
+    let [sx, sy, sw, sh] = r.presented("edit-lyrics/save").expect("the save").0;
+    assert!(
+        (cy - sy).abs() < 0.5 && (ch - sh).abs() < 0.5,
+        "clear {cy}/{ch} and save {sy}/{sh} share one row and one height"
+    );
+    assert!(
+        sx > cx + cw,
+        "the save starts at {sx}, right of the delete ending at {}",
+        cx + cw
+    );
+    assert!(
+        cx - fx < 0.5 && fx + fw - (sx + sw) < 0.5,
+        "the pair spans the row ({cx}..{} of {fx}..{})",
+        sx + sw,
+        fx + fw
+    );
+    assert!(
+        (sx - (cx + cw) - crate::theme::metrics::GAP).abs() < 0.5,
+        "one 12 pt gap between them"
+    );
+
+    // A song without lyrics offers only the save, and it spans the row.
+    tap(&mut r, "header/back");
+    tap(&mut r, "header/back");
+    tap(&mut r, "song/collapse");
+    tap(&mut r, "song/harbor");
+    tap(&mut r, "song/edit");
+    tap(&mut r, "edit/lyrics");
+    assert!(r.find("edit-lyrics/clear").is_none());
+    let [fx, _, fw, _] = r
+        .presented("edit-lyrics/actions")
+        .expect("the action row")
+        .0;
+    let [sx, _, sw, _] = r.presented("edit-lyrics/save").expect("the save").0;
+    assert!(
+        sx - fx < 0.5 && fx + fw - (sx + sw) < 0.5,
+        "the lone save fills the row ({sx}..{}) instead of half of it",
+        sx + sw
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A query reaches the words of a song, not just its title: the row then shows the matched
 /// lyric line instead of the artist.
 #[test]
