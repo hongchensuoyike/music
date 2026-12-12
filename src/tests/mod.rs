@@ -110,8 +110,116 @@ fn music_lists_songs_and_opens_the_detail_page() {
         "playback bar runs off the window"
     );
 
-    tap(&mut r, "song/collapse");
+    tap(&mut r, "song/back");
     assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The mini player's trailing controls are the speaker, the lyrics word and play: the word
+/// jumps straight to the lyrics page, the bar itself opens the song page (no second page
+/// word), and the play target keeps its full 38 pt circle instead of shrinking to its glyph.
+#[test]
+fn the_mini_player_opens_lyrics_and_the_song_page() {
+    let (state, dir) = fixture();
+    let mut state = playable(state);
+    state.screen = Screen::Music;
+    let mut r = rt(state);
+
+    // Left to right on the bar's trailing edge: lyrics word, play.
+    let [lx, _, lw, _] = r.presented("music/mini/lyrics").unwrap().0;
+    let [px, _, pw, ph] = r.presented("music/mini/play").unwrap().0;
+    assert!(lx + lw <= px + 0.5, "the lyrics word sits left of play");
+    assert!(
+        (pw - 38.0).abs() < 0.5 && (ph - 38.0).abs() < 0.5,
+        "the play target keeps its 38 pt circle ({pw} × {ph} pt)"
+    );
+    assert!(
+        r.find("music/mini/song").is_none(),
+        "the bar carries no second page word"
+    );
+
+    tap(&mut r, "music/mini");
+    assert!(
+        r.find("screen/detail").is_some(),
+        "the bar opens the song page"
+    );
+    tap(&mut r, "song/back");
+    assert!(r.find("screen/music").is_some());
+
+    tap(&mut r, "music/mini/lyrics");
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "词 opens the lyrics page"
+    );
+
+    // The lyrics the bar opened come back to the bar: the reader never stood on the song
+    // page, so its back arrow does not make that detour.
+    tap(&mut r, "lyrics/back");
+    assert!(
+        r.find("screen/music").is_some(),
+        "back from the bar's lyrics returns to the list"
+    );
+    assert!(
+        r.find("screen/detail").is_none(),
+        "no detour through the song"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The list's speaker opens the same level card the song page's transport carries, and the
+/// card floats above the mini player and the bottom navigation instead of over either.
+#[test]
+fn the_mini_player_opens_the_level_card_above_itself() {
+    let (state, dir) = fixture();
+    let mut state = playable(state);
+    state.screen = Screen::Music;
+    state.settings.volume = 0.2;
+    let mut r = rt(state);
+
+    // The speaker leads the trailing group, left of the two page words.
+    let [vx, _, vw, _] = r.presented("music/mini/volume").expect("a speaker").0;
+    let [lx, _, _, _] = r.presented("music/mini/lyrics").expect("a lyrics word").0;
+    assert!(vx + vw <= lx + 0.5, "the speaker sits left of 词");
+
+    tap(&mut r, "music/mini/volume");
+    assert!(
+        r.find("volume/card").is_some(),
+        "the speaker opens the level card"
+    );
+    let [_, card_y, _, card_h] = r.presented("volume/card").expect("a level card").0;
+    let [_, mini_y, _, _] = r.presented("music/mini").expect("a mini player").0;
+    let [_, nav_y, _, _] = r.presented("bottom-nav").expect("the navigation").0;
+    assert!(
+        card_y + card_h <= mini_y + 0.5,
+        "the card clears the mini player"
+    );
+    assert!(
+        card_y + card_h <= nav_y + 0.5,
+        "the card clears the navigation under it"
+    );
+
+    // The slider is the list's volume too: the level is settings.volume.
+    let [sx, sy, sw, sh] = r.presented("volume/slider").expect("a level bar").0;
+    let (px, py) = (sx + sw * 0.7, sy + sh / 2.0);
+    r.pointer_move(px, py);
+    r.pointer_down(px, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(px, py);
+    r.frame(1.0 / 60.0);
+    assert!(
+        r.state.settings.volume > 0.5,
+        "the list's card sets the level ({} pt)",
+        r.state.settings.volume
+    );
+
+    r.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("volume/card").is_none(), "Escape closes the card");
+    assert!(r.find("screen/music").is_some(), "the list stays");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -333,16 +441,21 @@ fn the_record_sits_between_the_header_and_the_song_text() {
 #[test]
 fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     let (mut state, dir) = fixture();
-    state.lyrics = model::lyrics::parse(model::lyrics::FIXTURE);
+    state.lyrics = model::lyrics::parse(&long_lyrics(12));
     state.screen = Screen::Song;
     state.selected = state.songs.first().map(|song| song.id.clone());
     state.playing_id = state.selected.clone();
+    state.lyric_index = Some(6);
     let mut r = rt(state);
 
-    // Three preview lines: the current one and its neighbours.
-    assert!(r.find("song/preview/0").is_some());
-    assert!(r.find("song/preview/1").is_some());
-    assert!(r.find("song/preview/2").is_some());
+    // Five preview lines with the current one in the middle: the two before it and the two
+    // after it, so the page reads as a window onto the song instead of a single caption.
+    for index in 4..=8 {
+        let key = format!("song/preview/{index}");
+        assert!(r.find(&key).is_some(), "line {index} should be in the preview");
+    }
+    assert!(r.find("song/preview/3").is_none(), "no line before the run");
+    assert!(r.find("song/preview/9").is_none(), "no line after the run");
 
     // The preview is bare text: it keeps the 12 pt page inset on both sides instead of
     // running off the right edge as a full-width card would with margins.
@@ -359,7 +472,7 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     assert!(r.find("song/lyrics-body").is_some());
     assert!(r.find("song/controls").is_some());
 
-    tap(&mut r, "lyrics/collapse");
+    tap(&mut r, "lyrics/back");
     assert!(r.find("screen/detail").is_some());
     assert!(r.find("song/lyrics-body").is_none());
     let _ = std::fs::remove_dir_all(dir);
@@ -418,7 +531,7 @@ fn the_lyrics_page_opens_centred_on_the_current_line() {
 }
 
 /// The opposite pull: the song page travels right like a page leaving the stack, which is
-/// the same trip its down chevron makes.
+/// the same trip its back arrow makes.
 fn swipe_right(r: &mut Runtime<State>, at: (f32, f32)) {
     let (px, py) = at;
     r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
@@ -451,47 +564,6 @@ fn swiping_right_on_the_song_page_returns_to_the_list() {
 }
 
 #[test]
-fn a_rightward_pull_from_the_transport_still_returns_to_the_list() {
-    // The pull starts on a control, not on bare page: the page's swipe-back layer claims it
-    // so the play button never fires.
-    let (state, dir) = fixture();
-    let mut r = rt(playable(state));
-    let [x, y, w, h] = r.presented("song/play").unwrap().0;
-    swipe_right(&mut r, (x + w / 2.0, y + h / 2.0));
-
-    assert!(
-        r.find("screen/music").is_some(),
-        "a rightward pull from the transport leaves the song page"
-    );
-    assert!(!r.state.playing, "the play button never ran");
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn dragging_right_with_the_mouse_returns_to_the_list() {
-    let (state, dir) = fixture();
-    let mut r = rt(state);
-    tap(&mut r, "song/aurora");
-
-    let [x, y, w, h] = r.presented("song/info").unwrap().0;
-    let (px, py) = (x + w / 2.0, y + h / 2.0);
-    r.pointer_move(px, py);
-    r.pointer_down(px, py);
-    r.frame(1.0 / 60.0);
-    r.pointer_move(px + 160.0, py);
-    r.frame(1.0 / 60.0);
-    r.pointer_up(px + 160.0, py);
-    r.frame(1.0 / 60.0);
-    r.settle_all();
-
-    assert!(
-        r.find("screen/music").is_some(),
-        "a mouse drag right leaves the song page"
-    );
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn swiping_right_on_the_lyrics_page_returns_to_the_song_page() {
     let (mut state, dir) = fixture();
     state.lyrics = model::lyrics::parse(&long_lyrics(40));
@@ -511,27 +583,6 @@ fn swiping_right_on_the_lyrics_page_returns_to_the_song_page() {
         "a rightward swipe closes the lyrics page"
     );
     assert!(r.find("screen/lyrics").is_none());
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_rightward_pull_from_the_lyrics_margin_still_closes_the_page() {
-    // Between the lines the press lands on the scrolling body, not on a lyric row: the
-    // page's swipe-back layer hears it there too.
-    let (mut state, dir) = fixture();
-    state.lyrics = model::lyrics::parse(&long_lyrics(40));
-    state.screen = Screen::Song;
-    state.selected = state.songs.first().map(|song| song.id.clone());
-    let mut r = rt(state);
-    tap(&mut r, "song/lyrics-preview");
-
-    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
-    swipe_right(&mut r, (x + 30.0, y + h - 6.0));
-
-    assert!(
-        r.find("screen/detail").is_some(),
-        "a pull from the lyrics margin closes the page"
-    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -560,39 +611,6 @@ fn dragging_right_with_the_mouse_closes_the_lyrics_page() {
         "a mouse drag right closes the lyrics page"
     );
     assert!(r.find("screen/lyrics").is_none());
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_finger_on_the_progress_bar_scrubs_instead_of_leaving_the_page() {
-    // The bar drags for itself, so the page's swipe-back layer must never take its press.
-    let (state, dir) = fixture();
-    let mut r = rt(playable(state));
-    r.state.player.as_ref().expect("a player").play();
-    r.state.playing = true;
-    r.frame(1.0 / 60.0);
-
-    let [x, y, w, h] = r.presented("song/progress").expect("a progress track").0;
-    let mid = y + h / 2.0;
-    r.touch(1, rune::TouchPhase::Started, x + 4.0, mid, 0.0);
-    r.frame(1.0 / 60.0);
-    r.touch(1, rune::TouchPhase::Moved, x + w * 0.5, mid, 0.02);
-    r.frame(1.0 / 60.0);
-    r.touch(1, rune::TouchPhase::Moved, x + w - 2.0, mid, 0.04);
-    r.frame(1.0 / 60.0);
-    r.touch(1, rune::TouchPhase::Ended, x + w - 2.0, mid, 0.06);
-    r.frame(1.0 / 60.0);
-    r.settle_all();
-
-    assert!(
-        r.state.position_ms >= 59_000,
-        "the finger scrubs to the end, not {} ms",
-        r.state.position_ms
-    );
-    assert!(
-        r.find("screen/detail").is_some(),
-        "a scrub is not a back swipe"
-    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1217,6 +1235,112 @@ fn progress_bar_scrubs_from_the_first_point_to_the_last() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+/// The speaker beside the transport opens the level card instead of moving the transport: the
+/// card floats over the page, its bar sets `settings.volume`, and the file is written once,
+/// when the finger lifts, so the level survives a relaunch.
+#[test]
+fn the_speaker_opens_a_level_card_that_sets_and_saves_the_volume() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    assert!(r.find("volume/card").is_none(), "the card starts closed");
+
+    tap(&mut r, "song/volume");
+    assert!(
+        r.find("volume/card").is_some(),
+        "the speaker opens the card"
+    );
+
+    // The card is a floating layer above the transport: it never covers the transport, and
+    // opening it does not move the page.
+    let [_, card_y, _, card_h] = r.presented("volume/card").unwrap().0;
+    let [_, bar_y, _, _] = r.presented("song/controls").unwrap().0;
+    assert!(
+        card_y + card_h <= bar_y + 0.5,
+        "the card ends at {} pt, the transport starts at {bar_y} pt",
+        card_y + card_h
+    );
+
+    // A press at 40% of the bar is 40% of the level, and the player hears it.
+    let [x, y, w, h] = r.presented("volume/slider").expect("a level bar").0;
+    let mid = y + h / 2.0;
+    r.pointer_move(x + w * 0.4, mid);
+    r.pointer_down(x + w * 0.4, mid);
+    r.frame(1.0 / 60.0);
+    assert!(
+        (r.state.settings.volume - 0.4).abs() < 0.02,
+        "a press at 40% sets {}",
+        r.state.settings.volume
+    );
+    assert!(
+        (r.state.player.as_ref().expect("a player").volume() - r.state.settings.volume).abs()
+            < 0.02,
+        "the player plays at the level the bar shows"
+    );
+    r.pointer_up(x + w * 0.4, mid);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    let saved = model::settings::load(&dir.join("settings.json"));
+    assert!(
+        (saved.volume - 0.4).abs() < 0.02,
+        "settings.json keeps {}, not {}",
+        saved.volume,
+        r.state.settings.volume
+    );
+
+    // The level bar takes the next song's load too, not just the player that is open.
+    tap(&mut r, "volume/layer");
+    assert!(
+        r.find("volume/card").is_none(),
+        "a press outside closes the card"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The card closes with Escape as well, and the level bar lifts a mute: dragging it is how a
+/// muted player comes back.
+#[test]
+fn the_level_card_closes_on_escape_and_dragging_it_lifts_a_mute() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.state.player.as_ref().expect("a player").set_muted(true);
+    r.frame(1.0 / 60.0);
+
+    tap(&mut r, "song/volume");
+    assert!(
+        r.find("volume/card").is_some(),
+        "the speaker opens the card"
+    );
+    assert!(
+        r.state.player.as_ref().expect("a player").muted(),
+        "the card opens without changing the mute"
+    );
+
+    let [x, y, w, h] = r.presented("volume/slider").expect("a level bar").0;
+    let mid = y + h / 2.0;
+    r.pointer_move(x + w * 0.6, mid);
+    r.pointer_down(x + w * 0.6, mid);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(x + w * 0.6, mid);
+    r.frame(1.0 / 60.0);
+    assert!(
+        !r.state.player.as_ref().expect("a player").muted(),
+        "raising the level lifts the mute"
+    );
+    assert!(r.state.settings.volume > 0.5, "the level moved up");
+
+    r.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(
+        r.find("volume/card").is_none(),
+        "Escape closes the card, not the page"
+    );
+    assert!(r.find("screen/detail").is_some(), "the song page stays");
+    let _ = std::fs::remove_dir_all(dir);
+}
 
 #[test]
 fn tapping_a_lyric_line_seeks_there_and_centres_it() {
@@ -1760,8 +1884,8 @@ fn the_lyrics_page_pencil_comes_back_to_the_lyrics() {
     tap(&mut r, "header/back");
     assert!(r.find("screen/lyrics").is_some());
 
-    // And the lyrics page's chevron still returns to the song.
-    tap(&mut r, "lyrics/collapse");
+    // And the lyrics page's back arrow still returns to the song.
+    tap(&mut r, "lyrics/back");
     assert!(r.find("screen/detail").is_some());
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1840,7 +1964,7 @@ fn the_lyrics_footer_holds_its_actions_on_one_row() {
     // A song without lyrics offers only the save, and it spans the row.
     tap(&mut r, "header/back");
     tap(&mut r, "header/back");
-    tap(&mut r, "song/collapse");
+    tap(&mut r, "song/back");
     tap(&mut r, "song/harbor");
     tap(&mut r, "song/edit");
     tap(&mut r, "edit/lyrics");
@@ -1947,16 +2071,29 @@ fn search_marks_the_words_that_matched() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A dragged row moves to the drop slot, the whole list is renumbered, and the new order is
-/// written to the local library so a restart keeps it.
+/// A move commits the kit's post-removal slot, renumbers the whole list, and writes the new
+/// order to the local library so a restart keeps it.
 #[test]
-fn dropping_a_row_moves_it_and_renumbers_the_list() {
+fn moving_a_row_moves_it_and_renumbers_the_list() {
     let (mut state, dir) = fixture();
     let mut tx = rune::Tx::default();
     // The fixture lists aurora, harbor, paper-moon, newest first and unnumbered.
     assert!(state.songs.iter().all(|song| song.position.is_none()));
 
-    state.drop_song("paper-moon", 0, false, &mut tx);
+    // Only reorder mode may change the order.
+    state.move_song(2, 0, &mut tx);
+    assert_eq!(
+        state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["aurora", "harbor", "paper-moon"],
+        "a move outside reorder mode changes nothing"
+    );
+
+    state.reorder = true;
+    state.move_song(2, 0, &mut tx);
     assert_eq!(
         state
             .songs
@@ -1969,13 +2106,13 @@ fn dropping_a_row_moves_it_and_renumbers_the_list() {
         state
             .songs
             .iter()
-            .map(|s| s.position.expect("a dragged list is numbered"))
+            .map(|s| s.position.expect("a moved list is numbered"))
             .collect::<Vec<_>>(),
         [1024, 2048, 3072]
     );
 
-    // The lower half of a row means "below it".
-    state.drop_song("paper-moon", 2, true, &mut tx);
+    // `to` is the post-removal slot: index 2 of three rows appends.
+    state.move_song(0, 2, &mut tx);
     assert_eq!(
         state
             .songs
@@ -1998,7 +2135,7 @@ fn dropping_a_row_moves_it_and_renumbers_the_list() {
 
     // A filter is not the list: nothing moves while a query is on.
     state.search = rune::TextEdit::new("a");
-    state.drop_song("paper-moon", 0, false, &mut tx);
+    state.move_song(2, 0, &mut tx);
     assert_eq!(
         state
             .songs
@@ -2010,19 +2147,103 @@ fn dropping_a_row_moves_it_and_renumbers_the_list() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The gesture itself: pressing a row, moving past the drag threshold and releasing over
-/// another row hands the id to the drop target, which moves the song.
+/// The reorder button is the only way in: it swaps the header's add and search controls for
+/// the hint and a done button, and the rows stop opening songs while the mode is on.
 #[test]
-fn dragging_a_row_with_the_pointer_reorders_the_list() {
+fn the_reorder_button_opens_the_drag_mode() {
     let (state, dir) = fixture();
     let mut r = rt(state);
+    assert!(r.find("music/reorder").is_some());
+    assert!(r.find("music/add").is_some());
+
+    tap(&mut r, "music/reorder");
+    assert!(r.state.reorder, "the button turns the mode on");
+    // The bar does not change: the same add, sort and search buttons stay in place, and only
+    // the sort button carries the mode's highlight.
+    assert!(
+        r.find("music/add").is_some() && r.find("music/search").is_some(),
+        "the bar keeps its controls"
+    );
+    assert!(
+        r.find("music/reorder-hint").is_none(),
+        "no hint replaces the bar"
+    );
+    // The rows keep their keys, and tapping one does not open it.
+    tap(&mut r, "song/aurora");
+    assert!(
+        r.find("screen/music").is_some(),
+        "a row in reorder mode does not open a song"
+    );
+
+    // Escape is the other way out.
+    r.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(!r.state.reorder, "Escape leaves the mode");
+    assert!(r.find("music/add").is_some(), "and the bar comes back");
+
+    tap(&mut r, "music/reorder");
+    tap(&mut r, "music/reorder");
+    assert!(!r.state.reorder, "the same button leaves the mode");
+    assert!(r.find("music/add").is_some() && r.find("music/search").is_some());
+    tap(&mut r, "song/aurora");
+    assert!(
+        r.find("screen/detail").is_some(),
+        "leaving the mode gives the row back its tap"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One song has no order to change, so the way in stays out of the bar until a second song
+/// arrives.
+#[test]
+fn a_single_song_library_hides_the_reorder_button() {
+    let (mut state, dir) = fixture();
+    state.songs.truncate(1);
+    state.selected = None;
+    let mut r = rt(state);
+    assert!(
+        r.find("music/reorder").is_none(),
+        "a one-song list offers no reordering"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Search would filter the list the mode is reordering, so the search button leaves the mode
+/// before it opens the box; the order it saved stays.
+#[test]
+fn opening_search_leaves_reorder_mode() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/reorder");
+    assert!(r.state.reorder);
+
+    tap(&mut r, "music/search");
+    assert!(!r.state.reorder, "search closes the mode first");
+    assert!(r.state.search_open);
+    assert!(r.find("music/search-input").is_some(), "and opens the box");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The gesture itself: in reorder mode a press moves past the kit's slop and a release above
+/// the target row's midpoint commits the new slot.
+#[test]
+fn dragging_a_row_in_reorder_mode_reorders_the_list() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/reorder");
+
     let (from_x, from_y) = r.find("song/paper-moon").expect("the last row");
     let (to_x, to_y) = r.find("song/aurora").expect("the first row");
-
     r.pointer_down(from_x, from_y);
-    // Two moves: the first crosses the drag threshold, the second lands on the target.
+    // Two moves: the first crosses the kit's 4 pt slop, the second lands above the target's
+    // midpoint, which is the slot before it.
     r.pointer_move(from_x, from_y - 24.0);
     r.pointer_move(to_x, to_y - 24.0);
+    r.frame(1.0 / 60.0);
     r.pointer_up(to_x, to_y - 24.0);
     r.frame(1.0 / 60.0);
     r.settle_all();
@@ -2034,11 +2255,43 @@ fn dragging_a_row_with_the_pointer_reorders_the_list() {
             .map(|s| s.id.as_str())
             .collect::<Vec<_>>(),
         ["paper-moon", "aurora", "harbor"],
-        "a drop on the upper half places the song above that row"
+        "a drop above the target's midpoint places the song first"
     );
     assert!(
         r.find("screen/music").is_some(),
         "a drag never opens a song"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The phone gesture: the kit's sortable item owns the press, so a finger starts moving the
+/// row as soon as it clears the slop instead of panning the page.
+#[test]
+fn a_finger_drags_a_row_in_reorder_mode() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/reorder");
+
+    let (from_x, from_y) = r.find("song/paper-moon").expect("the last row");
+    let (_, to_y) = r.find("song/aurora").expect("the first row");
+    r.touch(1, rune::TouchPhase::Started, from_x, from_y, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, from_x, from_y - 30.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, from_x, to_y - 24.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, from_x, to_y - 24.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert_eq!(
+        r.state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"],
+        "a finger lifts the row and drops it first"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

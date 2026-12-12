@@ -1,6 +1,9 @@
 use super::*;
 use rune::{col, el, row, text, Drag, Phase, TextEdit, Transition, Tx};
-use rune_kit::{Kit, TextInput};
+use rune_kit::{
+    watch_scroll_viewport, Kit, SortableItem, SortableKeyboardMode, SortableLabel, SortableList,
+    SortableMove, TextInput,
+};
 
 use crate::model::{Screen, State};
 
@@ -15,6 +18,14 @@ const SWIPE_LEFT_PT: f32 = 48.0;
 /// How far the box travels as it slides out of the search button.
 const SEARCH_SLIDE_PT: f32 = 96.0;
 
+/// The mini player's height. The volume card reads it to float above the bar instead of over
+/// it, the same way the song page's transport reports its own height.
+pub const MINI_H: f32 = 58.0;
+
+/// The page's list. Reorder mode swaps the rows for a kit `SortableList` under the same key,
+/// and the page body watches it as the drag's scroll viewport.
+const LIST_KEY: &str = "music/list";
+
 pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let search = ui_icon(
         t,
@@ -22,6 +33,11 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         "music/search",
         crate::t!("music.search"),
         |s: &mut State, tx: &mut Tx| {
+            // A query would filter the list the mode is reordering, so search leaves the
+            // mode first; the order it saved stays.
+            if s.reorder {
+                s.toggle_reorder(tx);
+            }
             s.search_open = !s.search_open;
             if s.search_open {
                 tx.focus("music/search-input", true);
@@ -41,6 +57,20 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             s.go(Screen::Add);
         },
         false,
+    );
+    // The way into reorder mode, and the way out of it: the button keeps its glyph and its
+    // place in the bar, and the mode only lights it up. Tapping the lit button saves.
+    let reorder = ui_icon(
+        t,
+        icons::sort(16.5, if s.reorder { t.brand } else { t.text }),
+        "music/reorder",
+        if s.reorder {
+            crate::t!("music.reorder_done")
+        } else {
+            crate::t!("music.reorder")
+        },
+        |s: &mut State, tx: &mut Tx| s.toggle_reorder(tx),
+        s.reorder,
     );
 
     // The bar's own height is the 12 pt rhythm plus one icon button: the buttons keep 12 pt to
@@ -63,6 +93,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         .claims_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
             if s.search_open
+                || s.reorder
                 || !matches!(d.phase, Phase::Up)
                 || d.cancelled()
                 || d.dx > -SWIPE_LEFT_PT
@@ -77,15 +108,23 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             tx.focus("music/search-input", true);
         });
     if s.search_open {
-        header = header.child(search_box(s, t, k));
+        header = header.child(search_box(s, t, k)).child(search);
     } else {
         header = header.child(add).child(el().grow(1.0));
+        // One song has no order to change, so the way in only appears once there are two.
+        if s.songs.len() > 1 {
+            header = header.child(reorder);
+        }
+        header = header.child(search);
     }
-    header = header.child(search);
 
     let mut blocks: Vec<El> = Vec::new();
 
-    if !s.settings.is_configured() {
+    // Reorder mode owns the page: no connect or sync banner pushes the rows around while
+    // their order is being changed.
+    if s.reorder {
+        // Nothing above the list.
+    } else if !s.settings.is_configured() {
         blocks.push(
             row()
                 .key("music/connect")
@@ -151,18 +190,37 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             )
             .key("music/no-matches")
         });
-    } else {
+    } else if s.reorder {
+        // Reorder mode: the kit's sortable list owns the rows. Its move (a pointer drop or a
+        // keyboard lift) is the one place the order changes; the list keeps the page key so
+        // the body below can watch it as the drag's scroll viewport.
         blocks.push(
-            col()
-                .key("music/list")
-                .w_full()
+            SortableList::new(LIST_KEY)
+                .label(crate::t!("music.list_label"))
+                .items(visible.into_iter().map(|(song, lyric)| {
+                    let line = lyric.map(|hit| hit.text.as_str());
+                    SortableItem::new(
+                        song.id.clone(),
+                        row_label(song, line),
+                        song_row(s, t, song, line, false),
+                    )
+                }))
                 .gap(metrics::n(4))
-                .children(
-                    visible.into_iter().map(|(song, lyric)| {
-                        song_row(s, t, song, lyric.map(|hit| hit.text.as_str()))
-                    }),
-                ),
+                .scroll_viewport_key("body")
+                .keyboard_mode(SortableKeyboardMode::Standard)
+                .state(&s.sortable, |s: &mut State| &mut s.sortable)
+                .on_move_tx(|s: &mut State, mv: SortableMove, tx: &mut Tx| {
+                    s.move_song(mv.from_index, mv.to_index, tx);
+                })
+                .labels(sort_labels)
+                .build(k),
         );
+    } else {
+        blocks.push(col().key(LIST_KEY).w_full().gap(metrics::n(4)).children(
+            visible.into_iter().map(|(song, lyric)| {
+                song_row(s, t, song, lyric.map(|hit| hit.text.as_str()), true)
+            }),
+        ));
     }
 
     let mut footer = col().key("music/footer").w_full();
@@ -171,7 +229,160 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
     footer = footer.child(nav(s, t));
 
-    screen(s, "music", Some(header), body(blocks), Some(footer))
+    let page = body(blocks);
+    // The sortable list lives inside the page's own scroll viewport, so reorder mode hands
+    // that viewport to the kit: the drag can then auto-scroll it at the edges and measure
+    // the rows in the same frame they move.
+    let page = if s.reorder {
+        watch_scroll_viewport(page, LIST_KEY)
+    } else {
+        page
+    };
+    screen(s, "music", Some(header), page, Some(footer))
+}
+
+/// The accessible name of a row: the lyric line it matched when the hit came from the
+/// lyrics, otherwise its title and artist.
+fn row_label(song: &crate::model::song::Song, lyric: Option<&str>) -> String {
+    match lyric {
+        Some(line) => crate::tf!(
+            "music.row_label_lyric",
+            &[("title", &song.title), ("line", &line.to_string())]
+        ),
+        None => crate::tf!(
+            "music.row_label",
+            &[("title", &song.title), ("artist", &song.subtitle())]
+        ),
+    }
+}
+
+/// The sortable list's visible actions and screen-reader announcements in the app language.
+fn sort_labels(label: SortableLabel<'_>) -> Option<String> {
+    let text = match label {
+        SortableLabel::MoveUp => crate::t!("sort.move_up").to_string(),
+        SortableLabel::MoveDown => crate::t!("sort.move_down").to_string(),
+        SortableLabel::DropItemsHere => crate::t!("sort.drop_here").to_string(),
+        SortableLabel::AnnounceLift {
+            item,
+            group,
+            position,
+            total,
+        } => {
+            let (position, total) = (position.to_string(), total.to_string());
+            match group {
+                Some(group) => crate::tf!(
+                    "sort.lift_group",
+                    &[
+                        ("item", &item),
+                        ("group", &group),
+                        ("position", &position),
+                        ("total", &total),
+                    ]
+                ),
+                None => crate::tf!(
+                    "sort.lift",
+                    &[("item", &item), ("position", &position), ("total", &total)]
+                ),
+            }
+        }
+        SortableLabel::AnnounceMovePreview {
+            item,
+            group,
+            position,
+            total,
+        } => {
+            let (position, total) = (position.to_string(), total.to_string());
+            match group {
+                Some(group) => crate::tf!(
+                    "sort.preview_group",
+                    &[
+                        ("item", &item),
+                        ("group", &group),
+                        ("position", &position),
+                        ("total", &total),
+                    ]
+                ),
+                None => crate::tf!(
+                    "sort.preview",
+                    &[("item", &item), ("position", &position), ("total", &total)]
+                ),
+            }
+        }
+        SortableLabel::AnnounceDrop {
+            item,
+            group,
+            position,
+            total,
+        } => {
+            let (position, total) = (position.to_string(), total.to_string());
+            match group {
+                Some(group) => crate::tf!(
+                    "sort.dropped_group",
+                    &[
+                        ("item", &item),
+                        ("group", &group),
+                        ("position", &position),
+                        ("total", &total),
+                    ]
+                ),
+                None => crate::tf!(
+                    "sort.dropped",
+                    &[("item", &item), ("position", &position), ("total", &total)]
+                ),
+            }
+        }
+        SortableLabel::AnnounceKept {
+            item,
+            group,
+            position,
+            total,
+        } => {
+            let (position, total) = (position.to_string(), total.to_string());
+            match group {
+                Some(group) => crate::tf!(
+                    "sort.kept_group",
+                    &[
+                        ("item", &item),
+                        ("group", &group),
+                        ("position", &position),
+                        ("total", &total),
+                    ]
+                ),
+                None => crate::tf!(
+                    "sort.kept",
+                    &[("item", &item), ("position", &position), ("total", &total)]
+                ),
+            }
+        }
+        SortableLabel::AnnounceDirectMove {
+            item,
+            group,
+            position,
+            total,
+        } => {
+            let (position, total) = (position.to_string(), total.to_string());
+            match group {
+                Some(group) => crate::tf!(
+                    "sort.moved_group",
+                    &[
+                        ("item", &item),
+                        ("group", &group),
+                        ("position", &position),
+                        ("total", &total),
+                    ]
+                ),
+                None => crate::tf!(
+                    "sort.moved",
+                    &[("item", &item), ("position", &position), ("total", &total)]
+                ),
+            }
+        }
+        SortableLabel::AnnounceCancelled { item } => {
+            crate::tf!("sort.cancelled", &[("item", &item)])
+        }
+        _ => return None,
+    };
+    Some(text)
 }
 
 /// The search box that slides out of the search button into the bar. It fills the row the
@@ -222,8 +433,15 @@ fn search_box(s: &State, t: &AppTheme, k: &Kit) -> El {
 
 /// One list row. `lyric` is the line that matched the query when the hit came from the
 /// lyrics: the row then shows those words instead of the artist, so the reason for the match
-/// is on screen.
-fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Option<&str>) -> El {
+/// is on screen. `interactive` is false in reorder mode: the kit's sortable slot owns the
+/// gesture there, and a tap must never open a song in the middle of changing the order.
+fn song_row(
+    s: &State,
+    t: &AppTheme,
+    song: &crate::model::song::Song,
+    lyric: Option<&str>,
+    interactive: bool,
+) -> El {
     let playing = s.playing_id.as_deref() == Some(song.id.as_str()) && s.player.is_some();
     // The cover follows the row: the row's padding (10 pt on each side) leaves the rest for
     // the artwork. At the default 72 pt row that is the familiar 52 pt tile. Both text
@@ -233,31 +451,34 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
     let row_h = s.settings.row_h as f32;
     let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
-    let drag_id = song.id.clone();
-    let index = s
-        .songs
-        .iter()
-        .position(|candidate| candidate.id == song.id)
-        .unwrap_or(0);
     let key = |part: &str| format!("song/{}/{part}", song.id);
     // The query the list was filtered with: a row paints the words it matched, so the reason
     // for its place in the list is on screen.
     let query = s.search.text.trim();
-    let label = match lyric {
-        Some(line) => crate::tf!(
-            "music.row_label_lyric",
-            &[("title", &song.title), ("line", &line.to_string())]
-        ),
-        None => crate::tf!(
-            "music.row_label",
-            &[("title", &song.title), ("artist", &song.subtitle())]
-        ),
+    // In reorder mode the trailing column is the grip that says the row can be picked up; the
+    // duration and cache state come back the moment the mode ends.
+    let trailing = if s.reorder {
+        col()
+            .items_end()
+            .min_h(cover)
+            .justify_center()
+            .child(icons::grip(15.0, t.muted))
+    } else {
+        col()
+            .items_end()
+            .min_h(cover)
+            .justify_between()
+            .child(
+                text(song.duration_text())
+                    .key(key("time"))
+                    .font(TIME)
+                    .color(t.muted),
+            )
+            .child(availability(song, t).key(key("state")))
     };
-    row()
+    let mut item = row()
         .key(format!("song/{}", song.id))
-        .role("button")
-        .label(label)
-        .focusable(true)
+        .label(row_label(song, lyric))
         .w_full()
         .min_h(row_h)
         .items_end()
@@ -269,24 +490,6 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
         .hover(t.surface_2)
         .press(t.line)
         .motion(rune::tok::motion::SNAPPY)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
-        // A row is both a drag source and a drop target: dropping it on another row moves it
-        // there. A filtered list has hits but no order, so its rows do not drag.
-        .on_drag_payload(move |s: &State| {
-            if s.search.text.trim().is_empty() {
-                Some(rune::DragPayload::new(drag_id.clone()))
-            } else {
-                None
-            }
-        })
-        .drag_preview_label(song.title.clone())
-        .accepts_payload(|_s: &State, payload: &rune::DragPayload| payload.is::<String>())
-        .on_payload_drop_as::<State, String>(
-            move |s: &mut State, dragged: &String, point: rune::PointerEvent, tx: &mut Tx| {
-                // The lower half of a row means "below it", so a drag can land anywhere.
-                s.drop_song(dragged, index, point.y > point.h * 0.5, tx);
-            },
-        )
         .child(cover_image(song, s.cover_thumb(&song.id), cover, t).key(key("cover")))
         .child(
             col()
@@ -341,19 +544,18 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
                     }
                 }),
         )
-        .child(
-            col()
-                .items_end()
-                .min_h(cover)
-                .justify_between()
-                .child(
-                    text(song.duration_text())
-                        .key(key("time"))
-                        .font(TIME)
-                        .color(t.muted),
-                )
-                .child(availability(song, t).key(key("state"))),
-        )
+        .child(trailing);
+    if interactive {
+        item = item
+            .role("button")
+            .focusable(true)
+            .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx));
+    } else {
+        // The sortable slot carries the row's name; the painted content is not a second
+        // control, so a screen reader hears one list item rather than a button inside it.
+        item = item.a11y_hidden();
+    }
+    item
 }
 
 /// Paints the words of `text` that `query` matched in the theme's `mark` orange, so every row of
@@ -402,7 +604,7 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .label(crate::tf!("music.mini_playing", &[("title", &song.title)]))
         .focusable(true)
         .w_full()
-        .h(58.0)
+        .h(MINI_H)
         .px(metrics::PAD)
         .gap(metrics::GAP)
         .center_y()
@@ -423,27 +625,93 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                 )
                 .child(text(song.subtitle()).font(TIME).color(t.muted).truncate()),
         )
+        // The bar's trailing controls: the level speaker, the lyrics word, then play. The
+        // word button names the page it opens, so the row reads without an icon legend.
         .child(
             row()
-                .key("music/mini/play")
-                .role("button")
-                .label(if playing {
-                    crate::t!("common.pause")
-                } else {
-                    crate::t!("common.play")
-                })
-                .focusable(true)
-                .size(38.0, 38.0)
-                .radius(19.0)
-                .center()
-                .hover(t.surface)
-                .on_press(|s: &mut State, tx: &mut Tx| s.toggle_play(tx))
-                .child(if playing {
-                    icons::pause(16.0, t.brand)
-                } else {
-                    icons::play(16.0, t.brand)
-                }),
+                .key("music/mini/actions")
+                .gap(metrics::n(3))
+                .center_y()
+                .child(mini_volume_button(s, t))
+                .child(mini_page_button(
+                    t,
+                    "music/mini/lyrics",
+                    crate::t!("music.mini_lyrics"),
+                    crate::t!("music.mini_lyrics_word"),
+                    |s: &mut State, tx: &mut Tx| s.open_lyrics(Screen::Music, tx),
+                ))
+                .child(
+                    row()
+                        .key("music/mini/play")
+                        .role("button")
+                        .label(if playing {
+                            crate::t!("common.pause")
+                        } else {
+                            crate::t!("common.play")
+                        })
+                        .focusable(true)
+                        .size(38.0, 38.0)
+                        .radius(19.0)
+                        .center()
+                        // Filled, not a bare glyph: a 38 pt target reads as a button rather
+                        // than as a small icon floating at the bar's end.
+                        .fill(t.brand)
+                        .hover(lighten(t.brand, t.dark))
+                        .press_scale(0.97)
+                        .on_press(|s: &mut State, tx: &mut Tx| s.toggle_play(tx))
+                        .child(if playing {
+                            icons::pause(16.0, t.on_brand)
+                        } else {
+                            icons::play(16.0, t.on_brand)
+                        }),
+                ),
         )
+}
+
+/// The chip every mini-player control wears: one 34 pt surface pill, so the speaker and the
+/// page word read as one group beside the filled play button instead of competing with it.
+fn mini_chip(t: &AppTheme, key: &str, label: &str) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .focusable(true)
+        .min_w(34.0)
+        .h(34.0)
+        .px(metrics::n(4))
+        .radius(17.0)
+        .center()
+        .fill(t.surface)
+        .border(1.0, t.line)
+        .hover(t.line)
+        .press(t.line_strong)
+        .motion(rune::tok::motion::SNAPPY)
+}
+
+/// A word button on the mini player: the page's own name ("词").
+fn mini_page_button<F>(t: &AppTheme, key: &str, label: &str, word: &str, on: F) -> El
+where
+    F: Fn(&mut State, &mut Tx) + 'static,
+{
+    mini_chip(t, key, label)
+        .on_press(on)
+        .child(text(word).font(LABEL).color(t.muted))
+}
+
+/// The speaker on the mini player: it opens the same level card the song page's transport
+/// carries, and its glyph says whether the sound is muted.
+fn mini_volume_button(s: &State, t: &AppTheme) -> El {
+    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    mini_chip(t, "music/mini/volume", crate::t!("detail.volume"))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.volume_popover = true;
+            tx.instant();
+        })
+        .child(if muted {
+            icons::mute(16.0, t.faint)
+        } else {
+            icons::volume(16.0, t.muted)
+        })
 }
 
 pub fn nav(s: &State, t: &AppTheme) -> El {
@@ -464,8 +732,8 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                 .gap(metrics::GAP)
                 .center_y()
                 .offset(0.0, s.settings.nav_content_y as f32)
-                // Icon-only tabs: the music tab wears the app's own badge, dimmed when it is
-                // not current.
+                // Icon-only tabs, both on the app's badge: the music tab wears the app icon,
+                // the settings tab its sliders tile, each dimmed when it is not current.
                 .child(nav_item(
                     "nav/music",
                     crate::t!("nav.music"),
@@ -479,7 +747,11 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                 .child(nav_item(
                     "nav/settings",
                     crate::t!("nav.settings"),
-                    icons::sliders(26.0, if settings_on { t.brand } else { t.muted }),
+                    icons::settings(
+                        27.0,
+                        if settings_on { t.brand } else { t.faint },
+                        if settings_on { t.on_brand } else { t.surface },
+                    ),
                     |s: &mut State| s.go(Screen::Settings),
                 )),
         )

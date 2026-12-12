@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, TextEdit, Tx, Waker};
 
@@ -160,6 +162,13 @@ pub struct State {
     pub selected: Option<String>,
     pub search: TextEdit,
     pub search_open: bool,
+    /// The list in reorder mode: the rows become a `rune_kit::SortableList`, a drag changes the
+    /// order, and the header swaps its add/search controls for the mode's hint and its done
+    /// button. View-only, like the search box.
+    pub reorder: bool,
+    /// The sortable list's own state, driven by the kit's state machine. Reset whenever the mode
+    /// opens or closes so a half-finished drag never leaks into the next one.
+    pub sortable: rune_kit::SortableState,
     /// Folded lyrics of everything cached, so a query can reach the words and not just the
     /// title. Rebuilt from the cache whenever it changes; never persisted.
     pub index: SearchIndex,
@@ -176,6 +185,10 @@ pub struct State {
     /// editor's back arrow (and a save) returns to the lyrics when it came from there, and to
     /// the song's fields when it came from the edit page.
     pub lyrics_edit_back: Screen,
+    /// The page the full lyrics were opened from: the song page's preview, or the list's mini
+    /// player. The lyrics page's back arrow (and a rightward pull) returns there, so leaving
+    /// the lyrics never makes a detour through a page the reader never opened.
+    pub lyrics_back: Screen,
     pub settings: Settings,
     pub form: SettingsForm,
     pub settings_path: PathBuf,
@@ -190,6 +203,10 @@ pub struct State {
     pub last_sync_ms: i64,
     pub sync_latest: Latest<Result<SyncReport, String>>,
     pub upload_latest: Latest<Result<Song, String>>,
+    /// Bytes of the running upload's audio object that are home, written by the worker and
+    /// read by the add page; `upload_shown` remembers what the page last drew.
+    pub upload_sent: Arc<AtomicU64>,
+    pub upload_shown: u64,
     pub load_latest: Latest<Result<LoadedSong, String>>,
     pub delete_latest: Latest<Result<(), String>>,
     pub edit_latest: Latest<Result<Song, String>>,
@@ -202,6 +219,9 @@ pub struct State {
     /// run, and `sleep_sheet_open` drives the duration sheet.
     pub sleep: SleepTimer,
     pub sleep_sheet_open: bool,
+    /// Whether the level popover the transport's speaker opens is drawn. It is a floating
+    /// layer, so it is not persisted and changes nothing about the transport's geometry.
+    pub volume_popover: bool,
 
     pub player: Option<AudioClipPlayer>,
     pub playing_id: Option<String>,
@@ -334,6 +354,8 @@ impl State {
             selected: None,
             search: TextEdit::new(""),
             search_open: false,
+            reorder: false,
+            sortable: rune_kit::SortableState::new(),
             index: SearchIndex::default(),
             index_dirty: true,
             prefetch_active: false,
@@ -343,6 +365,7 @@ impl State {
             edit: EditDraft::default(),
             lyrics_edit: LyricsDraft::default(),
             lyrics_edit_back: Screen::Edit,
+            lyrics_back: Screen::Song,
             form: SettingsForm::from_settings(&settings),
             settings,
             settings_path,
@@ -355,6 +378,8 @@ impl State {
             last_sync_ms: 0,
             sync_latest: Latest::default(),
             upload_latest: Latest::default(),
+            upload_sent: Arc::new(AtomicU64::new(0)),
+            upload_shown: 0,
             load_latest: Latest::default(),
             delete_latest: Latest::default(),
             edit_latest: Latest::default(),
@@ -364,6 +389,7 @@ impl State {
             recovering: false,
             sleep: SleepTimer::default(),
             sleep_sheet_open: false,
+            volume_popover: false,
             player: None,
             playing_id: None,
             audio_loading: false,
@@ -438,12 +464,31 @@ impl State {
     }
 
     pub fn go(&mut self, screen: Screen) {
+        self.volume_popover = false;
+        // Reorder mode belongs to the list: leaving the page ends it, and the next visit
+        // starts from a clean sortable state.
+        if screen != Screen::Music && self.reorder {
+            self.reorder = false;
+            self.sortable = rune_kit::SortableState::new();
+        }
         self.screen = screen;
     }
 
+    /// Opens the full lyrics from the page that leads to them, remembering that page for the
+    /// back arrow, and places the follower on the line playing now.
+    pub fn open_lyrics(&mut self, back: Screen, tx: &mut Tx) {
+        self.go(Screen::Lyrics);
+        self.lyrics_back = back;
+        self.follow_lyric(tx);
+        tx.instant();
+    }
+
     pub fn back(&mut self) {
+        self.volume_popover = false;
         match self.screen {
-            Screen::Lyrics => self.screen = Screen::Song,
+            // The lyrics page returns to whichever page opened it: the song page's preview, or
+            // the list when the mini player's 词 led there.
+            Screen::Lyrics => self.screen = self.lyrics_back,
             // The lyrics editor can be opened from the edit page or from the lyrics page, so
             // its back arrow returns to whichever one opened it.
             Screen::EditLyrics => self.screen = self.lyrics_edit_back,
@@ -769,28 +814,36 @@ impl State {
         self.recovering = false;
     }
 
-    /// A row dropped onto another one: the dragged song moves to that row's slot and the
-    /// whole list is numbered again, then written to R2 as one manifest update.
-    pub fn drop_song(&mut self, dragged: &str, target: usize, after: bool, tx: &mut Tx) {
-        // A filtered list is not the list: its order means nothing to drag.
-        if !self.search.text.trim().is_empty() {
+    /// Opens or closes reorder mode. The mode owns the list: the search box closes (its
+    /// filtered order is not the list's) and the sortable list starts from a clean state.
+    pub fn toggle_reorder(&mut self, tx: &mut Tx) {
+        self.reorder = !self.reorder;
+        self.sortable = rune_kit::SortableState::new();
+        if self.reorder {
+            self.search_open = false;
+            self.search = TextEdit::new("");
+            self.toast = None;
+        }
+        tx.instant();
+    }
+
+    /// A sortable row moved from `from` to `to`, both indices of the list as it was drawn
+    /// (`to` is the post-removal slot, as `SortableMove` defines it). The whole list is numbered
+    /// again, then written to R2 as one manifest update.
+    pub fn move_song(&mut self, from: usize, to: usize, tx: &mut Tx) {
+        // Only reorder mode reorders, and a filtered list is not the list.
+        if !self.reorder || !self.search.text.trim().is_empty() {
             return;
         }
-        let Some(from) = self.songs.iter().position(|song| song.id == dragged) else {
-            return;
-        };
-        if from == target {
+        if from >= self.songs.len() {
             return;
         }
-        let mut to = if after { target + 1 } else { target };
-        if from < to {
-            to -= 1;
-        }
-        if to == from {
+        let to = to.min(self.songs.len() - 1);
+        if from == to {
             return;
         }
         let song = self.songs.remove(from);
-        self.songs.insert(to.min(self.songs.len()), song);
+        self.songs.insert(to, song);
         for (index, song) in self.songs.iter_mut().enumerate() {
             song.position = Some(((index as i64) + 1) * super::song::POSITION_STEP);
         }
@@ -1047,6 +1100,30 @@ impl State {
             player.set_muted(muted);
             tx.instant();
         }
+    }
+
+    /// Sets the playback level, `0.0..=1.0`, which is also what the next song starts at. A
+    /// drag calls this on every frame, so it touches the player and the in-memory settings
+    /// only; [`commit_volume`](Self::commit_volume) writes the file once the finger lifts.
+    /// Raising the level also lifts a mute, so the slider is the way out of one.
+    pub fn set_volume(&mut self, volume: f32, tx: &mut Tx) {
+        if !volume.is_finite() {
+            return;
+        }
+        let volume = volume.clamp(0.0, 1.0);
+        self.settings.volume = volume;
+        if let Some(player) = &self.player {
+            player.set_volume(volume);
+            if volume > 0.0 && player.muted() {
+                player.set_muted(false);
+            }
+        }
+        tx.instant();
+    }
+
+    /// Saves the level the slider just set: one write per gesture, not one per frame.
+    pub fn commit_volume(&mut self) {
+        self.persist_ui_settings();
     }
 
     pub fn stop_audio(&mut self) {
@@ -1312,6 +1389,8 @@ impl State {
             return;
         }
         self.add.uploading = true;
+        self.upload_sent.store(0, Ordering::Relaxed);
+        self.upload_shown = 0;
         let job = cloud::UploadJob {
             audio: self.add.audio.clone().expect("checked above"),
             cover: self.add.cover.clone(),
@@ -1323,6 +1402,7 @@ impl State {
             library_path: self.library_path.clone(),
             etag_path: self.etag_path.clone(),
             now_ms: super::now_ms(),
+            progress: self.upload_sent.clone(),
         };
         self.upload_latest.request(job, cloud::upload_song);
     }
@@ -1516,6 +1596,17 @@ impl State {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         self.clock = clock;
+
+        // An upload lands part by part; while the add page waits it reads how far the round
+        // has come, so poll on a slow tick and redraw when another part is home.
+        if self.add.uploading && self.screen == Screen::Add {
+            let sent = self.upload_sent.load(Ordering::Relaxed);
+            if sent != self.upload_shown {
+                self.upload_shown = sent;
+                changed = true;
+            }
+            tx.wake_after(std::time::Duration::from_millis(250));
+        }
 
         // List covers decode a few a frame; every batch asks for the next one.
         if self.load_cover_thumbs() {

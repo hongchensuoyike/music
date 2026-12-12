@@ -1,12 +1,13 @@
-//! The full lyrics page: the header's down chevron returns to the song page and the track's
-//! name and artist sit beside it on one line, the list in the middle scrolls and seeks, and the
-//! transport stays pinned to the bottom.
+//! The full lyrics page: the header's back arrow returns to the page that opened it (the song
+//! page's preview, or the list when the mini player's 词 did) and the track's name and artist
+//! sit beside it on one line, the list in the middle scrolls and seeks, and the transport stays
+//! pinned to the bottom.
 
 use super::*;
 use rune::col;
 use rune_kit::Kit;
 
-use crate::model::State;
+use crate::model::{Screen, State};
 
 pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
@@ -18,7 +19,7 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 crate::t!("detail.lyrics_page"),
                 None,
-                Some(back_button(t)),
+                Some(back_button(s, t)),
             )),
             body(vec![empty(
                 t,
@@ -32,7 +33,7 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     // The header names the track and the artist on one line, in the slot the page title used
     // to hold; the list below owns the rest of the page. A rightward pull is the same trip as
-    // the header's down chevron: back to the song page.
+    // the header's back arrow: back to the page this one was opened from.
     swipe_back(screen(
         s,
         "lyrics",
@@ -47,7 +48,7 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
                 crate::t!("detail.edit_lyrics"),
                 |s: &mut State, tx: &mut rune::Tx| s.begin_edit_lyrics(tx),
             )),
-            Some(back_button(t)),
+            Some(back_button(s, t)),
         )),
         col()
             .key("lyrics/page")
@@ -59,12 +60,19 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
     ))
 }
 
-fn back_button(t: &AppTheme) -> El {
+/// The page's back arrow: it names the page it returns to, which is the song page unless the
+/// list's mini player opened the lyrics.
+fn back_button(s: &State, t: &AppTheme) -> El {
+    let label = if s.lyrics_back == Screen::Music {
+        crate::t!("detail.back_to_list")
+    } else {
+        crate::t!("detail.back_to_song")
+    };
     icon_button(
         t,
-        icons::down(19.0, t.text),
-        "lyrics/collapse",
-        crate::t!("detail.back_to_song"),
+        icons::back(18.0, t.text),
+        "lyrics/back",
+        label,
         |s: &mut State| s.back(),
     )
 }

@@ -175,6 +175,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             |s: &mut State| s.sleep_sheet_open = false,
         ));
     }
+    // The level card floats above whichever bar holds the speaker: the song page's transport,
+    // or the list's mini player, which sits on top of the bottom navigation.
+    let level_bottom = match s.screen {
+        Screen::Song | Screen::Lyrics => Some(ui::detail::CONTROLS_H + metrics::GAP),
+        Screen::Music if s.current_song().is_some() && s.player.is_some() => {
+            Some(ui::music::MINI_H + s.settings.nav_h as f32 + metrics::GAP)
+        }
+        _ => None,
+    };
+    if s.volume_popover {
+        if let Some(bottom) = level_bottom {
+            root = root.child(ui::detail::volume_popover(s, &t, bottom));
+        }
+    }
     if let Some(message) = &s.toast {
         root = root.child(
             col()

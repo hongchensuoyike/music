@@ -1,8 +1,12 @@
 //! Minimal Cloudflare R2 S3 client: SigV4, path-style requests and JSON manifests.
 //!
 //! Only the handful of operations this app needs are implemented: HEAD/PUT bucket,
-//! HEAD/GET/PUT/DELETE object, LIST and GET/PUT `library.json`. Requests carry a SHA-256
-//! payload hash and are signed with the R2 API token's access key pair.
+//! HEAD/GET/PUT/DELETE object, multipart upload, LIST and GET/PUT `library.json`. Requests
+//! carry a SHA-256 payload hash and are signed with the R2 API token's access key pair.
+//!
+//! Every request here is idempotent, so a connection the route drops is tried again with the
+//! same bytes and a fresh signature; a body past a few megabytes goes up in parts, so a reset
+//! costs one part instead of the whole recording.
 //!
 //! Every response's `ETag` is kept: it is the version token a device compares against the
 //! one it stored when it last wrote or read the manifest, so a refresh that changes nothing
@@ -21,6 +25,14 @@ use crate::model::song::Library;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const READ_TIMEOUT: Duration = Duration::from_secs(45);
 const JSON_LIMIT: u64 = 16 << 20;
+/// A route that resets a request, or a 5xx, gets another attempt: the request is idempotent,
+/// and each attempt is signed again so a slow round never outlives its signature.
+const ATTEMPTS: u32 = 3;
+const RETRY_BACKOFF: Duration = Duration::from_millis(600);
+/// A long body is what a resetting route damages, so anything past this size goes up in
+/// parts. S3 and R2 require every part but the last to be at least 5 MiB.
+const PART_BYTES: usize = 8 << 20;
+const MULTIPART_ABOVE: usize = 16 << 20;
 
 #[derive(Clone)]
 pub struct R2Config {
@@ -258,8 +270,35 @@ impl R2Client {
         }
     }
 
-    /// Writes an object and returns the ETag R2 assigned to it.
+    /// Writes an object and returns the ETag R2 assigned to it. A body past the multipart
+    /// threshold goes up in parts; its composite ETag is not a value this app reads back.
     pub fn put_object(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        content_type: &str,
+    ) -> Result<Option<String>, R2Error> {
+        self.put_object_reported(key, bytes, content_type, &mut |_| {})
+    }
+
+    /// The same write, calling `sent` with the number of bytes home after each part, so a
+    /// page can show how far a slow upload has come.
+    pub fn put_object_reported(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        content_type: &str,
+        sent: &mut dyn FnMut(u64),
+    ) -> Result<Option<String>, R2Error> {
+        if bytes.len() <= MULTIPART_ABOVE {
+            let etag = self.put_whole(key, bytes, content_type)?;
+            sent(bytes.len() as u64);
+            return Ok(etag);
+        }
+        self.put_in_parts(key, bytes, content_type, sent)
+    }
+
+    fn put_whole(
         &self,
         key: &str,
         bytes: &[u8],
@@ -280,6 +319,120 @@ impl R2Client {
             413 => Err(R2Error::TooLarge),
             other => Err(map_status(other, &response.body)),
         }
+    }
+
+    /// S3 multipart upload: open a session, send the body part by part, then close it. A part
+    /// that fails abandons the session, so a half-written object never appears in the bucket.
+    fn put_in_parts(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        content_type: &str,
+        sent: &mut dyn FnMut(u64),
+    ) -> Result<Option<String>, R2Error> {
+        let opened = self.send(
+            Method::Post,
+            Some(key),
+            Some(&[]),
+            Some(content_type),
+            Some("uploads="),
+            JSON_LIMIT,
+        )?;
+        if !(200..=299).contains(&opened.status) {
+            return Err(map_status(opened.status, &opened.body));
+        }
+        let opened_body = String::from_utf8_lossy(&opened.body).into_owned();
+        let upload_id = xml_field(&opened_body, "UploadId")
+            .ok_or_else(|| R2Error::BadResponse("multipart upload id missing".into()))?;
+
+        match self.send_parts(key, bytes, &upload_id, sent) {
+            Ok(etags) => self.close_parts(key, &upload_id, &etags),
+            Err(error) => {
+                self.abandon_parts(key, &upload_id);
+                Err(error)
+            }
+        }
+    }
+
+    fn send_parts(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        upload_id: &str,
+        sent: &mut dyn FnMut(u64),
+    ) -> Result<Vec<String>, R2Error> {
+        let mut etags = Vec::new();
+        let mut offset = 0;
+        let mut number = 1;
+        while offset < bytes.len() {
+            let end = (offset + PART_BYTES).min(bytes.len());
+            let query = format!("partNumber={number}&uploadId={}", encode_query(upload_id));
+            let response = self.send(
+                Method::Put,
+                Some(key),
+                Some(&bytes[offset..end]),
+                None,
+                Some(&query),
+                0,
+            )?;
+            match response.status {
+                200..=299 => {}
+                401 => return Err(R2Error::Auth),
+                403 => return Err(R2Error::Forbidden),
+                other => return Err(map_status(other, &response.body)),
+            }
+            let etag = response
+                .etag
+                .ok_or_else(|| R2Error::BadResponse("multipart part etag missing".into()))?;
+            etags.push(etag);
+            offset = end;
+            number += 1;
+            sent(offset as u64);
+        }
+        Ok(etags)
+    }
+
+    fn close_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+        etags: &[String],
+    ) -> Result<Option<String>, R2Error> {
+        let mut xml = String::from("<CompleteMultipartUpload>");
+        for (index, etag) in etags.iter().enumerate() {
+            xml.push_str(&format!(
+                "<Part><PartNumber>{}</PartNumber><ETag>\"{etag}\"</ETag></Part>",
+                index + 1
+            ));
+        }
+        xml.push_str("</CompleteMultipartUpload>");
+        let query = format!("uploadId={}", encode_query(upload_id));
+        let response = self.send(
+            Method::Post,
+            Some(key),
+            Some(xml.as_bytes()),
+            Some("application/xml"),
+            Some(&query),
+            JSON_LIMIT,
+        )?;
+        let body = String::from_utf8_lossy(&response.body).into_owned();
+        // S3 answers 200 and puts the failure in the body; the object is not there.
+        if body.contains("<Error>") {
+            return Err(map_status(200, &response.body));
+        }
+        match response.status {
+            200..=299 => Ok(xml_field(&body, "ETag")),
+            401 => Err(R2Error::Auth),
+            403 => Err(R2Error::Forbidden),
+            other => Err(map_status(other, &response.body)),
+        }
+    }
+
+    /// Best effort: the parts of an abandoned session are invisible and expire on their own,
+    /// so a failed abort never becomes the error the user sees.
+    fn abandon_parts(&self, key: &str, upload_id: &str) {
+        let query = format!("uploadId={}", encode_query(upload_id));
+        let _ = self.send(Method::Delete, Some(key), None, None, Some(&query), 0);
     }
 
     /// Lists every object under `prefix`, following `continuation-token` pages.
@@ -342,7 +495,36 @@ impl R2Client {
         }
     }
 
+    /// Sends a request, trying again when the network drops it or the bucket answers 5xx.
+    /// Every request this client makes is idempotent, so the retry re-sends the same bytes.
     fn send(
+        &self,
+        method: Method,
+        key: Option<&str>,
+        body: Option<&[u8]>,
+        content_type: Option<&str>,
+        query: Option<&str>,
+        read_limit: u64,
+    ) -> Result<Response, R2Error> {
+        let mut attempt = 1;
+        loop {
+            let result = self.send_once(method, key, body, content_type, query, read_limit);
+            let retry = match &result {
+                Err(R2Error::Network(_)) => true,
+                Ok(response) => retryable(response.status),
+                Err(_) => false,
+            };
+            if !retry || attempt >= ATTEMPTS {
+                return result;
+            }
+            // Each attempt is signed inside `send_once`, so a long round never reuses a
+            // timestamp that has gone stale.
+            std::thread::sleep(RETRY_BACKOFF * attempt);
+            attempt += 1;
+        }
+    }
+
+    fn send_once(
         &self,
         method: Method,
         key: Option<&str>,
@@ -443,6 +625,7 @@ enum Method {
     Get,
     Head,
     Put,
+    Post,
     Delete,
 }
 
@@ -452,9 +635,15 @@ impl Method {
             Self::Get => "GET",
             Self::Head => "HEAD",
             Self::Put => "PUT",
+            Self::Post => "POST",
             Self::Delete => "DELETE",
         }
     }
+}
+
+/// A server-side hiccup is worth another attempt; a 4xx (a wrong key, a missing bucket) is not.
+fn retryable(status: u16) -> bool {
+    matches!(status, 429 | 500..=599)
 }
 
 struct Response {
@@ -719,11 +908,14 @@ mod tests {
         );
     }
 
-    /// A tiny in-process S3 shim: HEAD, GET, PUT, DELETE and ListObjectsV2 act on a map, and
-    /// every object answers with the same content-addressed ETag R2 would give it.
+    /// A tiny in-process S3 shim: HEAD, GET, PUT, DELETE, ListObjectsV2 and a multipart
+    /// session act on a map, and every object answers with the same content-addressed ETag
+    /// R2 would give it. `failures` drops that many connections first, the way a route that
+    /// resets an upload does.
     struct Shim {
         addr: String,
         objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
+        failures: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
     fn etag_of(bytes: &[u8]) -> String {
@@ -741,8 +933,19 @@ mod tests {
             let objects: Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>> =
                 Arc::new(Mutex::new(Default::default()));
             let shared = objects.clone();
+            // Parts of an open multipart session, by upload id and part number.
+            let sessions: Arc<Mutex<std::collections::BTreeMap<String, Vec<(usize, Vec<u8>)>>>> =
+                Arc::new(Mutex::new(Default::default()));
+            let open = sessions.clone();
+            let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let dropped = failures.clone();
             std::thread::spawn(move || {
                 for mut stream in listener.incoming().flatten() {
+                    if dropped.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+                        dropped.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                        // Close without an answer: the client sees the connection go away.
+                        continue;
+                    }
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 4096];
                     let mut head_end = None;
@@ -794,6 +997,48 @@ mod tests {
                         .unwrap_or("")
                         .to_string();
                     let (status, payload, response_etag) = match method.as_str() {
+                        "POST" if query.starts_with("uploads") => {
+                            let id = format!("upload-{}", open.lock().unwrap().len() + 1);
+                            open.lock().unwrap().insert(id.clone(), Vec::new());
+                            let xml = format!(
+                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                                 <InitiateMultipartUploadResult><UploadId>{id}</UploadId>\
+                                 </InitiateMultipartUploadResult>"
+                            );
+                            ("200 OK".to_string(), xml.into_bytes(), None)
+                        }
+                        "POST" if query.starts_with("uploadId=") => {
+                            let id = decode_query(query.trim_start_matches("uploadId="));
+                            let mut parts = open.lock().unwrap().remove(&id).unwrap_or_default();
+                            parts.sort_by_key(|(number, _)| *number);
+                            let joined: Vec<u8> =
+                                parts.into_iter().flat_map(|(_, bytes)| bytes).collect();
+                            shared.lock().unwrap().insert(key.clone(), joined);
+                            let xml = String::from(
+                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                                 <CompleteMultipartUploadResult><ETag>\"done-1\"</ETag>\
+                                 </CompleteMultipartUploadResult>",
+                            );
+                            ("200 OK".to_string(), xml.into_bytes(), None)
+                        }
+                        "PUT" if query.contains("uploadId=") => {
+                            let mut number = 1usize;
+                            let mut id = String::new();
+                            for param in query.split('&') {
+                                if let Some(value) = param.strip_prefix("partNumber=") {
+                                    number = value.parse().unwrap_or(1);
+                                }
+                                if let Some(value) = param.strip_prefix("uploadId=") {
+                                    id = decode_query(value);
+                                }
+                            }
+                            open.lock()
+                                .unwrap()
+                                .entry(id)
+                                .or_default()
+                                .push((number, body.clone()));
+                            ("200 OK".to_string(), Vec::new(), Some(etag_of(&body)))
+                        }
                         "PUT" => {
                             shared.lock().unwrap().insert(key.clone(), body.clone());
                             ("200 OK".to_string(), Vec::new(), Some(etag_of(&body)))
@@ -841,6 +1086,11 @@ mod tests {
                                 }
                             }
                         }
+                        "DELETE" if query.starts_with("uploadId=") => {
+                            let id = decode_query(query.trim_start_matches("uploadId="));
+                            open.lock().unwrap().remove(&id);
+                            ("204 No Content".to_string(), Vec::new(), None)
+                        }
                         "DELETE" => {
                             shared.lock().unwrap().remove(&key);
                             ("204 No Content".to_string(), Vec::new(), None)
@@ -862,6 +1112,7 @@ mod tests {
             Self {
                 addr: format!("http://127.0.0.1:{port}"),
                 objects,
+                failures,
             }
         }
 
@@ -991,6 +1242,42 @@ mod tests {
         assert_eq!(keys, ["songs/one/audio.mp3", "songs/two/audio.flac"]);
         assert_eq!(listed[0].size, 4);
         assert!(listed[0].etag.is_some());
+    }
+
+    /// A body past the multipart threshold goes up in parts: the object is assembled from
+    /// them, and a caller reading progress sees each part land.
+    #[test]
+    fn uploads_a_large_body_in_parts() {
+        let shim = Shim::start();
+        let client = shim.client();
+        let size = MULTIPART_ABOVE + PART_BYTES / 2;
+        let bytes: Vec<u8> = (0..size).map(|index| (index % 251) as u8).collect();
+        let mut reported = Vec::new();
+        client
+            .put_object_reported("songs/big/audio.mp3", &bytes, "audio/mpeg", &mut |sent| {
+                reported.push(sent)
+            })
+            .unwrap();
+
+        assert_eq!(
+            shim.objects.lock().unwrap().get("songs/big/audio.mp3"),
+            Some(&bytes)
+        );
+        assert_eq!(
+            reported,
+            [PART_BYTES as u64, 2 * PART_BYTES as u64, size as u64]
+        );
+    }
+
+    /// A connection the route drops is tried again instead of failing the round: the request
+    /// is idempotent, and the add page never sees a reset the second attempt would have fixed.
+    #[test]
+    fn retries_a_dropped_connection() {
+        let shim = Shim::start();
+        let client = shim.client();
+        shim.failures.store(2, std::sync::atomic::Ordering::Relaxed);
+        client.head_bucket().unwrap();
+        assert_eq!(shim.failures.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
     /// R2 rejects a timestamp with colons (`400 InvalidArgument`), so the header format

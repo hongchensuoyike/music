@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use super::*;
 use rune::{row, text, FileDialogOptions, TextEdit, Tx};
 use rune_kit::{Kit, TextInput};
@@ -160,7 +162,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .gap(metrics::GAP)
                 .center_y()
                 .child(rune_kit::Loader::new().size(16.0).color(t.brand).build(k))
-                .child(text(crate::t!("add.busy")).font(CAPTION).color(t.brand)),
+                .child(text(upload_status(s)).font(CAPTION).color(t.brand)),
         );
     }
     let footer = col()
@@ -181,4 +183,21 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
         body(items),
         Some(footer),
     )
+}
+
+/// The spinner's line: how far the round has come once a part is home. Hashing and decoding
+/// come first, before the first byte can be reported.
+fn upload_status(s: &State) -> String {
+    let total = s
+        .add
+        .audio
+        .as_ref()
+        .and_then(|handle| handle.size())
+        .unwrap_or(0);
+    let sent = s.upload_sent.load(Ordering::Relaxed).min(total);
+    if total == 0 || sent == 0 {
+        return crate::t!("add.busy").into();
+    }
+    let percent = sent * 100 / total;
+    crate::tf!("add.progress", &[("pct", &percent)])
 }

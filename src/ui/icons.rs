@@ -13,11 +13,6 @@ pub fn back(size: f32, c: Color) -> El {
     glyph(&BACK, size, c)
 }
 
-/// The way out of a playback page that slides back down into the list below it.
-pub fn down(size: f32, c: Color) -> El {
-    glyph(&DOWN, size, c)
-}
-
 pub fn chevron(size: f32, c: Color) -> El {
     glyph(&CHEVRON, size, c)
 }
@@ -66,8 +61,36 @@ pub fn app_icon(size: f32, badge: Color, mark: Color) -> El {
     root.a11y_hidden()
 }
 
-pub fn sliders(size: f32, c: Color) -> El {
-    glyph(&SLIDERS, size, c)
+/// The settings tab wears a tile of its own: the same rounded badge, size and mark weight as
+/// `app_icon`, with two slider tracks and their knobs instead of the sound wave. The nav's two
+/// tabs then read as one pair of equally heavy tiles, rather than a filled badge beside a thin
+/// stroke glyph. `badge`/`mark` let the caller dim it when the tab is inactive.
+pub fn settings(size: f32, badge: Color, mark: Color) -> El {
+    let s = size / 1024.0;
+    let mut root = el().size(size, size).child(
+        el().absolute(40.0 * s, 40.0 * s)
+            .size(944.0 * s, 944.0 * s)
+            .radius(228.0 * s)
+            .fill(badge),
+    );
+    // Two tracks across the badge, each knob sitting on its track at the app icon's inner-bar
+    // rhythm. Every length is on the icon's own 1024 grid, so the tile scales with `size`.
+    for (track_y, knob_x) in [(318.0, 284.0), (622.0, 508.0)] {
+        root = root
+            .child(
+                el().absolute(188.0 * s, track_y * s)
+                    .size(648.0 * s, 84.0 * s)
+                    .radius(42.0 * s)
+                    .fill(mark),
+            )
+            .child(
+                el().absolute(knob_x * s, (track_y - 74.0) * s)
+                    .size(232.0 * s, 232.0 * s)
+                    .radius(116.0 * s)
+                    .fill(mark),
+            );
+    }
+    root.a11y_hidden()
 }
 
 pub fn play(size: f32, c: Color) -> El {
@@ -159,22 +182,38 @@ pub fn pencil(size: f32, c: Color) -> El {
     glyph(&PENCIL, size, c)
 }
 
+/// The way into reorder mode: the list's lines beside an up/down arrow.
+pub fn sort(size: f32, c: Color) -> El {
+    glyph(&SORT, size, c)
+}
+
+/// The grip a row shows while the list is in reorder mode.
+pub fn grip(size: f32, c: Color) -> El {
+    glyph(&GRIP, size, c)
+}
+
 static PENCIL: Icon = Icon {
     name: "music-pencil",
     view: 24.0,
     body: r#"<path d="M5 19l.6-3.5L15.9 5.2a2.1 2.1 0 0 1 3 0l.1.1a2.1 2.1 0 0 1 0 3L8.7 18.4 5 19Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+static SORT: Icon = Icon {
+    name: "music-sort",
+    view: 24.0,
+    body: r#"<path d="M3.6 7.2h8.8M3.6 12h8.8M3.6 16.8h8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M17.6 4.6v14.8M14.8 7.4l2.8-2.8 2.8 2.8M14.8 16.6l2.8 2.8 2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static GRIP: Icon = Icon {
+    name: "music-grip",
+    view: 24.0,
+    body: r#"<circle cx="9.2" cy="6.8" r="1.7" fill="currentColor"/><circle cx="14.8" cy="6.8" r="1.7" fill="currentColor"/><circle cx="9.2" cy="12" r="1.7" fill="currentColor"/><circle cx="14.8" cy="12" r="1.7" fill="currentColor"/><circle cx="9.2" cy="17.2" r="1.7" fill="currentColor"/><circle cx="14.8" cy="17.2" r="1.7" fill="currentColor"/>"#,
+};
+
 static BACK: Icon = Icon {
     name: "music-back",
     view: 24.0,
     body: r#"<path d="M14.6 5.4 8 12l6.6 6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-
-static DOWN: Icon = Icon {
-    name: "music-down",
-    view: 24.0,
-    body: r#"<path d="M6 9.4 12 15.4 18 9.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static CHEVRON: Icon = Icon {
@@ -205,12 +244,6 @@ static MUSIC: Icon = Icon {
     name: "music-note",
     view: 24.0,
     body: r#"<path d="M9.4 17.4V6.2l9.2-1.8v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.8" cy="18" r="2.8" fill="currentColor"/><circle cx="16" cy="16.4" r="2.8" fill="currentColor"/>"#,
-};
-
-static SLIDERS: Icon = Icon {
-    name: "music-sliders",
-    view: 24.0,
-    body: r#"<path d="M4 8h16M4 16h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9.4" cy="8" r="2.7" fill="currentColor" stroke="currentColor" stroke-width="1.4"/><circle cx="15" cy="16" r="2.7" fill="currentColor" stroke="currentColor" stroke-width="1.4"/>"#,
 };
 
 static PLAY: Icon = Icon {

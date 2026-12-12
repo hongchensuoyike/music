@@ -26,6 +26,9 @@ const ARM_STYLUS: [f32; 2] = [0.732, 0.366];
 pub(crate) const LABEL_DIAMETER: f32 = 0.59;
 /// How far a finger (or the mouse) has to travel down the page before it collapses.
 const SWIPE_DOWN_PT: f32 = 88.0;
+/// How many lyric rows the preview under the title shows: the current line sits in the middle,
+/// so the reader sees the two lines before it and the two after.
+const PREVIEW_LINES: usize = 5;
 
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
@@ -37,7 +40,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 crate::t!("detail.now_playing"),
                 None,
-                Some(collapse_button(t, |s| s.back())),
+                Some(back_button(t, |s| s.back())),
             )),
             body(vec![empty(
                 t,
@@ -72,10 +75,10 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(info_block(s, t, k, song))
         .child(lyric_preview(s, t));
 
-    // A downward pull anywhere on the page folds it back into the list, and a left-to-right
-    // one leaves it the way its chevron does. A child that drags for itself (the progress
-    // bar) keeps its gesture. The page keeps its vertical claim; `swipe_back` adds the
-    // horizontal one so a pull that started on a control reaches the page as well.
+    // A downward pull anywhere on the page folds it back into the list. A child that drags
+    // for itself (the progress bar) keeps its gesture. The right-to-left page travels the
+    // other way, and carries its own horizontal claim: the vertical one here stays, so both
+    // gestures work from the same page.
     swipe_back(
         screen(
             s,
@@ -92,22 +95,18 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                         .child(edit_button(t))
                         .child(trash),
                 ),
-                Some(collapse_button(t, |s| s.back())),
+                Some(back_button(t, |s| s.back())),
             )),
             page,
             Some(controls(s, t, k)),
         )
         .claims_drag_axis(false)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            // A pull down folds the page into the list and a pull right leaves it the way
-            // its chevron does. A drag that lands on plain page (the record, the song's
-            // text) reaches this handler directly, so both directions are answered here;
-            // one that starts on a control is claimed by the swipe-back layer above it.
-            let down = matches!(d.phase, Phase::Up)
+            if matches!(d.phase, Phase::Up)
                 && !d.cancelled()
                 && d.dy >= SWIPE_DOWN_PT
-                && d.dy > d.dx.abs();
-            if swiped_back(d) || down {
+                && d.dy > d.dx.abs()
+            {
                 s.back();
                 tx.instant();
             }
@@ -126,15 +125,15 @@ fn edit_button(t: &AppTheme) -> El {
     )
 }
 
-/// The down chevron that closes a playback page: the list is always underneath it.
-pub(crate) fn collapse_button<F>(t: &AppTheme, on: F) -> El
+/// The back arrow that leaves a playback page: the list is always underneath it.
+pub(crate) fn back_button<F>(t: &AppTheme, on: F) -> El
 where
     F: Fn(&mut State) + 'static,
 {
     icon_button(
         t,
-        icons::down(19.0, t.text),
-        "song/collapse",
+        icons::back(18.0, t.text),
+        "song/back",
         crate::t!("detail.collapse"),
         on,
     )
@@ -208,7 +207,6 @@ fn repeat_button(s: &State, t: &AppTheme) -> El {
 /// The vinyl and its label turn together, so they share one layer and the tonearm lies over
 /// them as a sibling.
 fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
-    let playing = s.playing && s.player.is_some();
     let theme = *t;
     let disc = el()
         .key("song/record")
@@ -686,7 +684,7 @@ fn info_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song)
     info
 }
 
-/// The three-line lyric preview. The whole block is the way into the lyrics page, where the
+/// The five-line lyric preview. The whole block is the way into the lyrics page, where the
 /// full list scrolls and seeks.
 fn lyric_preview(s: &State, t: &AppTheme) -> El {
     let mut lines: Vec<El> = Vec::new();
@@ -694,7 +692,7 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         lines.push(
             row()
                 .w_full()
-                .h(72.0)
+                .h(26.0 * PREVIEW_LINES as f32)
                 .gap(metrics::GAP)
                 .center()
                 .child(icons::lyrics(22.0, t.faint))
@@ -707,8 +705,10 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
     } else {
         let total = s.lyrics.lines.len();
         let current = s.lyric_index.unwrap_or(0).min(total - 1);
-        let start = current.saturating_sub(1).min(total.saturating_sub(3));
-        for index in start..(start + 3).min(total) {
+        let start = current
+            .saturating_sub(PREVIEW_LINES / 2)
+            .min(total.saturating_sub(PREVIEW_LINES));
+        for index in start..(start + PREVIEW_LINES).min(total) {
             let active = index == current;
             lines.push(
                 row()
@@ -742,11 +742,7 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         .py(metrics::n(5))
         .mx(metrics::PAD)
         .mb(metrics::GAP)
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.screen = Screen::Lyrics;
-            s.follow_lyric(tx);
-            tx.instant();
-        })
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_lyrics(Screen::Song, tx))
         .children(lines)
 }
 
@@ -917,6 +913,14 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
     area
 }
 
+/// The two rows of the playback bar: the scrubber with its times, and the transport. Their
+/// total is the bar's height, which the level popover reads so it floats clear of the
+/// transport instead of over it.
+const PROGRESS_H: f32 = 28.0;
+const TRANSPORT_H: f32 = 58.0;
+pub(crate) const CONTROLS_H: f32 =
+    metrics::GAP + PROGRESS_H + metrics::GAP + TRANSPORT_H + metrics::GAP;
+
 pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     let duration = s.duration_ms.max(1) as f32;
     let fraction = (s.position_ms as f32 / duration).clamp(0.0, 1.0);
@@ -926,7 +930,7 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
     let track = row()
         .key("song/progress")
         .w_full()
-        .h(28.0)
+        .h(PROGRESS_H)
         .center_y()
         // A finger scrubs from where it lands; the fraction is the element's own width, so the
         // ends of the bar are really 0% and 100%.
@@ -988,7 +992,6 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| s.toggle_play(tx))
         .child(play_child);
 
-    let muted = s.player.as_ref().is_some_and(|p| p.muted());
     col()
         .key("song/controls")
         .w_full()
@@ -1020,30 +1023,11 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
         )
         .child(
             row()
+                .h(TRANSPORT_H)
                 .w_full()
                 .gap(metrics::GAP)
                 .center_y()
-                .child(
-                    row()
-                        .key("song/mute")
-                        .role("button")
-                        .label(if muted {
-                            crate::t!("detail.unmute")
-                        } else {
-                            crate::t!("detail.mute")
-                        })
-                        .focusable(true)
-                        .size(40.0, 40.0)
-                        .radius(20.0)
-                        .center()
-                        .hover(t.surface_2)
-                        .on_press(|s: &mut State, tx: &mut Tx| s.toggle_mute(tx))
-                        .child(if muted {
-                            icons::mute(18.0, t.faint)
-                        } else {
-                            icons::volume(18.0, t.muted)
-                        }),
-                )
+                .child(volume_button(s, t))
                 .child(el().grow(1.0))
                 .child(
                     row()
@@ -1081,5 +1065,141 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
                 )
                 .child(el().grow(1.0))
                 .child(repeat_button(s, t)),
+        )
+}
+
+/// The speaker beside the transport: it opens the level popover, and its glyph says whether
+/// the sound is muted. The transport keeps one row because the level lives over the page
+/// instead of under it — the lyrics fit whole rows into the viewport, so a taller bar would
+/// move every one of them.
+fn volume_button(s: &State, t: &AppTheme) -> El {
+    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    row()
+        .key("song/volume")
+        .role("button")
+        .label(crate::t!("detail.volume"))
+        .focusable(true)
+        .size(40.0, 40.0)
+        .radius(20.0)
+        .center()
+        .hover(t.surface_2)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.volume_popover = true;
+            tx.instant();
+        })
+        .child(if muted {
+            icons::mute(18.0, t.faint)
+        } else {
+            icons::volume(18.0, t.muted)
+        })
+}
+
+/// The level popover, drawn over the page just above whatever holds the speaker: a mute
+/// toggle, the level slider and its percentage. `bottom` is the gap from the window's bottom
+/// to the card, so the song page's transport and the list's mini player each float it clear of
+/// themselves. A press outside it closes it (so the speaker button closes it too), and so does
+/// Escape. The level is `settings.volume`, so it holds across songs and relaunches; a drag sets
+/// it frame by frame and writes the file once, when the finger lifts.
+pub(crate) fn volume_popover(s: &State, t: &AppTheme, bottom: f32) -> El {
+    let level = s.settings.volume.clamp(0.0, 1.0);
+    let percent = (level * 100.0).round() as i32;
+    col()
+        .key("volume/layer")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_end()
+        .items_center()
+        .px(metrics::PAD)
+        .pb(bottom)
+        .on_press(|s: &mut State| s.volume_popover = false)
+        .child(
+            row()
+                .key("volume/card")
+                .w_full()
+                .gap(metrics::GAP)
+                .padding(metrics::CARD_PAD)
+                .radius(metrics::CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.line)
+                .shadow(-6.0, 26.0, t.shadow)
+                .center_y()
+                // The card keeps its own presses: only what is outside it dismisses the layer.
+                .on_press(|_: &mut State| {})
+                .child(mute_button(s, t))
+                .child(volume_slider(s, t))
+                .child(
+                    text(crate::tf!(
+                        "detail.volume_percent",
+                        &[("percent", &percent)]
+                    ))
+                    .key("volume/percent")
+                    .font(TIME)
+                    .color(t.muted)
+                    .w(38.0)
+                    .align(rune::Align::End),
+                ),
+        )
+}
+
+/// The mute toggle in the popover: the glyph says what this tap does to the sound.
+fn mute_button(s: &State, t: &AppTheme) -> El {
+    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    row()
+        .key("volume/mute")
+        .role("button")
+        .label(if muted {
+            crate::t!("detail.unmute")
+        } else {
+            crate::t!("detail.mute")
+        })
+        .focusable(true)
+        .size(36.0, 36.0)
+        .radius(18.0)
+        .center()
+        .fill(t.surface_2)
+        .hover(t.line)
+        .press(t.line_strong)
+        .on_press(|s: &mut State, tx: &mut Tx| s.toggle_mute(tx))
+        .child(if muted {
+            icons::mute(18.0, t.faint)
+        } else {
+            icons::volume(18.0, t.brand)
+        })
+}
+
+/// The level bar itself, the same bare track the scrubber uses. Muted, it goes faint instead
+/// of pretending to be at zero: the level under the mute is still where the user left it.
+fn volume_slider(s: &State, t: &AppTheme) -> El {
+    let level = s.settings.volume.clamp(0.0, 1.0);
+    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    let ink = if muted { t.faint } else { t.brand };
+    row()
+        .key("volume/slider")
+        .role("slider")
+        .label(crate::t!("detail.volume"))
+        .range_value(f64::from(level), 0.0, 1.0)
+        .h(36.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .center_y()
+        // As with the scrubber, a press jumps to where it landed and then follows the finger.
+        .touch_drags_at_once()
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
+            Phase::Down | Phase::Move if d.w > 0.0 => s.set_volume(d.x / d.w, tx),
+            Phase::Up => s.commit_volume(),
+            _ => {}
+        })
+        .child(
+            row().w_full().h(4.0).radius(2.0).fill(t.line_strong).child(
+                row().h_full().radius(2.0).fill(ink).w_frac(level).child(
+                    el().key("volume/slider/thumb")
+                        .absolute(-5.0, -3.0)
+                        .size(10.0, 10.0)
+                        .radius(5.0)
+                        .fill(ink)
+                        .border(2.0, t.surface),
+                ),
+            ),
         )
 }

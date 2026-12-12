@@ -61,14 +61,9 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place.
-- **Playback pages collapse downwards and leave rightwards.** The song page's top-left control
-  is a down chevron that returns to the list (a downward swipe anywhere on the page does the
-  same, while the progress bar keeps its own drag). Either playback page also answers a
-  left-to-right pull (`ui::swipe_back`, `SWIPE_RIGHT_PT` on the horizontal claim, `swiped_back`
-  on the finished drag) exactly as its chevron does: back to the page it was opened from. The
-  vertical claim and gestures stay with the page, so the downward collapse and the lyrics' pan
-  still work, and a control that drags for itself keeps its press. The record player shows the
-  cover inside a drawn vinyl
+- **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
+  that returns to the list (a downward swipe anywhere on the page does the same, while the
+  progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
   disc — the label is the disc's innermost circle, the cover clipped round at that groove's
   diameter (a square's short side spans the circle; never a stamp floating in the middle), and
   the drawn cassette label takes the same circle. The tonearm is a cue arm: a chrome bearing
@@ -77,22 +72,32 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   and it is carried between the rest pose and the groove on the app clock (`CUE_SECS`, smoothstep
   in `poll`, the same display-rate frames as the disc), so play and pause move the arm slowly
   instead of snapping it.
-  The three-line lyric preview under the title opens the full lyrics page. The lyrics
-  page's down chevron returns to the song page, and both pages carry the same bottom
-  transport. The disc turns 24 s/rev while playing and holds its angle when paused; the model
-  integrates the app clock in `poll` and asks for the display's next frame with
-  `wake_after(Duration::ZERO)`. Never pace it with a 60 Hz timer wake: that lands beside the
-  display link's own frame, draws the disc twice per frame (17 ms of turn, then 2 ms) and makes
-  the label shake.
+  The five-line lyric preview under the title opens the full lyrics page, and the list's mini
+  player word `词` opens it too. The lyrics page's back arrow returns to the page that opened
+  it (`lyrics_back`: the song page from the preview, the list from the mini player), so leaving
+  the lyrics never detours through a page the reader never stood on, and both playback pages
+  carry the same bottom transport. The disc turns 24 s/rev while playing and holds its angle
+  when paused; the model integrates the app clock in `poll` and asks for the display's next
+  frame with `wake_after(Duration::ZERO)`. Never pace it with a 60 Hz timer wake: that lands
+  beside the display link's own frame, draws the disc twice per frame (17 ms of turn, then 2 ms)
+  and makes the label shake.
 - **The lyrics page shows whole rows.** The follower solves the gap between rows from their
   measured heights (a wrapped line is two lines tall) so an exact run of rows fills the
   viewport: the first row starts at its top edge and the row after the run starts at its end,
   so no line is ever cut in half. A sheet too short for the page keeps the designed gap and is
   padded to sit in the middle. `LYRIC_GAP`/`LYRIC_ROW_H` are the only spacing constants.
-- **Playback extras live on the detail page.** The repeat mode (list / one / off, saved in
+- **Playback extras live on the playback bars.** The repeat mode (list / one / off, saved in
   `settings.json`) cycles from the transport; the moon pill in the header shows the sleep
   timer's remaining time and opens a 15–90 minute sheet. The timer runs on the app clock, only
-  wakes at 1 Hz while armed, and pauses playback when it fires. It is not persisted.
+  wakes at 1 Hz while armed, and pauses playback when it fires. It is not persisted. The
+  speaker beside the transport opens a level card that floats over the page (never in the
+  transport, so the lyrics keep their rows): a mute toggle, a level bar and its percentage. The
+  level is `settings.volume`, applied to the player frame by frame and written to
+  `settings.json` once when the finger lifts; raising it also lifts a mute. A press outside the
+  card or Escape closes it. The list's mini player wears the same speaker in its trailing
+  group (speaker, `词`, then the filled play button), and its card floats above the mini
+  bar and the bottom navigation instead of over them: `music::MINI_H` is the bar height that
+  places it.
 - **Icons are authored here.** Every control glyph lives in `src/ui/icons.rs` as an SVG body
   on a 24 pt grid (`rune::Icon`) or, where a shape needs more freedom, a canvas; controls never
   use a raw Unicode symbol in place of one. Add a new icon by drawing it there and giving it an
@@ -148,8 +153,21 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   reports the ids whose object is gone from R2 so they are not asked for again. Other rounds only
   follow a round that brought something home: a library whose lyrics are really missing must not
   spin.
+- **Reorder mode leaves the bar alone, through the kit's sortable list.** The header's sort
+  button (`music/reorder`) turns the music list into a `rune_kit::SortableList`; the bar keeps
+  its add and search buttons exactly where they were and only the sort button lights up as
+  pressed. Tapping the lit button again ends the mode and keeps the order (each move already
+  wrote it); Escape and leaving the page end it too, and search closes the mode before it opens
+  the box. The button needs two songs: a one-song list has no order to change. Do not hand-roll
+  drag payloads for the rows: the kit already owns pointer drag (lift presentation with edge
+  auto-scroll), keyboard lift (`Space`/`Enter`, arrows, `Alt+Arrow`), and the screen-reader
+  announcements, which go through `sort_labels`. The list binds `State::sortable` to the page
+  body as its external scroll viewport (`scroll_viewport_key("body") +
+  watch_scroll_viewport`), and a committed `SortableMove` calls `State::move_song` with its
+  post-removal `to_index`. In the mode a row tap never opens a song and the trailing column shows
+  the grip instead of the duration; the connect and sync banners stay out of the way.
 - **The list order is a number, not an index.** `Song.position` decides the order; a list where
-  no song has one stays newest-first, and a half-numbered list is numbered once on sort. A drag
+  no song has one stays newest-first, and a half-numbered list is numbered once on sort. A move
   removes and re-inserts the row, renumbers the whole list by `POSITION_STEP`, and writes the
   manifest once (`move_songs` touches only the ids it was given, so a song another device added
   meanwhile keeps its place). A filtered list never reorders: its hits are not the list. A new
@@ -192,6 +210,11 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
 - `x-amz-content-sha256` is the SHA-256 of the body; `content-type` is signed when present.
 - `src/cloud/r2.rs` has the AWS worked-example test (`f0e8bdb…`) and a local S3 shim test. Keep both
   green when touching signing or request flow.
+- **A long upload survives a reset.** Every request is idempotent, so `r2::send` retries a dropped
+  connection or a 5xx (3 attempts, re-signed each time), and a body past 16 MiB goes up as an S3
+  multipart upload in 8 MiB parts: a route that resets mid-body costs one part, not the whole
+  recording. A failed part aborts the session, so a half-written object never appears in the bucket,
+  and each part reports the bytes home (`UploadJob::progress`) so the add page counts up.
 - Optional HTTP proxy: reads `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` at agent creation.
 
 ## Media

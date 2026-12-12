@@ -26,6 +26,9 @@ pub struct UploadJob {
     pub library_path: PathBuf,
     pub etag_path: PathBuf,
     pub now_ms: i64,
+    /// Bytes of the audio object that are home. The worker writes it as each part lands and
+    /// the add page reads it, so a slow round says how far it has come.
+    pub progress: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 pub struct SyncJob {
@@ -185,8 +188,11 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
     // Upload objects first, then the manifest. A failed upload never leaves a library
     // entry pointing at an object that is not there.
     let project = client.ensure_project().map_err(err)?;
+    let home = job.progress.clone();
     client
-        .put_object(&song.audio_key(), &audio, audio_mime(&ext))
+        .put_object_reported(&song.audio_key(), &audio, audio_mime(&ext), &mut |sent| {
+            home.store(sent, std::sync::atomic::Ordering::Relaxed)
+        })
         .map_err(err)?;
     if let Some((cover_ext, bytes)) = &cover_bytes {
         let key = song
@@ -901,6 +907,7 @@ mod tests {
             library_path: dir.join("library.json"),
             etag_path: dir.join("library.etag"),
             now_ms: 42,
+            progress: Default::default(),
         };
         let song = upload_song(job).unwrap();
         assert_eq!(song.title, "Tone");

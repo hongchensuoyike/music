@@ -58,23 +58,16 @@ pub fn screen(
     }
     root
 }
-
-/// How far right (points, of the 390 pt phone) a pull must travel to count as a back swipe.
-pub const SWIPE_RIGHT_PT: f32 = 64.0;
-
-/// Whether a drag finished as a back swipe: a release that ran clearly right and further than
-/// it travelled vertically, so a short drag that wobbles on a control never leaves the page.
-pub fn swiped_back(d: &Drag) -> bool {
-    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_RIGHT_PT && d.dx > d.dy.abs() * 1.2
-}
-
-/// A left-to-right pull anywhere on a playback page is the same navigation as its back
-/// chevron: the page leaves for the one it was opened from.
+/// A left-to-right pull anywhere on a page is the same navigation as its back arrow.
 ///
-/// This claims the horizontal axis for the whole page, so a pull that starts on a control
-/// still reaches it; the vertical claim a page already makes stays with that page. A control
-/// that drags for itself — the progress bar — keeps its press.
+/// The page keeps its own gestures: the horizontal claim only starts once sideways travel
+/// leads, so the song page still collapses on a downward pull and the lyrics still pan, and a
+/// control that drags for itself (the progress bar) keeps its press. A finished gesture must
+/// also run clearly right — further than it travelled vertically — so a short drag that
+/// wobbles on a control never leaves the page.
 pub fn swipe_back(root: El) -> El {
+    /// How far right (points, of the 390 pt phone) a drag must travel to count as a swipe.
+    const MIN_DX: f32 = 64.0;
     col()
         .key("swipe/back")
         .w_full()
@@ -82,7 +75,14 @@ pub fn swipe_back(root: El) -> El {
         .min_h(0.0)
         .claims_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
-            if swiped_back(d) {
+            eprintln!(
+                "SWIPE {:?} dx={} dy={} cancelled={}",
+                d.phase,
+                d.dx,
+                d.dy,
+                d.cancelled()
+            );
+            if d.phase == Phase::Up && !d.cancelled() && d.dx >= MIN_DX && d.dx > d.dy.abs() * 1.2 {
                 s.back();
             }
         })
@@ -129,8 +129,8 @@ pub fn header(
     header_leading(s, t, title, trailing, leading)
 }
 
-/// A header with a caller-drawn leading control: a back arrow on the add page, the down
-/// chevron that collapses a playback page, or none at all.
+/// A header with a caller-drawn leading control: a back arrow on the add page, the back
+/// arrow that leaves a playback page, or none at all.
 pub fn header_leading(
     s: &State,
     t: &AppTheme,

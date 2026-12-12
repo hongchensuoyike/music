@@ -30,8 +30,12 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.clear_cache_confirm = false;
             } else if s.remove_creds_confirm {
                 s.remove_creds_confirm = false;
+            } else if s.volume_popover {
+                s.volume_popover = false;
             } else if s.sleep_sheet_open {
                 s.sleep_sheet_open = false;
+            } else if s.reorder && s.screen == Screen::Music {
+                s.toggle_reorder(tx);
             } else if s.screen != Screen::Music {
                 s.back();
             } else if s.search_open {
@@ -42,7 +46,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             true
         }
-        Key::Text(text) if text == "/" && s.screen == Screen::Music => {
+        Key::Text(text) if text == "/" && s.screen == Screen::Music && !s.reorder => {
             s.search_open = true;
             tx.focus("music/search-input", true);
             true

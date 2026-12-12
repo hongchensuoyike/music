@@ -97,10 +97,84 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("music.row_cached", ["Local", "本地"]),
     ("music.row_cloud", ["Cloud", "云端"]),
     ("music.mini_playing", ["Playing {{title}}", "正在播放 {{title}}"]),
+    ("music.mini_lyrics", ["Open lyrics", "打开歌词"]),
+    ("music.mini_lyrics_word", ["Lyric", "词"]),
     ("music.row_label", ["{{title}}, {{artist}}", "{{title}}，{{artist}}"]),
     (
         "music.row_label_lyric",
         ["{{title}}, lyric: {{line}}", "{{title}}，歌词：{{line}}"],
+    ),
+    // Reorder mode: the header button, its hint, and what the sortable list announces.
+    ("music.reorder", ["Reorder", "排序"]),
+    ("music.reorder_done", ["Done reordering", "完成排序"]),
+    ("music.list_label", ["Song list", "歌曲列表"]),
+    ("sort.move_up", ["Move up", "上移"]),
+    ("sort.move_down", ["Move down", "下移"]),
+    ("sort.drop_here", ["Drop items here", "拖到这里"]),
+    (
+        "sort.lift",
+        [
+            "Picked up {{item}}, position {{position}} of {{total}}. Use Up and Down arrows to move, Enter or Space to drop, Escape to cancel.",
+            "已拿起 {{item}}，第 {{position}} 项，共 {{total}} 项。用上下方向键移动，回车或空格放下，Esc 取消。",
+        ],
+    ),
+    (
+        "sort.lift_group",
+        [
+            "Picked up {{item}} in {{group}}, position {{position}} of {{total}}. Use Up and Down arrows to move, Enter or Space to drop, Escape to cancel.",
+            "已拿起 {{group}} 中的 {{item}}，第 {{position}} 项，共 {{total}} 项。用上下方向键移动，回车或空格放下，Esc 取消。",
+        ],
+    ),
+    (
+        "sort.preview",
+        ["{{item}}, position {{position}} of {{total}}", "{{item}}，第 {{position}} 项，共 {{total}} 项"],
+    ),
+    (
+        "sort.preview_group",
+        [
+            "{{item}}, {{group}}, position {{position}} of {{total}}",
+            "{{item}}，{{group}}，第 {{position}} 项，共 {{total}} 项",
+        ],
+    ),
+    (
+        "sort.dropped",
+        ["Dropped {{item}} at position {{position}} of {{total}}", "已放下 {{item}}，第 {{position}} 项，共 {{total}} 项"],
+    ),
+    (
+        "sort.dropped_group",
+        [
+            "Dropped {{item}} in {{group}}, position {{position}} of {{total}}",
+            "已放下 {{item}}，位于 {{group}} 第 {{position}} 项，共 {{total}} 项",
+        ],
+    ),
+    (
+        "sort.kept",
+        ["{{item}} kept at position {{position}} of {{total}}", "{{item}} 仍在第 {{position}} 项，共 {{total}} 项"],
+    ),
+    (
+        "sort.kept_group",
+        [
+            "{{item}} kept in {{group}}, position {{position}} of {{total}}",
+            "{{item}} 仍在 {{group}} 第 {{position}} 项，共 {{total}} 项",
+        ],
+    ),
+    (
+        "sort.moved",
+        ["Moved {{item}} to position {{position}} of {{total}}", "已将 {{item}} 移到第 {{position}} 项，共 {{total}} 项"],
+    ),
+    (
+        "sort.moved_group",
+        [
+            "Moved {{item}} to {{group}}, position {{position}} of {{total}}",
+            "已将 {{item}} 移到 {{group}} 第 {{position}} 项，共 {{total}} 项",
+        ],
+    ),
+    (
+        "sort.cancelled",
+        [
+            "Reorder cancelled. {{item}} returned to original position.",
+            "已取消排序，{{item}} 回到原来的位置。",
+        ],
     ),
     // Detail page.
     ("detail.now_playing", ["Now playing", "正在播放"]),
@@ -109,6 +183,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.delete", ["Delete this song", "删除这首歌"]),
     ("detail.collapse", ["Back to the song list", "返回歌曲列表"]),
     ("detail.back_to_song", ["Back to the song", "返回歌曲详情"]),
+    ("detail.back_to_list", ["Back to the list", "返回歌曲列表"]),
     ("detail.lyrics_page", ["Lyrics", "歌词"]),
     ("detail.edit", ["Edit song", "编辑歌曲"]),
     ("detail.edit_lyrics", ["Edit lyrics", "编辑歌词"]),
@@ -143,6 +218,8 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("detail.mute", ["Mute", "静音"]),
     ("detail.unmute", ["Unmute", "取消静音"]),
+    ("detail.volume", ["Volume", "音量"]),
+    ("detail.volume_percent", ["{{percent}}%", "{{percent}}%"]),
     ("detail.prev", ["Previous song", "上一首"]),
     ("detail.next", ["Next song", "下一首"]),
     ("detail.sleep_timer", ["Sleep timer", "定时关闭"]),
@@ -187,6 +264,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("add.uploading", ["Uploading…", "正在上传…"]),
     ("add.upload", ["Upload to R2", "上传到 R2"]),
     ("add.busy", ["Hashing, decoding and uploading…", "正在计算哈希、解码并上传…"]),
+    ("add.progress", ["Uploading {{pct}}%", "上传中 {{pct}}%"]),
     // Edit pages.
     ("edit.header", ["Edit song", "编辑歌曲"]),
     ("edit.title", ["Title", "歌曲名"]),

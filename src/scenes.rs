@@ -10,13 +10,16 @@ pub(crate) const SCENES: &[Scene] = &[
     ("music", scene_music),
     ("music-empty", scene_empty),
     ("music-search", scene_search),
+    ("music-reorder", scene_reorder),
     ("music-search-lyrics", scene_search_lyrics),
     ("music-playing", scene_playing),
+    ("music-volume", scene_music_volume),
     ("detail", scene_detail),
     ("detail-playing", scene_detail_playing),
     ("lyrics", scene_lyrics),
     ("lyrics-hold", scene_lyrics_hold),
     ("detail-sleep", scene_detail_sleep),
+    ("detail-volume", scene_detail_volume),
     ("add", scene_add),
     ("edit", scene_edit),
     ("edit-lyrics", scene_edit_lyrics),
@@ -34,6 +37,13 @@ pub(crate) fn scene_empty(s: &mut State) {
     scene_music(s);
     s.songs.clear();
     s.selected = None;
+}
+
+/// The list in reorder mode: the header swaps its add and search controls for the hint and
+/// the done button, and every row shows a grip in place of its duration.
+pub(crate) fn scene_reorder(s: &mut State) {
+    scene_music(s);
+    s.reorder = true;
 }
 
 pub(crate) fn scene_search(s: &mut State) {
@@ -74,6 +84,13 @@ pub(crate) fn scene_playing(s: &mut State) {
     s.playing = false;
 }
 
+/// The list with the mini player's level card open above it, the way the speaker opens it.
+pub(crate) fn scene_music_volume(s: &mut State) {
+    scene_playing(s);
+    s.settings.volume = 0.62;
+    s.volume_popover = true;
+}
+
 pub(crate) fn scene_detail(s: &mut State) {
     scene_music(s);
     s.screen = Screen::Song;
@@ -107,7 +124,7 @@ pub(crate) fn scene_detail_playing(s: &mut State) {
     s.cue_to = 0.0;
 }
 
-/// The full lyrics page, opened from the three-line preview on the song page.
+/// The full lyrics page, opened from the five-line preview on the song page.
 pub(crate) fn scene_lyrics(s: &mut State) {
     scene_detail(s);
     s.screen = Screen::Lyrics;
@@ -129,6 +146,13 @@ pub(crate) fn scene_detail_sleep(s: &mut State) {
     s.sleep.set(30, 0.0);
     s.sleep.tick(30.0 * 60.0 - 95.0);
     s.sleep_sheet_open = true;
+}
+
+/// The level card floating above the transport, opened from the speaker beside it.
+pub(crate) fn scene_detail_volume(s: &mut State) {
+    scene_detail(s);
+    s.settings.volume = 0.62;
+    s.volume_popover = true;
 }
 
 pub(crate) fn scene_add(s: &mut State) {
