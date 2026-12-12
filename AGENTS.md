@@ -201,6 +201,10 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   edited in a `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The pages
   are part of the two-tab model: add/search stay in the music header, nothing new goes in the
   bottom bar.
+- **The library stays private, forever.** Songs, covers and lyrics live only in the user's own
+  R2 bucket behind signed requests; the app never grows a public bucket, a share link, a public
+  catalogue or a shared listen, and it hosts no content of its own. Copyright law is the reason:
+  this is a personal player, not a distribution service, and no feature may turn it into one.
 - **Commit every finished change** with `git add -A && git commit`.
 
 ## R2 client

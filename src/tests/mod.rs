@@ -79,6 +79,14 @@ fn long_lyrics(lines: usize) -> String {
         .join("\n")
 }
 
+/// The text a keyed text element shows, as the accessibility tree sees it.
+fn text_of(rt: &Runtime<State>, key: &str) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.text)
+}
+
 fn tap(rt: &mut Runtime<State>, key: &str) {
     rt.settle_all();
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
@@ -99,7 +107,11 @@ fn music_lists_songs_and_opens_the_detail_page() {
     tap(&mut r, "song/aurora");
     assert!(r.find("screen/detail").is_some());
     assert!(r.find("song/record").is_some());
-    assert!(r.find("song/info").is_some());
+    assert_eq!(
+        text_of(&r, "header/title").as_deref(),
+        Some("Aurora"),
+        "the top bar names the song instead of the page"
+    );
     assert!(r.find("song/lyrics-preview").is_some());
     assert!(r.find("song/controls").is_some());
 
@@ -438,6 +450,35 @@ fn the_record_sits_between_the_header_and_the_song_text() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The top bar carries the song's own name now that the block under the disc is gone, and a
+/// long one is cut with an ellipsis inside the room the controls leave it. The buttons keep
+/// their own width: a long title never squeezes them.
+#[test]
+fn a_long_title_ellipsizes_without_squeezing_the_header_buttons() {
+    let (mut state, dir) = fixture();
+    state.songs[0].title =
+        "Aurora, a line of light across the quiet harbour at the edge of the morning".into();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [title_x, _, title_w, _] = r.presented("header/title").unwrap().0;
+    let [sleep_x, _, sleep_w, _] = r.presented("song/sleep").unwrap().0;
+    assert!(
+        title_x + title_w <= sleep_x,
+        "the title ends at {} pt, but the sleep button starts at {sleep_x} pt",
+        title_x + title_w
+    );
+    assert!((sleep_w - 38.0).abs() < 0.5, "the sleep button is {sleep_w} pt wide");
+    assert!(
+        text_of(&r, "header/title").is_some_and(|text| text.starts_with("Aurora, a line")),
+        "the top bar shows the song's own name"
+    );
+    for key in ["song/edit", "song/delete"] {
+        assert!(r.find(key).is_some(), "{key} stays in the top bar");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     let (mut state, dir) = fixture();
@@ -552,7 +593,7 @@ fn swiping_right_on_the_song_page_returns_to_the_list() {
     tap(&mut r, "song/aurora");
     assert!(r.find("screen/detail").is_some());
 
-    let [x, y, w, h] = r.presented("song/info").unwrap().0;
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
     swipe_right(&mut r, (x + w / 2.0, y + h / 2.0));
 
     assert!(
@@ -642,7 +683,7 @@ fn dragging_down_with_the_mouse_collapses_the_song_page() {
     let (state, dir) = fixture();
     let mut r = rt(state);
     tap(&mut r, "song/aurora");
-    let [x, y, w, h] = r.presented("song/info").unwrap().0;
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
     let px = x + w / 2.0;
     let py = y + h / 2.0;
 

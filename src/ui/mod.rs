@@ -154,6 +154,9 @@ pub fn header_leading(
     } else {
         content = content.child(
             text(title)
+                // The page's name in the top bar. A long one ends in an ellipsis inside the
+                // space the trailing buttons leave it, so it never squeezes them.
+                .key("header/title")
                 .font(HEADING)
                 .color(t.text)
                 .grow(1.0)

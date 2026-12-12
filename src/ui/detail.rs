@@ -66,14 +66,16 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         )
     };
 
-    let page = col()
+    let mut page = col()
         .key("song/page")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .child(record_area(s, t, song))
-        .child(info_block(s, t, k, song))
-        .child(lyric_preview(s, t));
+        .child(record_area(s, t, song));
+    if let Some(notice) = playback_notice(s, t, k, song) {
+        page = page.child(notice);
+    }
+    let page = page.child(lyric_preview(s, t));
 
     // A downward pull anywhere on the page folds it back into the list. A child that drags
     // for itself (the progress bar) keeps its gesture. The right-to-left page travels the
@@ -86,7 +88,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
             Some(header_leading(
                 s,
                 t,
-                crate::t!("detail.now_playing"),
+                song.title.clone(),
                 Some(
                     row()
                         .gap(metrics::GAP)
@@ -599,89 +601,48 @@ fn arc(cx: f32, cy: f32, r: f32, from: f32, to: f32, steps: usize) -> Vec<[f32; 
         .collect()
 }
 
-/// Title, artist and the small facts under them.
-fn info_block(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> El {
-    let mut meta = row()
+/// What the page says between the disc and the lyrics while the song is not ready to play:
+/// the download or the decode in flight, why playback failed, or that the audio still lives in
+/// the bucket. The title and artist are in the header now, so nothing else is drawn here and
+/// an idle, cached song leaves no gap at all.
+fn playback_notice(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> Option<El> {
+    let mut notice = row()
+        .key("song/notice")
         .w_full()
         .justify_center()
-        .gap(metrics::n(3))
-        .center_y();
-    meta = meta.child(
-        text(if song.has_lyrics() {
-            crate::tf!("detail.lyrics_lines", &[("count", &song.lyrics_lines)])
-        } else {
-            crate::t!("detail.no_lyrics").to_string()
-        })
-        .font(TIME)
-        .color(t.muted),
-    );
-    meta = meta.child(el().size(3.0, 3.0).radius(2.0).fill(t.faint));
-    meta = meta.child(text(song.duration_text()).font(TIME).color(t.muted));
-    if song.cached_audio {
-        meta = meta.child(el().size(3.0, 3.0).radius(2.0).fill(t.faint));
-        meta = meta.child(text(crate::t!("detail.cached")).font(TIME).color(t.ok));
-    }
-
-    let mut info = col()
-        .key("song/info")
-        .w_full()
-        .items_center()
-        .gap(metrics::n(2))
+        .gap(metrics::n(4))
+        .center_y()
         .px(metrics::PAD)
-        .pt(metrics::GAP)
-        .pb(metrics::GAP)
-        .child(
-            text(song.title.clone())
-                .font(TextStyle::new(23.0, 650.0))
-                .color(t.text)
-                .w_full()
-                .align(Align::Center)
-                .truncate(),
-        )
-        .child(
-            text(song.subtitle())
-                .font(BODY)
-                .color(t.muted)
-                .w_full()
-                .align(Align::Center)
-                .truncate(),
-        )
-        .child(meta);
+        .pb(metrics::GAP);
 
     if s.audio_loading {
-        // Only a song that is not on this device is downloading; a cached one just
-        // decodes, and saying "caching" there reads as a cache that never sticks.
+        // Only a song that is not on this device is downloading; a cached one just decodes,
+        // and saying "caching" there reads as a cache that never sticks.
         let (key, label) = if song.cached_audio {
             ("song/decoding", crate::t!("detail.decoding"))
         } else {
             ("song/caching", crate::t!("detail.caching"))
         };
-        info = info.child(
-            row()
-                .key(key)
-                .gap(metrics::n(5))
-                .center_y()
-                .child(Loader::new().size(14.0).color(t.brand).build(k))
-                .child(text(label).font(TIME).color(t.brand)),
-        );
+        notice = notice
+            .key(key)
+            .child(Loader::new().size(14.0).color(t.brand).build(k))
+            .child(text(label).font(TIME).color(t.brand));
     } else if let Some(error) = &s.audio_error {
-        info = info.child(error_notice(t, error).key("song/audio-error"));
+        notice = notice.child(error_notice(t, error).key("song/audio-error"));
     } else if !song.cached_audio && s.player.is_none() {
-        info = info.child(
-            row()
-                .gap(metrics::n(4))
-                .center_y()
-                .child(icons::cloud(14.0, t.faint))
-                .child(
-                    text(crate::t!("detail.cloud_hint"))
-                        .font(TIME)
-                        .color(t.faint)
-                        .truncate(),
-                ),
-        );
+        notice = notice
+            .child(icons::cloud(14.0, t.faint))
+            .child(
+                text(crate::t!("detail.cloud_hint"))
+                    .font(TIME)
+                    .color(t.faint)
+                    .truncate(),
+            );
+    } else {
+        return None;
     }
 
-    info
+    Some(notice)
 }
 
 /// The five-line lyric preview. The whole block is the way into the lyrics page, where the
