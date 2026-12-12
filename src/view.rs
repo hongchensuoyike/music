@@ -22,12 +22,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::EditLyrics => ui::edit::edit_lyrics(s, &t, &k),
     };
 
+    // The page plans the song page's lyric window from the window's height, so the root
+    // reports every resize; the chrome above the page is not room for content.
+    let chrome_h = cx.chrome_insets().height;
     let mut root = col()
         .key("phone")
         .w_full()
         .h_full()
         .fill(t.bg)
-        .on_layout_tx(|s: &mut State, [_, _, w, h], tx: &mut rune::Tx| {
+        .on_layout_tx(move |s: &mut State, [_, _, w, h], tx: &mut rune::Tx| {
+            // A resize only needs a redraw when it changes how many lyric rows the song page
+            // can hold; the height alone must not force an instant commit, or a transition
+            // landing in the same frame would snap.
+            if h > 0.0 && ((s.window_h - h).abs() > 0.5 || (s.chrome_h - chrome_h).abs() > 0.5) {
+                let was = crate::ui::detail::preview_rows(s);
+                s.window_h = h;
+                s.chrome_h = chrome_h;
+                if crate::ui::detail::preview_rows(s) != was {
+                    tx.instant();
+                }
+            }
             // A phone gets the 20 pt top default; a tablet keeps the desktop's zero.
             if w > 0.0 && h > 0.0 {
                 let phone = s.mobile && w.min(h) < TABLET_MIN_W;

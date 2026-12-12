@@ -72,7 +72,11 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   and it is carried between the rest pose and the groove on the app clock (`CUE_SECS`, smoothstep
   in `poll`, the same display-rate frames as the disc), so play and pause move the arm slowly
   instead of snapping it.
-  The five-line lyric preview under the title opens the full lyrics page, and the list's mini
+  The top bar carries the song's own title in place of a page name, cut with an ellipsis in the
+  room the trailing controls leave it, so a long title never squeezes them. The title, artist and
+  the LRC/duration/cached line are not drawn on the page; under the disc there is only the
+  ten-row lyric preview, with one status line above it while the audio downloads, decodes or
+  fails. The ten-row preview opens the full lyrics page, and the list's mini
   player word `词` opens it too. The lyrics page's back arrow returns to the page that opened
   it (`lyrics_back`: the song page from the preview, the list from the mini player), so leaving
   the lyrics never detours through a page the reader never stood on, and both playback pages

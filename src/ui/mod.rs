@@ -30,6 +30,10 @@ pub const TIME: TextStyle = TextStyle::new(11.0, 500.0).mono();
 
 pub const BODY_GAP: f32 = metrics::PAD;
 
+/// The top bar's height: one 38 pt control row under the page's 12 pt inset. The song page
+/// takes it off the window when it plans its lyric window.
+pub const HEADER_H: f32 = metrics::GAP + 38.0;
+
 pub fn screen(
     s: &State,
     name: &'static str,
@@ -66,8 +70,6 @@ pub fn screen(
 /// also run clearly right — further than it travelled vertically — so a short drag that
 /// wobbles on a control never leaves the page.
 pub fn swipe_back(root: El) -> El {
-    /// How far right (points, of the 390 pt phone) a drag must travel to count as a swipe.
-    const MIN_DX: f32 = 64.0;
     col()
         .key("swipe/back")
         .w_full()
@@ -75,18 +77,22 @@ pub fn swipe_back(root: El) -> El {
         .min_h(0.0)
         .claims_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
-            eprintln!(
-                "SWIPE {:?} dx={} dy={} cancelled={}",
-                d.phase,
-                d.dx,
-                d.dy,
-                d.cancelled()
-            );
-            if d.phase == Phase::Up && !d.cancelled() && d.dx >= MIN_DX && d.dx > d.dy.abs() * 1.2 {
+            if swiped_back(d) {
                 s.back();
             }
         })
         .child(root)
+}
+
+/// How far right (points, of the 390 pt phone) a drag must travel to count as a page pull.
+const SWIPE_RIGHT_PT: f32 = 64.0;
+
+/// Whether a finished drag is the left-to-right pull that leaves a page: it ran clearly right,
+/// clearly further than it travelled vertically, and far enough to be a swipe rather than a
+/// wobble on a control. A page whose own gesture claims the drag (the song page's downward
+/// collapse) answers with this too, so both directions work from the same press.
+pub fn swiped_back(d: &Drag) -> bool {
+    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_RIGHT_PT && d.dx > d.dy.abs() * 1.2
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
@@ -173,7 +179,7 @@ pub fn header_leading(
     row()
         .key("header")
         .w_full()
-        .h(metrics::GAP + 38.0)
+        .h(HEADER_H)
         .items_end()
         .child(content)
 }

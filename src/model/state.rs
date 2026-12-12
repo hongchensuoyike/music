@@ -296,6 +296,12 @@ pub struct State {
     /// True when the window is a phone rather than a tablet or a desktop window: a mobile
     /// target whose window is narrower than `TABLET_MIN_W`. It picks the default top distance.
     pub phone_layout: bool,
+    /// The window's height, reported by the root as it lays out. The song page sizes its lyric
+    /// window from it; zero until the first layout, when the page assumes a full phone.
+    pub window_h: f32,
+    /// The platform chrome above the page (the desktop titlebar), taken off `window_h` before
+    /// the page plans its rows.
+    pub chrome_h: f32,
     pub ready: bool,
 }
 
@@ -432,6 +438,8 @@ impl State {
             cache_dirs: 0,
             mobile: cfg!(any(target_os = "android", target_os = "ios")),
             phone_layout: cfg!(any(target_os = "android", target_os = "ios")),
+            window_h: 0.0,
+            chrome_h: 0.0,
             ready: false,
         }
     }

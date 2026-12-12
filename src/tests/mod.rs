@@ -468,7 +468,10 @@ fn a_long_title_ellipsizes_without_squeezing_the_header_buttons() {
         "the title ends at {} pt, but the sleep button starts at {sleep_x} pt",
         title_x + title_w
     );
-    assert!((sleep_w - 38.0).abs() < 0.5, "the sleep button is {sleep_w} pt wide");
+    assert!(
+        (sleep_w - 38.0).abs() < 0.5,
+        "the sleep button is {sleep_w} pt wide"
+    );
     assert!(
         text_of(&r, "header/title").is_some_and(|text| text.starts_with("Aurora, a line")),
         "the top bar shows the song's own name"
@@ -482,21 +485,27 @@ fn a_long_title_ellipsizes_without_squeezing_the_header_buttons() {
 #[test]
 fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     let (mut state, dir) = fixture();
-    state.lyrics = model::lyrics::parse(&long_lyrics(12));
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
     state.screen = Screen::Song;
     state.selected = state.songs.first().map(|song| song.id.clone());
     state.playing_id = state.selected.clone();
-    state.lyric_index = Some(6);
+    state.lyric_index = Some(20);
     let mut r = rt(state);
 
-    // Five preview lines with the current one in the middle: the two before it and the two
-    // after it, so the page reads as a window onto the song instead of a single caption.
-    for index in 4..=8 {
+    // Ten preview lines with the current one in the middle of the run, so the page reads as
+    // a window onto the song instead of a single caption.
+    for index in 15..=24 {
         let key = format!("song/preview/{index}");
-        assert!(r.find(&key).is_some(), "line {index} should be in the preview");
+        assert!(
+            r.find(&key).is_some(),
+            "line {index} should be in the preview"
+        );
     }
-    assert!(r.find("song/preview/3").is_none(), "no line before the run");
-    assert!(r.find("song/preview/9").is_none(), "no line after the run");
+    assert!(
+        r.find("song/preview/14").is_none(),
+        "no line before the run"
+    );
+    assert!(r.find("song/preview/25").is_none(), "no line after the run");
 
     // The preview is bare text: it keeps the 12 pt page inset on both sides instead of
     // running off the right edge as a full-width card would with margins.
@@ -516,6 +525,49 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     tap(&mut r, "lyrics/back");
     assert!(r.find("screen/detail").is_some());
     assert!(r.find("song/lyrics-body").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A window dragged down to its shortest stays honest: the preview gives rows back so the
+/// disc and the transport keep their place instead of running off the page.
+#[test]
+fn the_preview_gives_rows_back_on_the_shortest_window() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    state.lyric_index = Some(20);
+    let mut r = rt_sized(state, PHONE_W, WINDOW_H_MIN);
+    for _ in 0..3 {
+        r.frame(1.0 / 60.0);
+    }
+    r.settle_all();
+
+    let [_, record_y, _, record_h] = r.presented("song/record").unwrap().0;
+    let [_, preview_y, _, preview_h] = r.presented("song/lyrics-preview").unwrap().0;
+    let [_, controls_y, _, controls_h] = r.presented("song/controls").unwrap().0;
+    assert!(record_h >= 100.0, "the disc keeps its room: {record_h} pt");
+    assert!(
+        preview_y >= record_y + record_h - 0.5,
+        "the preview starts under the disc"
+    );
+    assert!(
+        preview_y + preview_h <= controls_y + 0.5,
+        "the preview stays above the transport"
+    );
+    assert!(
+        controls_y + controls_h <= WINDOW_H_MIN + 0.5,
+        "the transport stays in the window"
+    );
+    // A shorter run, still around the current line.
+    assert!(
+        r.find("song/preview/20").is_some(),
+        "the current line shows"
+    );
+    assert!(
+        r.find("song/preview/14").is_none(),
+        "the full ten-row run did not fit"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

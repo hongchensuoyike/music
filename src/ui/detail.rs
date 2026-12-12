@@ -5,7 +5,7 @@ use rune::{
 use rune_kit::{Kit, Loader};
 
 use crate::model::settings::RepeatMode;
-use crate::model::{time_text, Screen, State, PHONE_W};
+use crate::model::{time_text, Screen, State, PHONE_H, PHONE_W, TITLEBAR_H};
 
 /// The vinyl disc's largest diameter. It gives way on a short window: the record area is the
 /// one grown block on the page, so everything under it keeps its place.
@@ -26,9 +26,11 @@ const ARM_STYLUS: [f32; 2] = [0.732, 0.366];
 pub(crate) const LABEL_DIAMETER: f32 = 0.59;
 /// How far a finger (or the mouse) has to travel down the page before it collapses.
 const SWIPE_DOWN_PT: f32 = 88.0;
-/// How many lyric rows the preview under the title shows: the current line sits in the middle,
-/// so the reader sees the two lines before it and the two after.
-const PREVIEW_LINES: usize = 5;
+/// The most lyric rows the preview under the disc shows: the current line sits in the middle,
+/// so the reader sees the lines around it instead of a single caption.
+const PREVIEW_LINES: usize = 10;
+/// What the disc is never denied, however short the window: the preview gives way first.
+const RECORD_MIN_H: f32 = 130.0;
 
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
@@ -77,10 +79,11 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
     let page = page.child(lyric_preview(s, t));
 
-    // A downward pull anywhere on the page folds it back into the list. A child that drags
-    // for itself (the progress bar) keeps its gesture. The right-to-left page travels the
-    // other way, and carries its own horizontal claim: the vertical one here stays, so both
-    // gestures work from the same page.
+    // A pull down folds the page into the list and a pull right leaves it the way its back
+    // arrow does. A child that drags for itself (the progress bar) keeps its gesture. A drag
+    // that lands on plain page (the record, the lyrics) is claimed here, so both directions
+    // are answered in this handler; one that starts on a control is caught by the
+    // `swipe_back` layer around the page.
     swipe_back(
         screen(
             s,
@@ -104,11 +107,11 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         )
         .claims_drag_axis(false)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            if matches!(d.phase, Phase::Up)
+            let down = matches!(d.phase, Phase::Up)
                 && !d.cancelled()
                 && d.dy >= SWIPE_DOWN_PT
-                && d.dy > d.dx.abs()
-            {
+                && d.dy > d.dx.abs();
+            if swiped_back(d) || down {
                 s.back();
                 tx.instant();
             }
@@ -605,7 +608,12 @@ fn arc(cx: f32, cy: f32, r: f32, from: f32, to: f32, steps: usize) -> Vec<[f32; 
 /// the download or the decode in flight, why playback failed, or that the audio still lives in
 /// the bucket. The title and artist are in the header now, so nothing else is drawn here and
 /// an idle, cached song leaves no gap at all.
-fn playback_notice(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::Song) -> Option<El> {
+fn playback_notice(
+    s: &State,
+    t: &AppTheme,
+    k: &Kit,
+    song: &crate::model::song::Song,
+) -> Option<El> {
     let mut notice = row()
         .key("song/notice")
         .w_full()
@@ -630,14 +638,12 @@ fn playback_notice(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::
     } else if let Some(error) = &s.audio_error {
         notice = notice.child(error_notice(t, error).key("song/audio-error"));
     } else if !song.cached_audio && s.player.is_none() {
-        notice = notice
-            .child(icons::cloud(14.0, t.faint))
-            .child(
-                text(crate::t!("detail.cloud_hint"))
-                    .font(TIME)
-                    .color(t.faint)
-                    .truncate(),
-            );
+        notice = notice.child(icons::cloud(14.0, t.faint)).child(
+            text(crate::t!("detail.cloud_hint"))
+                .font(TIME)
+                .color(t.faint)
+                .truncate(),
+        );
     } else {
         return None;
     }
@@ -645,7 +651,27 @@ fn playback_notice(s: &State, t: &AppTheme, k: &Kit, song: &crate::model::song::
     Some(notice)
 }
 
-/// The five-line lyric preview. The whole block is the way into the lyrics page, where the
+/// How many lyric rows the preview can hold: the dream is `PREVIEW_LINES`, but a window
+/// dragged short gives rows up so the disc keeps `RECORD_MIN_H` and the transport keeps its
+/// place at the bottom. The budget is the window minus the platform chrome, the page's top
+/// distance, the header and the transport; before the first layout it assumes a full phone.
+pub(crate) fn preview_rows(s: &State) -> usize {
+    /// The row pitch as the preview draws it: the row's height plus the column's 1 pt gap.
+    const PITCH: f32 = 26.0 + metrics::n(1);
+    /// The strip's own padding above and below the rows, and the page gap under it.
+    const PAD: f32 = metrics::n(5) * 2.0 + metrics::GAP;
+    let window = if s.window_h > 0.0 {
+        s.window_h
+    } else {
+        PHONE_H + TITLEBAR_H
+    };
+    let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - CONTROLS_H;
+    let room = page - RECORD_MIN_H - PAD;
+    let rows = (room / PITCH).floor();
+    (rows.max(1.0) as usize).min(PREVIEW_LINES)
+}
+
+/// The ten-line lyric preview. The whole block is the way into the lyrics page, where the
 /// full list scrolls and seeks.
 fn lyric_preview(s: &State, t: &AppTheme) -> El {
     let mut lines: Vec<El> = Vec::new();
@@ -653,7 +679,7 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         lines.push(
             row()
                 .w_full()
-                .h(26.0 * PREVIEW_LINES as f32)
+                .h(26.0 * preview_rows(s) as f32)
                 .gap(metrics::GAP)
                 .center()
                 .child(icons::lyrics(22.0, t.faint))
@@ -665,11 +691,12 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         );
     } else {
         let total = s.lyrics.lines.len();
+        let rows = preview_rows(s);
         let current = s.lyric_index.unwrap_or(0).min(total - 1);
         let start = current
-            .saturating_sub(PREVIEW_LINES / 2)
-            .min(total.saturating_sub(PREVIEW_LINES));
-        for index in start..(start + PREVIEW_LINES).min(total) {
+            .saturating_sub(rows / 2)
+            .min(total.saturating_sub(rows));
+        for index in start..(start + rows).min(total) {
             let active = index == current;
             lines.push(
                 row()
