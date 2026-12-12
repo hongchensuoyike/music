@@ -7,10 +7,12 @@
         scripts\install.cmd -Debug       # shortcut to the debug build instead
         scripts\install.cmd -Quick       # no build, use whatever binary exists
 
-    The .exe has no embedded icon resource, so Explorer, the Desktop and the Start menu take
-    their icon from assets\app-icon.ico (IconLocation below). The window, taskbar and Alt+Tab
-    icon comes from the app itself: rune::set_app_icon decodes assets\app-icon-512.png at
-    startup. Both files are rendered from assets\app-icon.svg, the source of truth.
+    The .exe carries the app icon in its own resource table (build.rs compiles
+    assets\app-icon.ico into it), so Explorer shows the mark without help. The shortcuts still
+    name assets\app-icon.ico in IconLocation, which keeps their icon right for a -Quick install
+    of an older binary. The window, taskbar and Alt+Tab icon comes from the app itself:
+    rune::set_app_icon decodes assets\app-icon-512.png at startup. All three files are rendered
+    from assets\app-icon.svg, the source of truth.
 
     Shortcuts point at the built binary, not at run.cmd, so a double click opens the player
     without a console window (release builds carry windows_subsystem = "windows").
