@@ -172,6 +172,10 @@ pub struct State {
     pub add: AddDraft,
     pub edit: EditDraft,
     pub lyrics_edit: LyricsDraft,
+    /// The page the lyrics editor was opened from. The lyrics page has its own pencil, so the
+    /// editor's back arrow (and a save) returns to the lyrics when it came from there, and to
+    /// the song's fields when it came from the edit page.
+    pub lyrics_edit_back: Screen,
     pub settings: Settings,
     pub form: SettingsForm,
     pub settings_path: PathBuf,
@@ -330,6 +334,7 @@ impl State {
             add: AddDraft::default(),
             edit: EditDraft::default(),
             lyrics_edit: LyricsDraft::default(),
+            lyrics_edit_back: Screen::Edit,
             form: SettingsForm::from_settings(&settings),
             settings,
             settings_path,
@@ -427,7 +432,9 @@ impl State {
     pub fn back(&mut self) {
         match self.screen {
             Screen::Lyrics => self.screen = Screen::Song,
-            Screen::EditLyrics => self.screen = Screen::Edit,
+            // The lyrics editor can be opened from the edit page or from the lyrics page, so
+            // its back arrow returns to whichever one opened it.
+            Screen::EditLyrics => self.screen = self.lyrics_edit_back,
             // An edit is opened from the song page, so its back arrow returns there.
             Screen::Edit => self.screen = Screen::Song,
             Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
@@ -1375,6 +1382,7 @@ impl State {
             error: None,
             saving: false,
         };
+        self.lyrics_edit_back = self.screen;
         self.screen = Screen::EditLyrics;
         tx.instant();
     }
@@ -1638,8 +1646,15 @@ impl State {
                     }
                     self.replace_song(song);
                     self.refresh_cache_stats();
+                    let back = self.lyrics_edit_back;
                     self.lyrics_edit.reset();
-                    self.screen = Screen::Song;
+                    // A save from the edit page lands on the song, where the cover and text it
+                    // just wrote are visible; one from the lyrics page shows the new lyrics.
+                    self.screen = if back == Screen::Edit {
+                        Screen::Song
+                    } else {
+                        back
+                    };
                     self.toast = Some(crate::t!("toast.lyrics_saved").into());
                     self.toast_until = clock + 3.0;
                 }

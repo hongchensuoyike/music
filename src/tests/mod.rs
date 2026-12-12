@@ -1454,6 +1454,32 @@ fn the_pencil_edits_the_song_and_then_its_lyrics() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The lyrics page's own pencil opens the editor on the lyrics, and its back arrow returns
+/// to the lyrics page instead of dropping through to the song's fields.
+#[test]
+fn the_lyrics_page_pencil_comes_back_to_the_lyrics() {
+    let (state, dir) = fixture();
+    std::fs::create_dir_all(dir.join("cache/aurora")).unwrap();
+    std::fs::write(dir.join("cache/aurora/lyrics.lrc"), model::lyrics::FIXTURE).unwrap();
+    let mut r = rt(state);
+
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+
+    tap(&mut r, "lyrics/edit");
+    assert!(r.find("screen/edit-lyrics").is_some());
+
+    // Back returns to the lyrics page it was opened from.
+    tap(&mut r, "header/back");
+    assert!(r.find("screen/lyrics").is_some());
+
+    // And the lyrics page's chevron still returns to the song.
+    tap(&mut r, "lyrics/collapse");
+    assert!(r.find("screen/detail").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Deleting the lyrics asks first: the sheet is the only thing that can remove them, and a
 /// cancel leaves the song's lyrics exactly where they were.
 #[test]
