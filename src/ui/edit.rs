@@ -134,7 +134,6 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .build(k)
                     .key("edit-lyrics/text"),
             )
-            .child(divider(t))
             .child(pick_row(
                 t,
                 "edit-lyrics/pick",
