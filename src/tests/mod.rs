@@ -392,15 +392,23 @@ fn a_finished_load_marks_the_song_cached_at_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Opening a song that is already on this device decodes it; nothing is downloading, and
-/// saying so matters: the old label made a cached song look like it downloaded every time.
+/// Opening a song that is already on this device decodes it; nothing is downloading, and a
+/// decode is quick enough that the page stays quiet instead of naming a cache that never sticks.
 #[test]
-fn opening_a_cached_song_says_it_is_decoding() {
+fn opening_a_cached_song_shows_no_notice() {
     let (state, dir) = fixture();
     let mut s = playable(state);
+    let selected = s.selected.clone().expect("the page has a song");
+    assert!(
+        s.songs
+            .iter()
+            .find(|song| song.id == selected)
+            .is_some_and(|song| song.cached_audio),
+        "the fixture's first song is on this device"
+    );
     s.audio_loading = true;
     let r = rt(s);
-    assert!(r.find("song/decoding").is_some());
+    assert!(r.find("song/notice").is_none());
     assert!(r.find("song/caching").is_none());
     let _ = std::fs::remove_dir_all(dir);
 }

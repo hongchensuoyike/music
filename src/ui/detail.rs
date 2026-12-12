@@ -628,9 +628,9 @@ fn arc(cx: f32, cy: f32, r: f32, from: f32, to: f32, steps: usize) -> Vec<[f32; 
 }
 
 /// What the page says between the disc and the lyrics while the song is not ready to play:
-/// the download or the decode in flight, why playback failed, or that the audio still lives in
-/// the bucket. The title and artist are in the header now, so nothing else is drawn here and
-/// an idle, cached song leaves no gap at all.
+/// the download in flight, why playback failed, or that the audio still lives in the bucket.
+/// The title and artist are in the header now, so nothing else is drawn here and an idle,
+/// cached song leaves no gap at all.
 fn playback_notice(
     s: &State,
     t: &AppTheme,
@@ -645,18 +645,13 @@ fn playback_notice(
         .center_y()
         .px(metrics::PAD);
 
-    if s.audio_loading {
+    if s.audio_loading && !song.cached_audio {
         // Only a song that is not on this device is downloading; a cached one just decodes,
-        // and saying "caching" there reads as a cache that never sticks.
-        let (key, label) = if song.cached_audio {
-            ("song/decoding", crate::t!("detail.decoding"))
-        } else {
-            ("song/caching", crate::t!("detail.caching"))
-        };
+        // which is quick enough that the page says nothing about it.
         notice = notice
-            .key(key)
+            .key("song/caching")
             .child(Loader::new().size(14.0).color(t.brand).build(k))
-            .child(text(label).font(TIME).color(t.brand));
+            .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand));
     } else if let Some(error) = &s.audio_error {
         notice = notice.child(error_notice(t, error).key("song/audio-error"));
     } else if !song.cached_audio && s.player.is_none() {
@@ -688,7 +683,7 @@ fn lines_h(rows: usize) -> f32 {
 
 /// Whether the page has something to say under the disc.
 fn notice_shown(s: &State, song: &crate::model::song::Song) -> bool {
-    s.audio_loading || s.audio_error.is_some() || (!song.cached_audio && s.player.is_none())
+    s.audio_error.is_some() || (!song.cached_audio && (s.audio_loading || s.player.is_none()))
 }
 
 /// Solve the page's rhythm from the window's height.

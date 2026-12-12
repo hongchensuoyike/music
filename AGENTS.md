@@ -25,6 +25,12 @@ argument is forwarded to the binary, so the cargo commands above remain the sour
 icon comes from `assets\app-icon.ico`; the window/taskbar icon is `assets\app-icon-512.png` via
 `rune::set_app_icon`. Both are rendered from `assets\app-icon.svg` — edit the SVG, re-render, and
 keep the three in step.
+`scripts\build-windows.cmd` (and `.ps1`) compiles the release app and stages a copy in
+`dist\Music\rune-music.exe`; `-Zip` adds `dist\Music-<version>-win-x64.zip`, `-Debug`,
+`-Quick` (no build) and `-Help` mirror the other launchers. The exe is one self-contained
+file — every font and the window icon go in with `include_bytes!`, and `build.rs` compiles
+`assets\app-icon.ico` into its resource table so Explorer shows the app's mark — so the staged
+file can be moved anywhere.
 `scripts\android-emulator.cmd` (and `.ps1`) starts or reuses an emulator, builds the APK without
 Gradle and installs it; `-NoBuild`, `-NoStart`, `-Release`, `--abi arm64-v8a` and `--build-only`
 mirror the wallet/market launchers. `MUSIC_ANDROID_DRY_RUN=1` prints the resolved plan only.
@@ -32,6 +38,7 @@ mirror the wallet/market launchers. `MUSIC_ANDROID_DRY_RUN=1` prints the resolve
 ## Shape
 
 ```
+build.rs          embeds assets\app-icon.ico as the exe's own icon resource (Windows only)
 src/lib.rs        AppSpec, poll, keyboard, startup sync
 src/view.rs       root phone column, titlebar, page switch, sheets, toast
 src/model/        Screen/State, songs + Library, LRC parser, Settings
@@ -84,7 +91,7 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   room the trailing controls leave it, so a long title never squeezes them. The title, artist and
   the LRC/duration/cached line are not drawn on the page; under the disc there is only the
   lyric preview (a run as long as the window holds), with one status line in the gap under it
-  while the audio downloads, decodes or fails. The preview opens the full lyrics page, and the
+  while the audio downloads or fails. The preview opens the full lyrics page, and the
   list's mini player word `词` opens it too. The lyrics page's back arrow returns to the page that opened
   it (`lyrics_back`: the song page from the preview, the list from the mini player), so leaving
   the lyrics never detours through a page the reader never stood on, and both playback pages

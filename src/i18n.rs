@@ -189,7 +189,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.edit_lyrics", ["Edit lyrics", "编辑歌词"]),
     ("detail.lyrics_open", ["Open lyrics", "打开歌词"]),
     ("detail.caching", ["Downloading and decoding…", "正在下载并解码…"]),
-    ("detail.decoding", ["Decoding…", "正在解码…"]),
     (
         "detail.cloud_hint",
         [
