@@ -10,9 +10,14 @@ use crate::model::{time_text, Screen, State, PHONE_W};
 /// The vinyl disc's largest diameter. It gives way on a short window: the record area is the
 /// one grown block on the page, so everything under it keeps its place.
 const RECORD_MAX: f32 = 268.0;
-/// How far the tonearm swings out to its rest. At about 64 degrees the stylus leaves the
-/// label and sits in the outermost grooves, just inside the record's black rim.
-const RECORD_PARK: f32 = 1.12;
+/// Where the tonearm is drawn: a pivot at the upper right, the elbow over the label. The
+/// arm's own direction is what the rest pose turns upright, so redrawing it here keeps the
+/// parked arm vertical.
+const ARM_PIVOT: [f32; 2] = [0.86, 0.13];
+const ARM_ELBOW: [f32; 2] = [0.615, 0.365];
+/// The label's circle as a fraction of the disc's width: the innermost groove is its edge, so
+/// a cover fills it exactly instead of floating as a stamp in the middle of the record.
+pub(crate) const LABEL_DIAMETER: f32 = 0.59;
 /// How far a finger (or the mouse) has to travel down the page before it collapses.
 const SWIPE_DOWN_PT: f32 = 88.0;
 
@@ -217,8 +222,8 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .origin(0.86, 0.13)
-                .rotate(if playing { 0.0 } else { -RECORD_PARK })
+                .origin(ARM_PIVOT[0], ARM_PIVOT[1])
+                .rotate(if playing { 0.0 } else { parked_arm_angle() })
                 // A cueing arm swings at its own pace; the platter stops at once.
                 .rotate_motion(rune::tok::motion::DRIFT)
                 .shape_with(move |[w, h], _| tonearm(w, h, theme)),
@@ -234,19 +239,31 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .child(disc)
 }
 
-/// The cover sits in the middle of the disc like the label of a record. A real cover is a
-/// rounded square (as in most players) so it stays legible. Without one, the label is drawn
-/// here: the song's own gradient, a lit surface and a cassette, so the empty case still looks
-/// like a cover instead of a placeholder letter.
+/// The turn that stands the authored arm upright. Paused, the arm hangs straight down from
+/// its pivot, the head shell pointing at the floor, so it reads as resting on its post
+/// instead of lying askew across the record; playing turns it back onto the label.
+pub(crate) fn parked_arm_angle() -> f32 {
+    let dx = ARM_ELBOW[0] - ARM_PIVOT[0];
+    let dy = ARM_ELBOW[1] - ARM_PIVOT[1];
+    std::f32::consts::FRAC_PI_2 - dy.atan2(dx)
+}
+
+/// The cover fills the disc's innermost circle like the label of a record: the square artwork
+/// is clipped round at exactly that groove's diameter, so no corner of it floats outside the
+/// circle. Without a cover the same circle carries a drawn label instead — the song's own
+/// gradient, a lit surface and a cassette — so the empty case still reads as artwork rather
+/// than a placeholder letter.
 fn record_cover(song: &crate::model::song::Song, image: Option<&rune::Image>, t: &AppTheme) -> El {
     let label = crate::tf!("common.cover_of", &[("title", &song.title)]);
     match image {
         Some(image) => el()
             .key("song/record/cover")
-            .w_frac(0.46)
-            .h_frac(0.46)
-            .radius(14.0)
-            .clip_rounded(14.0)
+            .w_frac(LABEL_DIAMETER)
+            .h_frac(LABEL_DIAMETER)
+            // A radius past half the edge clamps to it: the label is a circle, and the
+            // square artwork behind it is scaled to the circle's diameter.
+            .radius(999.0)
+            .clip_rounded(999.0)
             .fill(t.surface_2)
             .role("img")
             .label(label)
@@ -265,10 +282,10 @@ fn record_cover(song: &crate::model::song::Song, image: Option<&rune::Image>, t:
             let ring = if t.dark { Color::WHITE } else { Color::BLACK };
             canvas_with(move |[w, h], _| label_background(w, h, c1, c2, ring))
                 .key("song/record/cover")
-                .w_frac(0.46)
-                .h_frac(0.46)
-                .radius(14.0)
-                .clip_rounded(14.0)
+                .w_frac(LABEL_DIAMETER)
+                .h_frac(LABEL_DIAMETER)
+                .radius(999.0)
+                .clip_rounded(999.0)
                 .center()
                 .role("img")
                 .label(label)
@@ -340,9 +357,11 @@ fn vinyl(w: f32, h: f32, t: AppTheme) -> Shape {
             ],
         ),
     );
-    // Grooves: a few rings just outside the label, spaced so they read at a glance.
+    // Grooves: rings just outside the label, spaced so they read at a glance. The first one
+    // is the label's edge, which a cover or the drawn cassette fills exactly.
+    const GROOVE_GAP: f32 = 0.045;
     for step in 0..7 {
-        let radius = r * (0.86 - step as f32 * 0.045);
+        let radius = r * (LABEL_DIAMETER + step as f32 * GROOVE_GAP);
         shape = shape.stroke(circle(cx, cy, radius, 96), 1.0, t.vinyl_groove);
     }
     // The lit rim and a soft sheen on the upper left.
@@ -363,8 +382,8 @@ fn vinyl(w: f32, h: f32, t: AppTheme) -> Shape {
 
 /// A slim tonearm from the pivot at the upper right, with a counterweight and a head shell.
 fn tonearm(w: f32, h: f32, t: AppTheme) -> Shape {
-    let (px, py) = (w * 0.86, h * 0.13);
-    let (ex, ey) = (w * 0.615, h * 0.365);
+    let (px, py) = (w * ARM_PIVOT[0], h * ARM_PIVOT[1]);
+    let (ex, ey) = (w * ARM_ELBOW[0], h * ARM_ELBOW[1]);
     let mut shape = Shape::new()
         .line([px, py], [ex, ey], w * 0.019, LineCap::Round, t.metal)
         .line(

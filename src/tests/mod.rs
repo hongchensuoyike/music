@@ -1285,10 +1285,12 @@ fn the_playing_record_asks_for_the_next_display_frame() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The arm is cued off the record while paused: the stylus parks at the rim instead of sitting
-/// over the label, and playing brings it back onto the grooves.
+/// The arm rests upright: paused, it hangs straight down from its pivot with the head shell
+/// pointing at the floor instead of lying askew across the record, and playing turns it back
+/// onto the label. The rest angle comes from the artwork's own arm direction, so redrawing the
+/// arm keeps the pose vertical.
 #[test]
-fn the_tonearm_parks_at_the_rim_when_paused() {
+fn the_tonearm_hangs_vertically_when_paused() {
     let (state, dir) = fixture();
     let mut r = rt(playable(state));
     // Read the authored arm angle directly: the poll would stop a headless silent player and
@@ -1300,9 +1302,16 @@ fn the_tonearm_parks_at_the_rim_when_paused() {
             .rotation()
     };
     let parked = arm(&r);
+    let upright = crate::ui::detail::parked_arm_angle();
     assert!(
-        parked < -1.0,
-        "a paused record parks the stylus at the rim ({parked} rad)"
+        (parked - upright).abs() < 1e-3,
+        "a paused record stands the arm upright ({parked} rad, want {upright})"
+    );
+    // Upright is straight down the screen; the authored arm leaves the pivot at about 136°.
+    assert!(
+        (upright + 0.81).abs() < 0.05,
+        "the rest pose turns the arm by {} rad",
+        upright
     );
 
     r.update(|s, _| s.playing = true);
@@ -1319,8 +1328,32 @@ fn the_tonearm_parks_at_the_rim_when_paused() {
     r.settle_all();
     assert!(
         (arm(&r) - parked).abs() < 1e-3,
-        "pausing parks the stylus at the rim again ({})",
+        "pausing stands the arm upright again ({})",
         arm(&r)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The label is the disc's innermost circle, not a stamp floating in the middle: its diameter
+/// is exactly the first groove's diameter and it sits on the disc's centre. It is clipped round
+/// too, so none of the square artwork's corners show outside the circle.
+#[test]
+fn the_label_fills_the_innermost_groove() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [disc_x, disc_y, disc_w, disc_h] = r.presented("song/record").unwrap().0;
+    let [label_x, label_y, label_w, label_h] = r.presented("song/record/cover").unwrap().0;
+    let want = disc_w.min(disc_h) * crate::ui::detail::LABEL_DIAMETER;
+    assert!(
+        (label_w - want).abs() < 0.5 && (label_h - want).abs() < 0.5,
+        "the label is {label_w} x {label_h} pt in a {disc_w} pt disc, want {want} pt"
+    );
+    assert!(
+        ((label_x + label_w / 2.0) - (disc_x + disc_w / 2.0)).abs() < 0.5
+            && ((label_y + label_h / 2.0) - (disc_y + disc_h / 2.0)).abs() < 0.5,
+        "the label is centred on the disc"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

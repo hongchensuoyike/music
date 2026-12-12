@@ -64,7 +64,11 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
 - **Playback pages collapse downwards.** The song page's top-left control is a down chevron
   that returns to the list (a downward swipe anywhere on the page does the same, while the
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
-  disc; the three-line lyric preview under the title opens the full lyrics page. The lyrics
+  disc — the label is the disc's innermost circle, the cover clipped round at that groove's
+  diameter (a square's short side spans the circle; never a stamp floating in the middle), and
+  the drawn cassette label takes the same circle. Paused, the tonearm hangs straight down from
+  its pivot: its rest pose turns the authored arm upright, and playing swings it onto the label.
+  The three-line lyric preview under the title opens the full lyrics page. The lyrics
   page's down chevron returns to the song page, and both pages carry the same bottom
   transport. The disc turns 24 s/rev while playing and holds its angle when paused; the model
   integrates the app clock in `poll` and asks for the display's next frame with
