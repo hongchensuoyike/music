@@ -356,9 +356,10 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
         )
 }
 
-/// Paints the words of `text` that `query` matched, so every row of a filtered list shows why
-/// it is there. A `TextHighlight` only paints: the text is shaped once, so a title still
-/// truncates where it did and a mark can never move a line break. Each mark is keyed
+/// Paints the words of `text` that `query` matched in the theme's `mark` orange, so every row of
+/// a filtered list shows why it is there. Ink only, no fill: the row keeps reading as one line of
+/// text, with the matching words lit rather than boxed. A `TextHighlight` only paints, so the
+/// text is shaped once and a title still truncates where it did. Each mark is keyed
 /// `<row>/hit/<field>/<n>` so a test can read where the match was drawn.
 fn marked(el: El, text: &str, query: &str, t: &AppTheme, key: &str) -> El {
     if query.is_empty() {
@@ -369,8 +370,8 @@ fn marked(el: El, text: &str, query: &str, t: &AppTheme, key: &str) -> El {
             .into_iter()
             .enumerate()
             .map(|(index, range)| {
-                rune::TextHighlight::new(range, t.brand_soft)
-                    .color(t.brand)
+                rune::TextHighlight::new(range, Color::TRANSPARENT)
+                    .color(t.mark)
                     .key(format!("{key}/{index}"))
             }),
     )

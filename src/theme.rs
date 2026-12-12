@@ -18,6 +18,9 @@ pub struct AppTheme {
     pub brand: Color,
     pub brand_soft: Color,
     pub on_brand: Color,
+    /// The ink of a search hit: warm orange, deliberately not the brand, so a filtered row
+    /// reads as "this word matched" rather than "this is the current song".
+    pub mark: Color,
     pub ok: Color,
     pub warn: Color,
     pub warn_soft: Color,
@@ -57,6 +60,7 @@ pub fn theme(dark: bool) -> AppTheme {
             brand,
             brand_soft: brand.alpha(0.16),
             on_brand: c("#052018"),
+            mark: c("#FFB25C"),
             ok: c("#4FD3AC"),
             warn: c("#F1B45A"),
             warn_soft: c("#F1B45A").alpha(0.15),
@@ -87,6 +91,7 @@ pub fn theme(dark: bool) -> AppTheme {
             brand,
             brand_soft: brand.alpha(0.10),
             on_brand: Color::WHITE,
+            mark: c("#B45309"),
             ok: c("#0F7A63"),
             warn: c("#A96700"),
             warn_soft: c("#F1B45A").alpha(0.2),

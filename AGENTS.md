@@ -125,7 +125,8 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   match is a folded substring test — the same answer a trigram FTS would give.
 - **A filtered row paints the words it matched.** `search::marks` returns the byte ranges of the
   folded query inside the title, the subtitle (artist · album) and the lyric line, and the row
-  paints them with `TextHighlight` in `brand` over `brand_soft`. Folding is per character so a
+  paints them in the theme's `mark` orange — ink only, no fill — so a filtered row reads as one
+  line of text with the matched words lit. Folding is per character so a
   hit always lands on the text's own bytes (a capital `İ` folds to two code points). Highlights
   only paint: they never reshape the text, so a title still truncates where it did, and every mark
   is keyed `song/<id>/hit/<field>/<n>` for tests to read its geometry.
