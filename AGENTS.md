@@ -13,6 +13,11 @@ cargo run -- --snap snapshots/music.png --scene music --settle --scale 2
 cargo run -- --snap snapshots/detail.png --scene detail --settle --scale 2 --theme light
 ```
 
+**A running window never blocks a build, a test or a snapshot.** While the app is open,
+Windows locks `target\\debug\\rune-music.exe`, so `cargo run`, `cargo test` and `--snap` fail to
+replace it. Close it first — `Stop-Process -Name rune-music -Force` — without asking, then rebuild;
+never rename the exe or reach for a second `CARGO_TARGET_DIR` to work around the lock.
+
 `--scene` names live in `src/scenes.rs`. `scripts\run.cmd` (double-click) and `scripts\run.ps1`
 are the Windows launcher: incremental `cargo run`, `-Release` for a release build, and every other
 argument is forwarded to the binary, so the cargo commands above remain the source of truth.
