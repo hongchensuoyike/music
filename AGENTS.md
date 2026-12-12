@@ -158,9 +158,13 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   permission, resource or activity goes there, not in a Gradle project, and the APK is rebuilt
   only through `scripts\android-emulator.cmd`.
 - **Editing lives behind the song page's pencil.** `Screen::Edit` owns title/artist/cover and links to
-  `Screen::EditLyrics`; the lyrics page carries the same pencil. Lyrics are edited in a
-  `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The pages are part of
-  the two-tab model: add/search stay in the music header, nothing new goes in the bottom bar.
+  `Screen::EditLyrics`; the lyrics page carries the same pencil. The editor remembers which page
+  opened it (`lyrics_edit_back`): back returns to the lyrics page when the lyrics-page pencil
+  opened it, and to the song's fields when the edit page's row did. A finished song edit lands on
+  the song page; a finished lyrics edit lands on whichever page opened the editor. Lyrics are
+  edited in a `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The pages
+  are part of the two-tab model: add/search stay in the music header, nothing new goes in the
+  bottom bar.
 - **Commit every finished change** with `git add -A && git commit`.
 
 ## R2 client
