@@ -677,8 +677,8 @@ pub fn cover_initial(song: &Song) -> String {
         .unwrap_or_else(|| "♪".into())
 }
 
-/// A generated gradient cover tile with the song's initial. The list uses this instead
-/// of decoding every cover; the playback pages draw the real image once it is loaded.
+/// A generated gradient cover tile with the song's initial. A row draws this until the
+/// song's own cover has decoded, and a song whose cover is not on this device keeps it.
 pub fn cover_tile(song: &Song, size: f32, t: &AppTheme) -> El {
     let (c1, c2) = cover_colors(song, t.dark);
     let initial = cover_initial(song);
@@ -712,21 +712,25 @@ fn rgb(v: u32) -> Color {
     }
 }
 
+/// The song's own cover, or the generated tile when this device does not have it. The tile
+/// also stays underneath a cover that is still decoding, so the cell reads as artwork from
+/// the first frame instead of as an empty square.
 pub fn cover_image(song: &Song, image: Option<&rune::Image>, size: f32, t: &AppTheme) -> El {
-    match image {
-        Some(image) => el()
-            .w(size)
-            .h(size)
-            .radius(size * 0.22)
-            .clip_rounded(size * 0.22)
-            .fill(t.surface_2)
-            .role("img")
-            .label(crate::tf!("common.cover_of", &[("title", &song.title)]))
-            .child(
-                el().w_full()
-                    .h_full()
-                    .pixels_fit(image.pixels(), SurfaceFit::Fill),
-            ),
-        None => cover_tile(song, size, t),
-    }
+    let Some(image) = image else {
+        return cover_tile(song, size, t);
+    };
+    el().w(size)
+        .h(size)
+        .radius(size * 0.22)
+        .clip_rounded(size * 0.22)
+        .fill(t.surface_2)
+        .role("img")
+        .label(crate::tf!("common.cover_of", &[("title", &song.title)]))
+        .child(cover_tile(song, size, t))
+        .child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .pixels_fit(image.pixels(), SurfaceFit::Fill),
+        )
 }

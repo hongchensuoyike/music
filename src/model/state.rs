@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, TextEdit, Tx, Waker};
@@ -145,6 +146,14 @@ impl Default for SettingsForm {
     }
 }
 
+/// One song's decoded list thumbnail, tagged with the asset revision its pixels came
+/// from: an edited cover keeps the file name, so the revision is what tells a fresh decode
+/// of the new bytes from a cached one.
+pub struct CoverThumb {
+    pub rev: u64,
+    pub image: Image,
+}
+
 pub struct State {
     pub screen: Screen,
     pub songs: Vec<Song>,
@@ -231,6 +240,13 @@ pub struct State {
     /// it until this changes.
     pub lyric_fit_applied: Option<(usize, f32, f32)>,
     pub cover_image: Option<Image>,
+    /// The list's thumbnails by song id. The rows are redrawn every frame, so a cover cannot
+    /// be read or decoded there: a batch in `poll` fills this, and a row without an entry
+    /// draws the generated tile until it arrives.
+    pub cover_thumbs: HashMap<String, CoverThumb>,
+    /// Set by every cache scan: the rows may lack a thumbnail until the batch in `poll`
+    /// has caught up. Cleared once nothing is left to decode.
+    pub covers_stale: bool,
     pub image_cache: Option<ImageCache>,
     pub waker: Option<Waker>,
 
@@ -358,6 +374,8 @@ impl State {
             lyric_pad: 0.0,
             lyric_fit_applied: None,
             cover_image: None,
+            cover_thumbs: HashMap::new(),
+            covers_stale: true,
             image_cache: None,
             waker: None,
             toast: None,
@@ -527,6 +545,78 @@ impl State {
                 self.playing = false;
             }
         }
+    }
+
+    /// Decodes the cover this device has for the song on screen. An edit that replaced the
+    /// cover writes the new file after the manifest succeeds, so the song page must read it
+    /// again instead of keeping the label it drew a minute ago (or waiting for a relaunch).
+    pub(crate) fn adopt_cover_image(&mut self) {
+        let Some(path) = self
+            .current_song()
+            .and_then(|song| song.cover_path_in(&self.cache_root))
+        else {
+            self.cover_image = None;
+            return;
+        };
+        let Some(cache) = &self.image_cache else {
+            return;
+        };
+        match cache::read_file(&path, cache::MAX_COVER_BYTES) {
+            Ok(bytes) => self.cover_image = Some(cache.load(bytes)),
+            Err(_) => self.cover_image = None,
+        }
+    }
+
+    /// The list's cover for one song, once its thumbnail has been decoded.
+    pub fn cover_thumb(&self, id: &str) -> Option<&Image> {
+        self.cover_thumbs.get(id).map(|thumb| &thumb.image)
+    }
+
+    /// Decodes the covers this device has cached for the list, a few a frame. Returns true
+    /// when a batch landed, so `poll` asks for another frame until the list is complete: a
+    /// launch never stalls behind a library of covers, and rows keep their generated tile
+    /// until their own picture is ready.
+    fn load_cover_thumbs(&mut self) -> bool {
+        /// The largest a row's cover draws at (`(row_h - 20).clamp(32, 72)`), at 2x so it
+        /// stays crisp on a high-DPI screen.
+        const THUMB_PX: f32 = 144.0;
+        const BATCH: usize = 6;
+        // Nothing but a cache scan changes what the list should show, so a settled list
+        // costs one bool per frame however many songs it holds.
+        if !self.covers_stale {
+            return false;
+        }
+        let Some(cache) = &self.image_cache else {
+            return false;
+        };
+        // A song that lost its cover, or gained a new one, must not keep the old pixels.
+        let songs = &self.songs;
+        self.cover_thumbs.retain(|id, thumb| {
+            songs
+                .iter()
+                .any(|song| &song.id == id && song.cached_cover && song.assets_rev == thumb.rev)
+        });
+        let pending: Vec<(String, u64, PathBuf)> = self
+            .songs
+            .iter()
+            .filter(|song| song.cached_cover && !self.cover_thumbs.contains_key(&song.id))
+            .filter_map(|song| {
+                song.cover_path_in(&self.cache_root)
+                    .map(|path| (song.id.clone(), song.assets_rev, path))
+            })
+            .take(BATCH)
+            .collect();
+        if pending.is_empty() {
+            self.covers_stale = false;
+            return false;
+        }
+        for (id, rev, path) in pending {
+            if let Ok(bytes) = cache::read_file(&path, cache::MAX_COVER_BYTES) {
+                let image = cache.load_scaled(bytes, THUMB_PX, 1.0);
+                self.cover_thumbs.insert(id, CoverThumb { rev, image });
+            }
+        }
+        true
     }
 
     pub fn toggle_play(&mut self, tx: &mut Tx) {
@@ -1126,6 +1216,8 @@ impl State {
         cache::scan_cache(&self.cache_root, &mut self.songs);
         // The cache is the index's only input, so every refresh makes it stale.
         self.index_dirty = true;
+        // So is every thumbnail: `poll` decodes the ones this scan just described.
+        self.covers_stale = true;
     }
 
     /// Starts a lyrics prefetch round when some song still has no text on this device.
@@ -1399,6 +1491,12 @@ impl State {
         let mut changed = false;
         self.clock = clock;
 
+        // List covers decode a few a frame; every batch asks for the next one.
+        if self.load_cover_thumbs() {
+            changed = true;
+            tx.instant();
+        }
+
         // A wheel, touch pan or drag on the lyrics counts as reading: hold the auto-centring
         // for three seconds after the last one.
         let scroll_events = self.lyric_scroll_events.get();
@@ -1509,6 +1607,8 @@ impl State {
                 Ok(song) => {
                     self.replace_song(song);
                     self.refresh_cache_stats();
+                    // The edit may have replaced the cover; the page shows it at once.
+                    self.adopt_cover_image();
                     self.edit.reset();
                     self.screen = Screen::Song;
                     self.toast = Some(crate::t!("toast.edited").into());

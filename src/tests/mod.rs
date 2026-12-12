@@ -149,6 +149,82 @@ fn the_song_row_frames_the_cover_with_its_two_lines() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The cover an edit (or an upload) wrote to this device's cache is what the list and the
+/// song page show: the row decodes a thumbnail without a relaunch, and the page that was
+/// looking at the generated label adopts the file the moment the edit lands.
+#[test]
+fn a_cached_cover_reaches_the_row_and_the_song_page() {
+    const PNG: &[u8] = include_bytes!("../../assets/app-icon-512.png");
+    let (mut state, dir) = fixture();
+    let root = dir.join("cache");
+    let song = state.songs[0].clone();
+    std::fs::create_dir_all(song.dir_in(&root)).unwrap();
+    std::fs::write(song.dir_in(&root).join("cover.png"), PNG).unwrap();
+    state.songs[0].cover_ext = Some("png".into());
+    state.refresh_cache_stats();
+    assert!(state.songs[0].cached_cover, "the cache scan finds the file");
+
+    let mut r = rt(state);
+    let thumb = r
+        .state
+        .cover_thumb(&song.id)
+        .expect("the poll batch decodes the row's cover")
+        .id();
+    assert_eq!(
+        thumb,
+        r.state.cover_thumb(&song.id).expect("one handle").id(),
+        "the row reuses the decoded cover instead of asking for it again"
+    );
+    // The tile is the same cell it always was: the picture replaces its contents, not its box.
+    let [_, y, w, h] = r.presented(&format!("song/{}/cover", song.id)).unwrap().0;
+    assert!(w > 0.0 && (w - h).abs() < 0.5, "the cover stays square");
+    assert!(y > 0.0, "the cover sits inside the row");
+
+    // The detail page was showing the generated label; the edit's file replaces it at once.
+    r.state.adopt_cover_image();
+    assert!(
+        r.state.cover_image.is_some(),
+        "the song page reads the cover the edit just wrote"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A new cover keeps the file name, so the row must decode the new bytes rather than keep the
+/// pixels of the old revision, and losing the cover must give the row its generated tile back.
+#[test]
+fn a_replaced_cover_is_decoded_again_and_a_lost_one_goes_back_to_the_tile() {
+    const PNG: &[u8] = include_bytes!("../../assets/app-icon-512.png");
+    let (mut state, dir) = fixture();
+    let root = dir.join("cache");
+    let song = state.songs[0].clone();
+    let path = song.dir_in(&root).join("cover.png");
+    std::fs::create_dir_all(song.dir_in(&root)).unwrap();
+    std::fs::write(&path, PNG).unwrap();
+    state.songs[0].cover_ext = Some("png".into());
+    state.refresh_cache_stats();
+    let mut r = rt(state);
+    let first = r.state.cover_thumb(&song.id).expect("first cover").id();
+
+    // The edit wrote a new picture over the same name and bumped the asset revision.
+    let mut next = PNG.to_vec();
+    next.extend_from_slice(b"revision 2");
+    std::fs::write(&path, &next).unwrap();
+    r.state.songs[0].assets_rev += 1;
+    r.frame(1.0);
+    let second = r.state.cover_thumb(&song.id).expect("second cover").id();
+    assert_ne!(first, second, "the new bytes decode to a new image");
+
+    // Clearing the cache leaves the song without a cover, so the row draws its tile again.
+    std::fs::remove_file(&path).unwrap();
+    r.state.refresh_cache_stats();
+    r.frame(2.0);
+    assert!(
+        r.state.cover_thumb(&song.id).is_none(),
+        "a cover that left the cache leaves the row"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A finished load leaves the audio on disk, so the cache facts must flip here: the list
 /// said "cloud" until the next launch even when the song had just been downloaded.
 #[test]

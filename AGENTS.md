@@ -86,6 +86,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   playback; upload writes the cache after the remote manifest succeeds. A manifest refresh reads
   only `library.json` — never bulk-download assets. A song that is not cached downloads when it is
   opened for playback (`load_song`) and stays cached afterwards.
+- **The list draws the song's own cover once this device has it.** `poll` decodes the cached
+  covers in small batches into `cover_thumbs` (a few a frame, content-addressed), so `view` never
+  reads or decodes a file; until a thumbnail lands, and for a song whose cover was never
+  downloaded, the row keeps the generated tile. The thumbnail is keyed by `assets_rev`, so a new
+  cover with the same file name is decoded from its new bytes, and a finished edit adopts the
+  cover into the song page at once instead of showing the old label until a relaunch.
 - **R2 is remote truth.** Bucket default `rune-music`; `library.json` carries `"app": "rune-music"`.
   Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
   retried, not silently accepted as an empty library). Do not write a manifest entry before its

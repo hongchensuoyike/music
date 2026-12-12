@@ -284,7 +284,7 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
                 s.drop_song(dragged, index, point.y > point.h * 0.5, tx);
             },
         )
-        .child(cover_tile(song, cover, t).key(key("cover")))
+        .child(cover_image(song, s.cover_thumb(&song.id), cover, t).key(key("cover")))
         .child(
             col()
                 .grow(1.0)
@@ -368,7 +368,7 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .fill(t.surface_2)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
-        .child(cover_tile(song, 38.0, t))
+        .child(cover_image(song, s.cover_thumb(&song.id), 38.0, t))
         .child(
             col()
                 .grow(1.0)
