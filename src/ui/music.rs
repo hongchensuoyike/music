@@ -1,8 +1,19 @@
 use super::*;
-use rune::{col, el, row, text, TextEdit, Tx};
+use rune::{col, el, row, text, Drag, Phase, TextEdit, Transition, Tx};
 use rune_kit::{Kit, TextInput};
 
 use crate::model::{Screen, State};
+
+/// The side of a control on the music bar. The search box matches the buttons beside it, so
+/// the bar reads as one line of equal-height controls.
+const BAR_BTN: f32 = 34.0;
+
+/// A right-to-left pull across this far opens the search box: the bar itself is the target,
+/// not the 34 pt button.
+const SWIPE_LEFT_PT: f32 = 48.0;
+
+/// How far the box travels as it slides out of the search button.
+const SEARCH_SLIDE_PT: f32 = 96.0;
 
 pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let search = ui_icon(
@@ -34,66 +45,45 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     // The bar's own height is the 12 pt rhythm plus one icon button: the buttons keep 12 pt to
     // the window top, and the page body's 12 pt top inset spaces them from the first block.
-    let header = row()
+    //
+    // Opening the search box clears the bar for it: the add button hides and the box takes its
+    // row, leaving only the box and the search button, which now closes it. A right-to-left
+    // pull anywhere on the bar does the same, so the button never has to be hit exactly.
+    let mut header = row()
         .key("music/header")
         .w_full()
-        .h(metrics::GAP + 34.0)
+        .h(metrics::GAP + BAR_BTN)
         .px(metrics::PAD)
         .gap(metrics::GAP)
         .items_end()
-        .child(add)
-        .child(el().grow(1.0))
-        .child(search);
+        // The box travels in from under the search button, so it must not paint past the bar
+        // while it moves. Only the horizontal overflow is cut: the buttons' focus rings still
+        // draw below the bar's bottom edge.
+        .clip_x()
+        .claims_drag_axis(true)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            if s.search_open
+                || !matches!(d.phase, Phase::Up)
+                || d.cancelled()
+                || d.dx > -SWIPE_LEFT_PT
+                || d.dx.abs() <= d.dy.abs()
+            {
+                return;
+            }
+            // The box slides in on its transition, even if this gesture's commit would land
+            // the rest at once, as a drag's does.
+            tx.animated();
+            s.search_open = true;
+            tx.focus("music/search-input", true);
+        });
+    if s.search_open {
+        header = header.child(search_box(s, t, k));
+    } else {
+        header = header.child(add).child(el().grow(1.0));
+    }
+    header = header.child(search);
 
     let mut blocks: Vec<El> = Vec::new();
-    if s.search_open {
-        let clear = row()
-            .key("music/search-clear")
-            .role("button")
-            .label(crate::t!("music.search_clear"))
-            .focusable(true)
-            .size(28.0, 28.0)
-            .center()
-            .radius(14.0)
-            .hover(t.surface_2)
-            .on_press(|s: &mut State| s.search = TextEdit::new(""))
-            .child(icons::x(13.0, t.muted));
-        let mut field = TextInput::new(&s.search)
-            .placeholder(crate::t!("music.search_placeholder"))
-            .width(None)
-            .height(44.0)
-            .leading_icon(k.glyph.search)
-            .on_edit(|s: &mut State| &mut s.search)
-            .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
-                if ev.key == rune::Key::Escape {
-                    if s.search.text.is_empty() {
-                        s.search_open = false;
-                    } else {
-                        s.search = TextEdit::new("");
-                    }
-                    tx.blur();
-                    true
-                } else {
-                    false
-                }
-            });
-        if !s.search.text.is_empty() {
-            field = field.trailing(clear);
-        }
-        blocks.push(
-            row()
-                .key("music/search-row")
-                .w_full()
-                .px(metrics::PAD)
-                .pb(0.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .child(field.build(k).key("music/search-input")),
-                ),
-        );
-    }
 
     if !s.settings.is_configured() {
         blocks.push(
@@ -182,6 +172,52 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     footer = footer.child(nav(s, t));
 
     screen(s, "music", Some(header), body(blocks), Some(footer))
+}
+
+/// The search box that slides out of the search button into the bar. It fills the row the
+/// add button leaves and keeps the button beside it: while searching the bar holds nothing
+/// else.
+fn search_box(s: &State, t: &AppTheme, k: &Kit) -> El {
+    let clear = row()
+        .key("music/search-clear")
+        .role("button")
+        .label(crate::t!("music.search_clear"))
+        .focusable(true)
+        .size(28.0, 28.0)
+        .center()
+        .radius(14.0)
+        .hover(t.surface_2)
+        .on_press(|s: &mut State| s.search = TextEdit::new(""))
+        .child(icons::x(13.0, t.muted));
+    let mut field = TextInput::new(&s.search)
+        .placeholder(crate::t!("music.search_placeholder"))
+        .width(None)
+        .height(BAR_BTN)
+        .leading_icon(k.glyph.search)
+        .on_edit(|s: &mut State| &mut s.search)
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
+            if ev.key == rune::Key::Escape {
+                if s.search.text.is_empty() {
+                    s.search_open = false;
+                } else {
+                    s.search = TextEdit::new("");
+                }
+                tx.blur();
+                true
+            } else {
+                false
+            }
+        });
+    if !s.search.text.is_empty() {
+        field = field.trailing(clear);
+    }
+    col()
+        .key("music/search-box")
+        .grow(1.0)
+        .min_w(0.0)
+        // The entrance and exit travel along X only, right to left out of the button.
+        .transition(Transition::offset(SEARCH_SLIDE_PT, 0.0))
+        .child(field.build(k).key("music/search-input"))
 }
 
 /// One list row. `lyric` is the line that matched the query when the hit came from the
@@ -434,8 +470,8 @@ where
         .role("button")
         .label(label.to_string())
         .focusable(true)
-        .size(34.0, 34.0)
-        .radius(17.0)
+        .size(BAR_BTN, BAR_BTN)
+        .radius(BAR_BTN / 2.0)
         .center()
         .fill(if active { t.brand_soft } else { t.surface })
         .border(1.0, if active { t.brand.alpha(0.35) } else { t.line })

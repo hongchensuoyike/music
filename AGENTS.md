@@ -47,6 +47,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   and re-asserted from the root's `on_layout_tx`.
 - **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
   header; the detail page owns its playback bar and has no bottom nav.
+- **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
+  the bar (`SWIPE_LEFT_PT`), mounts a `music/search-box` that travels in from the button
+  (`Transition::offset` on X, right to left) while the add button leaves the row: while searching
+  the bar holds only the box and its button, and everything the box needs goes in the box. It is
+  the bar's own row at `BAR_BTN` height, never a block below it, and `clip_x` keeps the travelling
+  box inside the bar. Closing it (the button, Escape on an empty box) brings the add button back.
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place.
