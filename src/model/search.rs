@@ -89,8 +89,59 @@ impl SearchIndex {
 }
 
 /// The one transformation both sides of a match go through.
+///
+/// One character at a time, rather than `str::to_lowercase` (which also picks the Greek final
+/// sigma from context): folding a character on its own keeps every folded byte attributable to
+/// the character it came from, whether or not the lowercase form is longer than the capital, so
+/// a hit in the folded text always maps back onto the bytes of the text a row shows.
 pub fn fold(text: &str) -> String {
-    text.to_lowercase()
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// The byte ranges of `query` inside `text`, both folded the way the list matches them, so a
+/// row can paint the words that made it a hit.
+///
+/// Lowercasing can change a character's UTF-8 length (a capital `İ` folds to `i` plus a
+/// combining dot), so the folded text is built one character at a time while remembering the
+/// source bytes of each folded run: a hit lands on `text`'s own character boundaries even when
+/// its folded bytes cover more than one code point. Hits are non-overlapping and in order.
+pub fn marks(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    let query = fold(query.trim());
+    if query.is_empty() {
+        return Vec::new();
+    }
+    // Each character's folded bytes, and the source bytes they were folded from.
+    let mut runs: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(text.len());
+    let mut folded = String::with_capacity(text.len());
+    for (at, ch) in text.char_indices() {
+        let start = folded.len();
+        folded.extend(ch.to_lowercase());
+        if folded.len() > start {
+            runs.push((start, folded.len(), at, at + ch.len_utf8()));
+        }
+    }
+    let mut marks = Vec::new();
+    let mut from = 0;
+    while let Some(found) = folded[from..].find(&query) {
+        let at = from + found;
+        let end = at + query.len();
+        let first = run_at(&runs, at);
+        let last = run_at(&runs, end - 1);
+        if let (Some(first), Some(last)) = (first, last) {
+            marks.push(first.2..last.3);
+        }
+        from = end;
+    }
+    marks
+}
+
+/// The folded run holding byte `at`.
+fn run_at(
+    runs: &[(usize, usize, usize, usize)],
+    at: usize,
+) -> Option<&(usize, usize, usize, usize)> {
+    let index = runs.partition_point(|run| run.1 <= at);
+    runs.get(index).filter(|run| run.0 <= at)
 }
 
 /// Whether any of the song's own text fields contains `query` (already folded).
@@ -98,4 +149,45 @@ pub fn fields_match(song: &Song, query: &str) -> bool {
     fold(&song.title).contains(query)
         || fold(&song.artist).contains(query)
         || fold(&song.album).contains(query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `text` shows under each mark `query` leaves.
+    fn marked<'t>(text: &'t str, query: &str) -> Vec<&'t str> {
+        marks(text, query)
+            .into_iter()
+            .map(|range| &text[range])
+            .collect()
+    }
+
+    #[test]
+    fn marks_find_every_occurrence_whatever_the_case() {
+        assert_eq!(marked("Harbor Lights", "harbor"), ["Harbor"]);
+        assert_eq!(marked("Harbor Lights", "  HAR  "), ["Har"]);
+        assert_eq!(marked("la la la", "la"), ["la", "la", "la"]);
+        assert_eq!(marked("Harbor Lights", "lights"), ["Lights"]);
+        assert!(marked("Harbor Lights", "moon").is_empty());
+        assert!(marked("Harbor Lights", "   ").is_empty());
+    }
+
+    #[test]
+    fn marks_stay_on_the_texts_own_character_boundaries() {
+        // Chinese has no case and no spaces, so a query is a plain substring.
+        assert_eq!(marked("夜里的港口", "港口"), ["港口"]);
+        assert_eq!(marked("夜里的港口", "夜里"), ["夜里"]);
+
+        // A capital İ folds to two code points; the mark still covers the one character.
+        assert_eq!(marked("İstanbul", "i̇stanbul"), ["İstanbul"]);
+        assert_eq!(marked("İstanbul", "i"), ["İ"]);
+        assert_eq!(marked("İstanbul", "stanbul"), ["stanbul"]);
+    }
+
+    #[test]
+    fn marks_do_not_overlap() {
+        // A query that also matches inside an earlier hit is marked once.
+        assert_eq!(marked("aaa", "aa"), ["aa"]);
+    }
 }

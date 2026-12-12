@@ -449,7 +449,9 @@ impl State {
     /// The list rows a query leaves: the song, and the lyric line that matched when the hit
     /// came from the lyrics rather than from the title, artist or album.
     pub fn visible_rows(&self) -> Vec<(&Song, Option<&LyricHit>)> {
-        let query = self.search.text.trim().to_lowercase();
+        // The same folding the rows paint their hits with, so a hit the filter finds is a hit
+        // the list marks.
+        let query = search::fold(self.search.text.trim());
         if query.is_empty() {
             return self.songs.iter().map(|song| (song, None)).collect();
         }

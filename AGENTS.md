@@ -119,6 +119,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   off the song; only lyrics are indexed. A lyric hit shows that line in the list row
   (`music.row_label_lyric`), so the reason for the match is visible. Chinese has no spaces, so the
   match is a folded substring test — the same answer a trigram FTS would give.
+- **A filtered row paints the words it matched.** `search::marks` returns the byte ranges of the
+  folded query inside the title, the subtitle (artist · album) and the lyric line, and the row
+  paints them with `TextHighlight` in `brand` over `brand_soft`. Folding is per character so a
+  hit always lands on the text's own bytes (a capital `İ` folds to two code points). Highlights
+  only paint: they never reshape the text, so a title still truncates where it did, and every mark
+  is keyed `song/<id>/hit/<field>/<n>` for tests to read its geometry.
 - **Lyrics prefetch covers the library, not the played songs.** After a successful refresh, a
   `prefetch_lyrics` round pulls up to 64 missing `.lrc` objects (text only, never audio or cover) and
   reports the ids whose object is gone from R2 so they are not asked for again. Other rounds only

@@ -240,6 +240,9 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
         .position(|candidate| candidate.id == song.id)
         .unwrap_or(0);
     let key = |part: &str| format!("song/{}/{part}", song.id);
+    // The query the list was filtered with: a row paints the words it matched, so the reason
+    // for its place in the list is on screen.
+    let query = s.search.text.trim();
     let label = match lyric {
         Some(line) => crate::tf!(
             "music.row_label_lyric",
@@ -291,13 +294,17 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
                 .min_w(0.0)
                 .min_h(cover)
                 .justify_between()
-                .child(
+                .child(marked(
                     text(song.title.clone())
                         .key(key("title"))
                         .font(HEADING)
                         .color(if playing { t.brand } else { t.text })
                         .truncate(),
-                )
+                    &song.title,
+                    query,
+                    t,
+                    &key("hit/title"),
+                ))
                 .child(match lyric {
                     Some(line) => row()
                         .key(key("lyric"))
@@ -306,19 +313,32 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
                         .w_full()
                         .min_w(0.0)
                         .child(icons::lyrics(11.0, t.faint))
-                        .child(
+                        .child(marked(
                             text(line.to_string())
                                 .font(CAPTION)
                                 .color(t.muted)
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .truncate(),
-                        ),
-                    None => text(song.subtitle())
-                        .key(key("artist"))
-                        .font(CAPTION)
-                        .color(t.muted)
-                        .truncate(),
+                            line,
+                            query,
+                            t,
+                            &key("hit/lyric"),
+                        )),
+                    None => {
+                        let subtitle = song.subtitle();
+                        marked(
+                            text(subtitle.clone())
+                                .key(key("artist"))
+                                .font(CAPTION)
+                                .color(t.muted)
+                                .truncate(),
+                            &subtitle,
+                            query,
+                            t,
+                            &key("hit/subtitle"),
+                        )
+                    }
                 }),
         )
         .child(
@@ -334,6 +354,26 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
                 )
                 .child(availability(song, t).key(key("state"))),
         )
+}
+
+/// Paints the words of `text` that `query` matched, so every row of a filtered list shows why
+/// it is there. A `TextHighlight` only paints: the text is shaped once, so a title still
+/// truncates where it did and a mark can never move a line break. Each mark is keyed
+/// `<row>/hit/<field>/<n>` so a test can read where the match was drawn.
+fn marked(el: El, text: &str, query: &str, t: &AppTheme, key: &str) -> El {
+    if query.is_empty() {
+        return el;
+    }
+    el.text_highlights(
+        crate::model::search::marks(text, query)
+            .into_iter()
+            .enumerate()
+            .map(|(index, range)| {
+                rune::TextHighlight::new(range, t.brand_soft)
+                    .color(t.brand)
+                    .key(format!("{key}/{index}"))
+            }),
+    )
 }
 
 fn availability(song: &crate::model::song::Song, t: &AppTheme) -> El {

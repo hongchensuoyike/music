@@ -1561,6 +1561,10 @@ fn search_reaches_the_lyrics_and_shows_the_line() {
         r.find("song/aurora/lyric").is_some(),
         "the row shows the line that matched"
     );
+    assert!(
+        r.find("song/aurora/hit/lyric/0").is_some(),
+        "and paints the words of that line"
+    );
     assert!(r.find("song/aurora/artist").is_none());
 
     // The title still matches on the same index.
@@ -1572,6 +1576,53 @@ fn search_reaches_the_lyrics_and_shows_the_line() {
     assert!(
         r.find("song/harbor/lyric").is_none(),
         "harbor has no lyrics"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The row paints the words the query matched: the title carries a mark over exactly the hit,
+/// and an unfiltered list marks nothing.
+#[test]
+fn search_marks_the_words_that_matched() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    assert!(
+        r.find("song/harbor/hit/title/0").is_none(),
+        "an unfiltered list marks nothing"
+    );
+
+    tap(&mut r, "music/search");
+    r.paste("harbor");
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    let [tx, ty, tw, th] = r.presented("song/harbor/title").expect("the title").0;
+    let (mark_x, mark_y) = r
+        .find("song/harbor/hit/title/0")
+        .expect("the matched word is marked");
+    assert!(
+        mark_x > tx && mark_x < tx + tw && mark_y > ty && mark_y < ty + th,
+        "the mark sits on the title ({mark_x}, {mark_y}) not in {tx}..{} x {ty}..{}",
+        tx + tw,
+        ty + th
+    );
+    assert!(
+        r.find("song/harbor/hit/title/1").is_none(),
+        "the title holds one hit"
+    );
+
+    // The album is the subtitle's second half, so a hit there marks that line instead.
+    tap(&mut r, "music/search-clear");
+    r.paste("tides");
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(
+        r.find("song/harbor/hit/subtitle/0").is_some(),
+        "the album hit is marked on the subtitle"
+    );
+    assert!(
+        r.find("song/harbor/hit/title/0").is_none(),
+        "a title without the query keeps no mark"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
