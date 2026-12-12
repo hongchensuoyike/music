@@ -61,9 +61,14 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place.
-- **Playback pages collapse downwards.** The song page's top-left control is a down chevron
-  that returns to the list (a downward swipe anywhere on the page does the same, while the
-  progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
+- **Playback pages collapse downwards and leave rightwards.** The song page's top-left control
+  is a down chevron that returns to the list (a downward swipe anywhere on the page does the
+  same, while the progress bar keeps its own drag). Either playback page also answers a
+  left-to-right pull (`ui::swipe_back`, `SWIPE_RIGHT_PT` on the horizontal claim, `swiped_back`
+  on the finished drag) exactly as its chevron does: back to the page it was opened from. The
+  vertical claim and gestures stay with the page, so the downward collapse and the lyrics' pan
+  still work, and a control that drags for itself keeps its press. The record player shows the
+  cover inside a drawn vinyl
   disc — the label is the disc's innermost circle, the cover clipped round at that groove's
   diameter (a square's short side spans the circle; never a stamp floating in the middle), and
   the drawn cassette label takes the same circle. Paused, the tonearm hangs straight down from

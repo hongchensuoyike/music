@@ -417,6 +417,208 @@ fn the_lyrics_page_opens_centred_on_the_current_line() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The opposite pull: the song page travels right like a page leaving the stack, which is
+/// the same trip its down chevron makes.
+fn swipe_right(r: &mut Runtime<State>, at: (f32, f32)) {
+    let (px, py) = at;
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 40.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 170.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 170.0, py, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+}
+
+#[test]
+fn swiping_right_on_the_song_page_returns_to_the_list() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    assert!(r.find("screen/detail").is_some());
+
+    let [x, y, w, h] = r.presented("song/info").unwrap().0;
+    swipe_right(&mut r, (x + w / 2.0, y + h / 2.0));
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a rightward swipe leaves the song page"
+    );
+    assert!(r.find("screen/detail").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_rightward_pull_from_the_transport_still_returns_to_the_list() {
+    // The pull starts on a control, not on bare page: the page's swipe-back layer claims it
+    // so the play button never fires.
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    let [x, y, w, h] = r.presented("song/play").unwrap().0;
+    swipe_right(&mut r, (x + w / 2.0, y + h / 2.0));
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a rightward pull from the transport leaves the song page"
+    );
+    assert!(!r.state.playing, "the play button never ran");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_right_with_the_mouse_returns_to_the_list() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [x, y, w, h] = r.presented("song/info").unwrap().0;
+    let (px, py) = (x + w / 2.0, y + h / 2.0);
+    r.pointer_move(px, py);
+    r.pointer_down(px, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_move(px + 160.0, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(px + 160.0, py);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a mouse drag right leaves the song page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn swiping_right_on_the_lyrics_page_returns_to_the_song_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    let mut r = rt(state);
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+
+    // The pull starts on a lyric line, the page's densest target: the page's own vertical
+    // pan must give way to the sideways travel.
+    let [lx, ly, _, lh] = r.presented("song/lyric/1").unwrap().0;
+    swipe_right(&mut r, (lx + 30.0, ly + lh / 2.0));
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a rightward swipe closes the lyrics page"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_rightward_pull_from_the_lyrics_margin_still_closes_the_page() {
+    // Between the lines the press lands on the scrolling body, not on a lyric row: the
+    // page's swipe-back layer hears it there too.
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    let mut r = rt(state);
+    tap(&mut r, "song/lyrics-preview");
+
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    swipe_right(&mut r, (x + 30.0, y + h - 6.0));
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a pull from the lyrics margin closes the page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_right_with_the_mouse_closes_the_lyrics_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    let mut r = rt(state);
+    tap(&mut r, "song/lyrics-preview");
+
+    let [lx, ly, _, lh] = r.presented("song/lyric/2").unwrap().0;
+    let (px, py) = (lx + 30.0, ly + lh / 2.0);
+    r.pointer_move(px, py);
+    r.pointer_down(px, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_move(px + 150.0, py);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(px + 150.0, py);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a mouse drag right closes the lyrics page"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_finger_on_the_progress_bar_scrubs_instead_of_leaving_the_page() {
+    // The bar drags for itself, so the page's swipe-back layer must never take its press.
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+    r.frame(1.0 / 60.0);
+
+    let [x, y, w, h] = r.presented("song/progress").expect("a progress track").0;
+    let mid = y + h / 2.0;
+    r.touch(1, rune::TouchPhase::Started, x + 4.0, mid, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, x + w * 0.5, mid, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, x + w - 2.0, mid, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, x + w - 2.0, mid, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.state.position_ms >= 59_000,
+        "the finger scrubs to the end, not {} ms",
+        r.state.position_ms
+    );
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a scrub is not a back swipe"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_short_sideways_pull_does_not_leave_the_song_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [x, y, w, h] = r.presented("song/record").unwrap().0;
+    let (px, py) = (x + w / 2.0, y + h / 2.0);
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 40.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 40.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a pull short of the swipe threshold keeps the page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn dragging_down_with_the_mouse_collapses_the_song_page() {
     let (state, dir) = fixture();

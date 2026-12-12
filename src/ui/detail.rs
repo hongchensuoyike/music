@@ -66,39 +66,47 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(info_block(s, t, k, song))
         .child(lyric_preview(s, t));
 
-    screen(
-        s,
-        "detail",
-        Some(header_leading(
+    // A downward pull anywhere on the page folds it back into the list, and a left-to-right
+    // one leaves it the way its chevron does. A child that drags for itself (the progress
+    // bar) keeps its gesture. The page keeps its vertical claim; `swipe_back` adds the
+    // horizontal one so a pull that started on a control reaches the page as well.
+    swipe_back(
+        screen(
             s,
-            t,
-            crate::t!("detail.now_playing"),
-            Some(
-                row()
-                    .gap(metrics::GAP)
-                    .center_y()
-                    .child(sleep_button(s, t))
-                    .child(edit_button(t))
-                    .child(trash),
-            ),
-            Some(collapse_button(t, |s| s.back())),
-        )),
-        page,
-        Some(controls(s, t, k)),
+            "detail",
+            Some(header_leading(
+                s,
+                t,
+                crate::t!("detail.now_playing"),
+                Some(
+                    row()
+                        .gap(metrics::GAP)
+                        .center_y()
+                        .child(sleep_button(s, t))
+                        .child(edit_button(t))
+                        .child(trash),
+                ),
+                Some(collapse_button(t, |s| s.back())),
+            )),
+            page,
+            Some(controls(s, t, k)),
+        )
+        .claims_drag_axis(false)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            // A pull down folds the page into the list and a pull right leaves it the way
+            // its chevron does. A drag that lands on plain page (the record, the song's
+            // text) reaches this handler directly, so both directions are answered here;
+            // one that starts on a control is claimed by the swipe-back layer above it.
+            let down = matches!(d.phase, Phase::Up)
+                && !d.cancelled()
+                && d.dy >= SWIPE_DOWN_PT
+                && d.dy > d.dx.abs();
+            if swiped_back(d) || down {
+                s.back();
+                tx.instant();
+            }
+        }),
     )
-    // A downward pull anywhere on the page folds it back into the list. A child that drags
-    // for itself (the progress bar) keeps its gesture.
-    .claims_drag_axis(false)
-    .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-        if matches!(d.phase, Phase::Up)
-            && !d.cancelled()
-            && d.dy >= SWIPE_DOWN_PT
-            && d.dy > d.dx.abs()
-        {
-            s.back();
-            tx.instant();
-        }
-    })
 }
 
 /// The header's pencil: opens the page that edits this song's text and cover.

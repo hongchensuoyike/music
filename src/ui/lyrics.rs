@@ -10,7 +10,7 @@ use crate::model::State;
 
 pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
-        return screen(
+        return swipe_back(screen(
             s,
             "lyrics",
             Some(header_leading(
@@ -27,12 +27,13 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
                 crate::t!("detail.empty_message"),
             )]),
             None,
-        );
+        ));
     };
 
     // The header names the track and the artist on one line, in the slot the page title used
-    // to hold; the list below owns the rest of the page.
-    screen(
+    // to hold; the list below owns the rest of the page. A rightward pull is the same trip as
+    // the header's down chevron: back to the song page.
+    swipe_back(screen(
         s,
         "lyrics",
         Some(header_leading(
@@ -55,7 +56,7 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
             .min_h(0.0)
             .child(detail::lyrics_block(s, t)),
         Some(detail::controls(s, t, k)),
-    )
+    ))
 }
 
 fn back_button(t: &AppTheme) -> El {

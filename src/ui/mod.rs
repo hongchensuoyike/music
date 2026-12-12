@@ -3,7 +3,8 @@
 
 use rune::tok::motion;
 use rune::{
-    canvas_with, col, el, row, text, Align, Color, El, Shape, ShapeGradient, SurfaceFit, TextStyle,
+    canvas_with, col, el, row, text, Align, Color, Drag, El, Phase, Shape, ShapeGradient,
+    SurfaceFit, TextStyle,
 };
 use rune_kit::{Field, Kit, TextInput};
 
@@ -57,6 +58,37 @@ pub fn screen(
     }
     root
 }
+
+/// How far right (points, of the 390 pt phone) a pull must travel to count as a back swipe.
+pub const SWIPE_RIGHT_PT: f32 = 64.0;
+
+/// Whether a drag finished as a back swipe: a release that ran clearly right and further than
+/// it travelled vertically, so a short drag that wobbles on a control never leaves the page.
+pub fn swiped_back(d: &Drag) -> bool {
+    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_RIGHT_PT && d.dx > d.dy.abs() * 1.2
+}
+
+/// A left-to-right pull anywhere on a playback page is the same navigation as its back
+/// chevron: the page leaves for the one it was opened from.
+///
+/// This claims the horizontal axis for the whole page, so a pull that starts on a control
+/// still reaches it; the vertical claim a page already makes stays with that page. A control
+/// that drags for itself — the progress bar — keeps its press.
+pub fn swipe_back(root: El) -> El {
+    col()
+        .key("swipe/back")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .claims_drag_axis(true)
+        .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
+            if swiped_back(d) {
+                s.back();
+            }
+        })
+        .child(root)
+}
+
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
     let mut children: Vec<El> = children.into_iter().collect();
     children.push(
