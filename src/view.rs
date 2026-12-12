@@ -35,10 +35,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // can hold; the height alone must not force an instant commit, or a transition
             // landing in the same frame would snap.
             if h > 0.0 && ((s.window_h - h).abs() > 0.5 || (s.chrome_h - chrome_h).abs() > 0.5) {
-                let was = crate::ui::detail::preview_rows(s);
+                let was = crate::ui::detail::page_rows(s);
                 s.window_h = h;
                 s.chrome_h = chrome_h;
-                if crate::ui::detail::preview_rows(s) != was {
+                if crate::ui::detail::page_rows(s) != was {
                     tx.instant();
                 }
             }

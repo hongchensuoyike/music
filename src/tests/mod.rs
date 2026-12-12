@@ -528,6 +528,41 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The page's rhythm: the air above the disc, the air between the disc and the lyrics and the
+/// air under the lyrics are one number, whatever height the window is.
+#[test]
+fn the_disc_and_the_lyrics_keep_one_gap() {
+    for height in [PHONE_H + TITLEBAR_H, 700.0, WINDOW_H_MIN] {
+        let (mut state, dir) = fixture();
+        state.lyrics = model::lyrics::parse(&long_lyrics(40));
+        state.screen = Screen::Song;
+        state.selected = state.songs.first().map(|song| song.id.clone());
+        state.lyric_index = Some(20);
+        let mut r = rt_sized(state, PHONE_W, height);
+        for _ in 0..3 {
+            r.frame(1.0 / 60.0);
+        }
+        r.settle_all();
+
+        let [_, header_y, _, header_h] = r.presented("header").unwrap().0;
+        let [_, record_y, _, record_h] = r.presented("song/record").unwrap().0;
+        let [_, preview_y, _, preview_h] = r.presented("song/lyrics-preview").unwrap().0;
+        let [_, controls_y, _, _] = r.presented("song/controls").unwrap().0;
+        let above = record_y - (header_y + header_h);
+        let between = preview_y - (record_y + record_h);
+        let below = controls_y - (preview_y + preview_h);
+        assert!(
+            (above - between).abs() < 0.75,
+            "in a {height} pt window the gap above the disc ({above}) and the gap under it ({between}) drift apart"
+        );
+        assert!(
+            (between - below).abs() < 0.75,
+            "in a {height} pt window the gap under the disc ({between}) and the gap under the lyrics ({below}) drift apart"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// A window dragged down to its shortest stays honest: the preview gives rows back so the
 /// disc and the transport keep their place instead of running off the page.
 #[test]

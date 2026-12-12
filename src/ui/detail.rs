@@ -29,8 +29,17 @@ const SWIPE_DOWN_PT: f32 = 88.0;
 /// The most lyric rows the preview under the disc shows: the current line sits in the middle,
 /// so the reader sees the lines around it instead of a single caption.
 const PREVIEW_LINES: usize = 10;
-/// What the disc is never denied, however short the window: the preview gives way first.
-const RECORD_MIN_H: f32 = 130.0;
+/// One preview row: its text height and the column's tight gap under it.
+const PREVIEW_ROW_H: f32 = 26.0;
+const PREVIEW_ROW_GAP: f32 = metrics::n(1);
+/// The disc's floor when the window is short: rows are given back before the disc drops below
+/// this, and the disc then shrinks to the room left.
+const RECORD_MIN_H: f32 = 160.0;
+/// The smallest gap the page will draw between the three blocks before it starts giving rows
+/// back and then shrinking the disc.
+const PAGE_GAP_MIN: f32 = metrics::GAP;
+/// What the status line needs when the song is downloading, decoding or unplayable.
+const NOTICE_H: f32 = 30.0;
 
 pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     let Some(song) = s.current_song() else {
@@ -68,16 +77,31 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
         )
     };
 
-    let mut page = col()
+    // One rhythm for the whole page: the gap above the disc, the gap between the disc and the
+    // lyrics and the gap under the lyrics are the same number, solved from the window's height.
+    // The disc is sized by that solve too, and the lyric run is as long as the gaps allow.
+    let notice = playback_notice(s, t, k, song);
+    let plan = page_plan(s, notice.is_some());
+    let page = col()
         .key("song/page")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .child(record_area(s, t, song));
-    if let Some(notice) = playback_notice(s, t, k, song) {
-        page = page.child(notice);
-    }
-    let page = page.child(lyric_preview(s, t));
+        .child(spacer(plan.gap))
+        .child(record_area(s, t, song, plan.record))
+        .child(match notice {
+            // The status line lives inside the middle gap, so it never moves the rhythm.
+            Some(notice) => col()
+                .key("song/notice-slot")
+                .w_full()
+                .h(plan.gap)
+                .justify_center()
+                .child(notice)
+                .into(),
+            None => spacer(plan.gap),
+        })
+        .child(lyric_preview(s, t, plan.rows))
+        .child(spacer(plan.gap));
 
     // A pull down folds the page into the list and a pull right leaves it the way its back
     // arrow does. A child that drags for itself (the progress bar) keeps its gesture. A drag
@@ -211,7 +235,7 @@ fn repeat_button(s: &State, t: &AppTheme) -> El {
 /// on the groove while the song plays. The disc grows into whatever room the page leaves it.
 /// The vinyl and its label turn together, so they share one layer and the tonearm lies over
 /// them as a sibling.
-fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
+fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song, height: f32) -> El {
     let theme = *t;
     let disc = el()
         .key("song/record")
@@ -249,8 +273,7 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     row()
         .key("song/record-area")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .h(height)
         .px(metrics::PAD)
         .center()
         .child(disc)
@@ -620,8 +643,7 @@ fn playback_notice(
         .justify_center()
         .gap(metrics::n(4))
         .center_y()
-        .px(metrics::PAD)
-        .pb(metrics::GAP);
+        .px(metrics::PAD);
 
     if s.audio_loading {
         // Only a song that is not on this device is downloading; a cached one just decodes,
@@ -651,35 +673,77 @@ fn playback_notice(
     Some(notice)
 }
 
-/// How many lyric rows the preview can hold: the dream is `PREVIEW_LINES`, but a window
-/// dragged short gives rows up so the disc keeps `RECORD_MIN_H` and the transport keeps its
-/// place at the bottom. The budget is the window minus the platform chrome, the page's top
-/// distance, the header and the transport; before the first layout it assumes a full phone.
-pub(crate) fn preview_rows(s: &State) -> usize {
-    /// The row pitch as the preview draws it: the row's height plus the column's 1 pt gap.
-    const PITCH: f32 = 26.0 + metrics::n(1);
-    /// The strip's own padding above and below the rows, and the page gap under it.
-    const PAD: f32 = metrics::n(5) * 2.0 + metrics::GAP;
+/// The song page's vertical plan: one gap for the whole rhythm, the disc that fills what the
+/// gaps leave, and the lyric run the rest of the page can hold.
+pub(crate) struct PagePlan {
+    pub rows: usize,
+    pub gap: f32,
+    pub record: f32,
+}
+
+/// The height of a run of lyric rows.
+fn lines_h(rows: usize) -> f32 {
+    rows as f32 * PREVIEW_ROW_H + rows.saturating_sub(1) as f32 * PREVIEW_ROW_GAP
+}
+
+/// Whether the page has something to say under the disc.
+fn notice_shown(s: &State, song: &crate::model::song::Song) -> bool {
+    s.audio_loading || s.audio_error.is_some() || (!song.cached_audio && s.player.is_none())
+}
+
+/// Solve the page's rhythm from the window's height.
+///
+/// The page is the window minus the platform chrome, the user's top distance, the top bar and
+/// the transport. What is left is three equal gaps, the disc and the lyric run. The run is the
+/// longest that still leaves `RECORD_MIN_H` for the disc; the disc then grows into whatever the
+/// gaps leave, up to `RECORD_MAX`; and when even one row and the smallest gaps cannot fit, the
+/// disc goes to zero rather than pushing the transport off the page.
+fn page_plan(s: &State, notice: bool) -> PagePlan {
     let window = if s.window_h > 0.0 {
         s.window_h
     } else {
         PHONE_H + TITLEBAR_H
     };
     let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - CONTROLS_H;
-    let room = page - RECORD_MIN_H - PAD;
-    let rows = (room / PITCH).floor();
-    (rows.max(1.0) as usize).min(PREVIEW_LINES)
+    let mut rows = PREVIEW_LINES;
+    while rows > 1 && lines_h(rows) > page - RECORD_MIN_H - 3.0 * PAGE_GAP_MIN {
+        rows -= 1;
+    }
+    let lines = lines_h(rows);
+    // The middle gap also holds the status line, so it is at least as tall as that line; the
+    // disc gives up the difference, and all three gaps stay equal.
+    let mut gap = ((page - lines - RECORD_MAX) / 3.0).max(PAGE_GAP_MIN);
+    if notice {
+        gap = gap.max(NOTICE_H);
+    }
+    let record = (page - lines - 3.0 * gap).clamp(0.0, RECORD_MAX);
+    PagePlan { rows, gap, record }
+}
+
+/// The lyric rows the song page would draw in the window it has now. The root compares this on
+/// every resize, so a shorter window re-plans its run instead of squeezing the disc away.
+pub(crate) fn page_rows(s: &State) -> usize {
+    match s.current_song() {
+        Some(song) => page_plan(s, notice_shown(s, song)).rows,
+        None => 0,
+    }
+}
+
+/// An empty band of the page: one of the three gaps.
+fn spacer(height: f32) -> El {
+    el().w_full().h(height).a11y_hidden()
 }
 
 /// The ten-line lyric preview. The whole block is the way into the lyrics page, where the
-/// full list scrolls and seeks.
-fn lyric_preview(s: &State, t: &AppTheme) -> El {
+/// full list scrolls and seeks. `rows` comes from the page plan, so the block is exactly as
+/// tall as the rhythm expects.
+fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
     let mut lines: Vec<El> = Vec::new();
     if s.lyrics.lines.is_empty() {
         lines.push(
             row()
                 .w_full()
-                .h(26.0 * preview_rows(s) as f32)
+                .h(lines_h(rows))
                 .gap(metrics::GAP)
                 .center()
                 .child(icons::lyrics(22.0, t.faint))
@@ -691,7 +755,6 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         );
     } else {
         let total = s.lyrics.lines.len();
-        let rows = preview_rows(s);
         let current = s.lyric_index.unwrap_or(0).min(total - 1);
         let start = current
             .saturating_sub(rows / 2)
@@ -702,7 +765,7 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
                 row()
                     .key(format!("song/preview/{index}"))
                     .w_full()
-                    .h(26.0)
+                    .h(PREVIEW_ROW_H)
                     .center()
                     .child(
                         text(s.lyrics.lines[index].text.clone())
@@ -719,17 +782,15 @@ fn lyric_preview(s: &State, t: &AppTheme) -> El {
         }
     }
 
-    // Bare lines, not a card: the 12 pt page inset on both sides is the only chrome. The
-    // surrounding block is still the button, so the whole strip opens the lyrics page.
+    // Bare lines, not a card: the 12 pt page inset on both sides is the only chrome, and the
+    // page plan owns the air above and below, so the strip adds none of its own.
     col()
         .key("song/lyrics-preview")
         .role("button")
         .label(crate::t!("detail.lyrics_open"))
         .focusable(true)
-        .gap(metrics::n(1))
-        .py(metrics::n(5))
+        .gap(PREVIEW_ROW_GAP)
         .mx(metrics::PAD)
-        .mb(metrics::GAP)
         .on_press(|s: &mut State, tx: &mut Tx| s.open_lyrics(Screen::Song, tx))
         .children(lines)
 }

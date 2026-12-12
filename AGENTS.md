@@ -50,6 +50,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
 - **Phone first.** The desktop window is 390 pt wide; the content column is identical on a phone.
   Height is resizable (min 480 pt) so small laptops fit, but width is pinned in `WindowOptions`
   and re-asserted from the root's `on_layout_tx`.
+- **The song page has one vertical rhythm.** `detail::page_plan` solves it from the height the
+  root reports: the window minus the platform chrome, the user's top distance, the top bar and the
+  transport is three equal gaps (`PAGE_GAP_MIN` at the least), the disc (up to `RECORD_MAX`) and
+  the lyric run. The run is the longest that still leaves `RECORD_MIN_H` for the disc, so a short
+  window gives lyric rows back instead of squeezing the disc away; a full phone shows the ten-row
+  run. The status line sits inside the middle gap, so it never shifts the rhythm.
 - **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
   header; the detail page owns its playback bar and has no bottom nav.
 - **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
@@ -75,7 +81,7 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   The top bar carries the song's own title in place of a page name, cut with an ellipsis in the
   room the trailing controls leave it, so a long title never squeezes them. The title, artist and
   the LRC/duration/cached line are not drawn on the page; under the disc there is only the
-  ten-row lyric preview, with one status line above it while the audio downloads, decodes or
+  ten-row lyric preview, with one status line in the gap under it while the audio downloads, decodes or
   fails. The ten-row preview opens the full lyrics page, and the list's mini
   player word `词` opens it too. The lyrics page's back arrow returns to the page that opened
   it (`lyrics_back`: the song page from the preview, the list from the mini player), so leaving
