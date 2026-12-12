@@ -7,7 +7,10 @@ pub mod timer;
 
 mod state;
 
-pub use state::{ConnState, LoadedSong, Screen, SettingsForm, State, SyncReport, SyncState};
+pub use state::{
+    ConnState, EditDraft, LoadedSong, LyricsDraft, Screen, SettingsForm, State, SyncReport,
+    SyncState,
+};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

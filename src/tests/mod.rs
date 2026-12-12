@@ -1213,3 +1213,74 @@ fn a_short_lyric_sheet_sits_in_the_middle_of_the_page() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The song page's pencil opens an edit page seeded from the song, and its lyrics row opens
+/// the lyrics editor on the lyrics this device already has.
+#[test]
+fn the_pencil_edits_the_song_and_then_its_lyrics() {
+    let (state, dir) = fixture();
+    std::fs::create_dir_all(dir.join("cache/aurora")).unwrap();
+    std::fs::write(dir.join("cache/aurora/lyrics.lrc"), model::lyrics::FIXTURE).unwrap();
+    let mut r = rt(state);
+
+    tap(&mut r, "song/aurora");
+    assert!(r.find("song/edit").is_some(), "the header carries a pencil");
+    tap(&mut r, "song/edit");
+    assert!(r.find("screen/edit").is_some());
+    assert_eq!(r.state.edit.title.text, "Aurora");
+    assert_eq!(r.state.edit.artist.text, "Aria");
+
+    tap(&mut r, "edit/lyrics");
+    assert!(r.find("screen/edit-lyrics").is_some());
+    assert!(
+        r.state
+            .lyrics_edit
+            .text
+            .text
+            .contains("across the quiet harbour"),
+        "the editor opens on the cached lyrics"
+    );
+
+    // Without a credential the save is refused and the page says why instead of closing.
+    tap(&mut r, "edit-lyrics/save");
+    assert!(r.state.lyrics_edit.error.is_some());
+    assert!(r.find("screen/edit-lyrics").is_some());
+
+    // Back goes to the song's fields, then to the list.
+    tap(&mut r, "header/back");
+    assert!(r.find("screen/edit").is_some());
+    tap(&mut r, "header/back");
+    assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Deleting the lyrics asks first: the sheet is the only thing that can remove them, and a
+/// cancel leaves the song's lyrics exactly where they were.
+#[test]
+fn clearing_the_lyrics_asks_before_it_writes() {
+    let (state, dir) = fixture();
+    std::fs::create_dir_all(dir.join("cache/aurora")).unwrap();
+    std::fs::write(dir.join("cache/aurora/lyrics.lrc"), model::lyrics::FIXTURE).unwrap();
+    let mut r = rt(state);
+
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/edit");
+    tap(&mut r, "edit/lyrics");
+    assert!(r.find("edit-lyrics/clear").is_some());
+
+    tap(&mut r, "edit-lyrics/clear");
+    assert!(r.state.lyrics_clear_confirm);
+    tap(&mut r, "lyrics-clear/cancel");
+    assert!(!r.state.lyrics_clear_confirm);
+    assert!(
+        r.state.lyrics_edit.text.text.contains("[00:12.00]"),
+        "a cancelled delete keeps the buffer"
+    );
+    assert!(r
+        .state
+        .songs
+        .iter()
+        .find(|song| song.id == "aurora")
+        .is_some_and(|song| song.has_lyrics()));
+    let _ = std::fs::remove_dir_all(dir);
+}

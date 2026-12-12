@@ -97,6 +97,8 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.collapse", ["Back to the song list", "返回歌曲列表"]),
     ("detail.back_to_song", ["Back to the song", "返回歌曲详情"]),
     ("detail.lyrics_page", ["Lyrics", "歌词"]),
+    ("detail.edit", ["Edit song", "编辑歌曲"]),
+    ("detail.edit_lyrics", ["Edit lyrics", "编辑歌词"]),
     ("detail.lyrics_open", ["Open lyrics", "打开歌词"]),
     ("detail.lyrics_lines", ["LRC · {{count}} lines", "LRC · {{count}} 行"]),
     ("detail.no_lyrics", ["No timed lyrics", "暂无歌词"]),
@@ -172,6 +174,47 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("add.uploading", ["Uploading…", "正在上传…"]),
     ("add.upload", ["Upload to R2", "上传到 R2"]),
     ("add.busy", ["Hashing, decoding and uploading…", "正在计算哈希、解码并上传…"]),
+    // Edit pages.
+    ("edit.header", ["Edit song", "编辑歌曲"]),
+    ("edit.title", ["Title", "歌曲名"]),
+    ("edit.artist", ["Artist", "艺术家"]),
+    ("edit.cover", ["Cover", "封面"]),
+    ("edit.cover_keep", ["Keep the current cover", "保持当前封面"]),
+    ("edit.cover_change", ["Choose a new cover", "选择新封面"]),
+    ("edit.lyrics", ["Lyrics", "歌词"]),
+    ("edit.lyrics_count", ["{{count}} lines", "{{count}} 行"]),
+    ("edit.lyrics_none", ["No lyrics", "还没有歌词"]),
+    (
+        "edit.audio_locked",
+        [
+            "The audio file cannot be replaced. To play a different recording of this song, upload it as a new song.",
+            "音频文件不能替换。想换成另一份音源，请把它作为新歌上传。",
+        ],
+    ),
+    ("edit.save", ["Save", "保存"]),
+    ("edit.saving", ["Saving…", "正在保存…"]),
+    ("edit.lyrics_header", ["Edit lyrics", "编辑歌词"]),
+    (
+        "edit.lyrics_placeholder",
+        ["[00:12.00] first line", "[00:12.00] 第一句歌词"],
+    ),
+    ("edit.lyrics_import", ["Choose a .lrc file", "选择 .lrc 文件"]),
+    (
+        "edit.lyrics_hint",
+        [
+            "Timed LRC lines follow playback; plain text shows without a highlight. Saving writes to R2 first and then to this device.",
+            "带时间轴的 LRC 会跟着播放高亮，纯文本歌词不显示高亮。保存时先写入 R2，成功后再写本机。",
+        ],
+    ),
+    ("edit.lyrics_clear", ["Delete the lyrics", "删除歌词"]),
+    ("edit.lyrics_empty_title", ["Delete lyrics", "删除歌词"]),
+    (
+        "edit.lyrics_empty_message",
+        [
+            "Removes the lyrics from R2 and from this device. The song itself stays.",
+            "会从 R2 和本机删除歌词，歌曲本身保留。",
+        ],
+    ),
     // Settings.
     ("settings.interface", ["Interface", "界面"]),
     ("settings.language", ["Language", "语言"]),
@@ -211,6 +254,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("settings.save", ["Save and connect", "保存并连接"]),
     ("settings.clear_creds", ["Remove R2 credentials", "清除 R2 凭据"]),
+    ("settings.library", ["Song list", "歌曲列表"]),
     ("settings.cache", ["Local cache", "本地缓存"]),
     (
         "settings.cache_hint",
@@ -258,6 +302,21 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("toast.cache_cleared", ["Local cache cleared", "本地缓存已清空"]),
     ("toast.uploaded", ["Upload finished; added to the library", "上传完成，已加入音乐库"]),
     ("toast.deleted", ["Song deleted", "歌曲已删除"]),
+    ("toast.edited", ["Song updated", "歌曲信息已更新"]),
+    ("toast.lyrics_saved", ["Lyrics saved", "歌词已保存"]),
+    (
+        "toast.recovered",
+        ["Recovered {{count}} songs from the bucket", "已从存储桶恢复 {{count}} 首歌"],
+    ),
+    ("settings.recover", ["Recover from bucket", "从存储桶恢复"]),
+    (
+        "settings.recover_hint",
+        [
+            "Adds entries for audio files the song list lost, then renames them from the edit page.",
+            "把歌曲列表里丢失的音频重新加入；加回来之后可以在编辑页改名字。",
+        ],
+    ),
+    ("settings.recovering", ["Recovering…", "正在恢复…"]),
     ("error.need_creds", ["Enter the R2 credentials in Settings first", "请先在设置中填写 R2 凭据"]),
     ("error.pick_audio", ["Choose an audio file", "请选择音频文件"]),
     ("error.need_title", ["Enter a song title", "请填写歌曲名"]),
@@ -304,6 +363,13 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("error.library_format", ["The song list is malformed: {{error}}", "歌曲列表格式错误：{{error}}"]),
     ("error.foreign_bucket", ["This bucket belongs to another app", "该存储桶属于另一个应用"]),
     ("error.clear_cache", ["Could not clear the cache: {{error}}", "无法清空缓存：{{error}}"]),
+    (
+        "error.song_missing",
+        [
+            "This song is no longer in the remote song list; refresh and try again",
+            "这首歌已不在云端歌曲列表中，刷新后再试",
+        ],
+    ),
     ("song.unknown_artist", ["Unknown artist", "未知艺术家"]),
     // R2 client errors.
     ("r2.empty_account", ["The account ID or endpoint is empty", "账户 ID 或端点为空"]),

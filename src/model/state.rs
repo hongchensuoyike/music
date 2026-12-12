@@ -17,6 +17,10 @@ pub enum Screen {
     Lyrics,
     Add,
     Settings,
+    /// One song's title, artist and cover.
+    Edit,
+    /// One song's lyrics text.
+    EditLyrics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +48,8 @@ pub enum ConnState {
 pub struct SyncReport {
     pub created_bucket: bool,
     pub created_library: bool,
+    /// The bucket's manifest version matched this device's, so nothing was downloaded.
+    pub unchanged: bool,
     pub library: Library,
 }
 
@@ -52,6 +58,45 @@ pub struct LoadedSong {
     pub duration_ms: u64,
     pub cover: Option<Vec<u8>>,
     pub lyrics: Option<String>,
+}
+
+/// The edit page's fields, copied out of the song when the page opens.
+#[derive(Default)]
+pub struct EditDraft {
+    pub song_id: String,
+    pub title: TextEdit,
+    pub artist: TextEdit,
+    /// A newly picked cover; `None` keeps the current one.
+    pub cover: Option<rune::FileHandle>,
+    pub error: Option<String>,
+    pub saving: bool,
+}
+
+impl EditDraft {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn ready(&self) -> bool {
+        !self.song_id.is_empty() && !self.title.text.trim().is_empty() && !self.saving
+    }
+}
+
+/// The lyrics editor's buffer.
+#[derive(Default)]
+pub struct LyricsDraft {
+    pub song_id: String,
+    pub text: TextEdit,
+    /// A picked `.lrc` that replaces the buffer when the page saves.
+    pub file: Option<rune::FileHandle>,
+    pub error: Option<String>,
+    pub saving: bool,
+}
+
+impl LyricsDraft {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[derive(Default)]
@@ -106,10 +151,14 @@ pub struct State {
     pub search: TextEdit,
     pub search_open: bool,
     pub add: AddDraft,
+    pub edit: EditDraft,
+    pub lyrics_edit: LyricsDraft,
     pub settings: Settings,
     pub form: SettingsForm,
     pub settings_path: PathBuf,
     pub library_path: PathBuf,
+    /// The bucket-side version of the manifest this device holds.
+    pub etag_path: PathBuf,
     pub cache_root: PathBuf,
 
     pub sync: SyncState,
@@ -120,6 +169,10 @@ pub struct State {
     pub upload_latest: Latest<Result<Song, String>>,
     pub load_latest: Latest<Result<LoadedSong, String>>,
     pub delete_latest: Latest<Result<(), String>>,
+    pub edit_latest: Latest<Result<Song, String>>,
+    pub lyrics_latest: Latest<Result<Song, String>>,
+    pub recover_latest: Latest<Result<cloud::Recovered, String>>,
+    pub recovering: bool,
 
     /// Playback extras: the repeat mode lives in `settings`, the sleep timer only for this
     /// run, and `sleep_sheet_open` drives the duration sheet.
@@ -175,6 +228,8 @@ pub struct State {
     pub delete_confirm: Option<String>,
     pub clear_cache_confirm: bool,
     pub remove_creds_confirm: bool,
+    /// The lyrics page's "delete the lyrics" confirmation.
+    pub lyrics_clear_confirm: bool,
     pub cache_bytes: u64,
     pub cache_files: usize,
     pub cache_dirs: usize,
@@ -193,12 +248,14 @@ impl Default for State {
 
 impl State {
     pub fn new() -> Self {
-        Self::build(
+        let mut state = Self::build(
             cache::settings_path(),
             cache::library_path(),
             cache::cache_root(),
             true,
-        )
+        );
+        state.etag_path = cache::library_etag_path();
+        state
     }
 
     fn build(
@@ -239,9 +296,12 @@ impl State {
             search: TextEdit::new(""),
             search_open: false,
             add: AddDraft::default(),
+            edit: EditDraft::default(),
+            lyrics_edit: LyricsDraft::default(),
             form: SettingsForm::from_settings(&settings),
             settings,
             settings_path,
+            etag_path: library_path.with_file_name("library.etag"),
             library_path,
             cache_root,
             sync: SyncState::Idle,
@@ -252,6 +312,10 @@ impl State {
             upload_latest: Latest::default(),
             load_latest: Latest::default(),
             delete_latest: Latest::default(),
+            edit_latest: Latest::default(),
+            lyrics_latest: Latest::default(),
+            recover_latest: Latest::default(),
+            recovering: false,
             sleep: SleepTimer::default(),
             sleep_sheet_open: false,
             player: None,
@@ -284,6 +348,7 @@ impl State {
             delete_confirm: None,
             clear_cache_confirm: false,
             remove_creds_confirm: false,
+            lyrics_clear_confirm: false,
             cache_bytes: 0,
             cache_files: 0,
             cache_dirs: 0,
@@ -327,7 +392,10 @@ impl State {
     pub fn back(&mut self) {
         match self.screen {
             Screen::Lyrics => self.screen = Screen::Song,
-            Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
+            Screen::EditLyrics => self.screen = Screen::Edit,
+            Screen::Song | Screen::Edit | Screen::Add | Screen::Settings => {
+                self.screen = Screen::Music
+            }
             Screen::Music => {}
         }
     }
@@ -545,6 +613,32 @@ impl State {
             return None;
         }
         Some(self.songs[next as usize].id.clone())
+    }
+
+    /// Drops every write this device has in flight. A new credential or a cleared one
+    /// makes those jobs' signatures meaningless, and their answers must not land.
+    fn cancel_writes(&mut self) {
+        self.upload_latest.cancel();
+        self.edit_latest.cancel();
+        self.lyrics_latest.cancel();
+        self.recover_latest.cancel();
+        self.add.uploading = false;
+        self.edit.saving = false;
+        self.lyrics_edit.saving = false;
+        self.recovering = false;
+    }
+
+    /// Puts a written song back into the list, keeping the list's order.
+    fn replace_song(&mut self, song: Song) {
+        match self.songs.iter_mut().find(|s| s.id == song.id) {
+            Some(slot) => *slot = song,
+            None => self.songs.push(song),
+        }
+        self.songs.sort_by(|a, b| {
+            b.added_ms
+                .cmp(&a.added_ms)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
     }
 
     fn cancel_sync(&mut self) {
@@ -808,8 +902,7 @@ impl State {
         // A round that is already running was signed with the old credentials; its
         // answer must not overwrite the status of the new connection.
         self.sync_latest.cancel();
-        self.upload_latest.cancel();
-        self.add.uploading = false;
+        self.cancel_writes();
         self.sync = SyncState::Idle;
         self.start_sync(tx);
     }
@@ -899,8 +992,7 @@ impl State {
 
     pub fn clear_credentials(&mut self, tx: &mut Tx) {
         self.sync_latest.cancel();
-        self.upload_latest.cancel();
-        self.add.uploading = false;
+        self.cancel_writes();
         // Clearing the cloud credential is not a reset of the interface: keep the look and
         // the layout the user picked.
         self.settings = Settings {
@@ -944,6 +1036,7 @@ impl State {
             },
             cache_root: self.cache_root.clone(),
             library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
         };
         self.sync_latest.request(job, cloud::sync_library);
         tx.instant();
@@ -1011,9 +1104,160 @@ impl State {
             artist: self.add.artist.text.clone(),
             settings: self.settings.clone(),
             cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
             now_ms: super::now_ms(),
         };
         self.upload_latest.request(job, cloud::upload_song);
+    }
+
+    /// Opens the edit page for the song on screen, copying its fields into the draft.
+    pub fn begin_edit(&mut self, tx: &mut Tx) {
+        let Some(song) = self.current_song().cloned() else {
+            return;
+        };
+        self.edit = EditDraft {
+            song_id: song.id.clone(),
+            title: TextEdit::new(song.title),
+            artist: TextEdit::new(song.artist),
+            cover: None,
+            error: None,
+            saving: false,
+        };
+        self.screen = Screen::Edit;
+        tx.instant();
+    }
+
+    /// Writes the edit to R2 first and lets the local copy follow: the cloud is the only
+    /// source of truth, so nothing here can leave a locally-edited song that other devices
+    /// never see.
+    pub fn save_edit(&mut self) {
+        if self.edit.saving {
+            return;
+        }
+        self.edit.error = None;
+        if self.edit.song_id.is_empty() {
+            return;
+        }
+        if self.edit.title.text.trim().is_empty() {
+            self.edit.error = Some(crate::t!("error.need_title").into());
+            return;
+        }
+        if !self.settings.is_configured() {
+            self.edit.error = Some(crate::t!("error.need_r2").into());
+            return;
+        }
+        // A refresh in flight already holds the manifest this edit is about to replace.
+        self.cancel_sync();
+        self.edit.saving = true;
+        let job = cloud::EditJob {
+            song_id: self.edit.song_id.clone(),
+            title: self.edit.title.text.clone(),
+            artist: self.edit.artist.text.clone(),
+            cover: self.edit.cover.clone(),
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
+            now_ms: super::now_ms(),
+        };
+        self.edit_latest.request(job, cloud::edit_song);
+    }
+
+    /// Opens the lyrics editor with the lyrics this device already has, if any.
+    pub fn begin_edit_lyrics(&mut self, tx: &mut Tx) {
+        let Some(song) = self.current_song().cloned() else {
+            return;
+        };
+        let text =
+            std::fs::read_to_string(song.lyrics_path_in(&self.cache_root)).unwrap_or_default();
+        self.lyrics_edit = LyricsDraft {
+            song_id: song.id.clone(),
+            text: TextEdit::new(text),
+            file: None,
+            error: None,
+            saving: false,
+        };
+        self.screen = Screen::EditLyrics;
+        tx.instant();
+    }
+
+    pub fn save_edit_lyrics(&mut self) {
+        if self.lyrics_edit.saving {
+            return;
+        }
+        self.lyrics_edit.error = None;
+        if self.lyrics_edit.song_id.is_empty() {
+            return;
+        }
+        if !self.settings.is_configured() {
+            self.lyrics_edit.error = Some(crate::t!("error.need_r2").into());
+            return;
+        }
+        let source = match &self.lyrics_edit.file {
+            Some(handle) => cloud::LyricsSource::File(handle.clone()),
+            None => cloud::LyricsSource::Text(self.lyrics_edit.text.text.clone()),
+        };
+        self.cancel_sync();
+        self.lyrics_edit.saving = true;
+        let job = cloud::LyricsEditJob {
+            song_id: self.lyrics_edit.song_id.clone(),
+            source,
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
+            now_ms: super::now_ms(),
+        };
+        self.lyrics_latest.request(job, cloud::edit_lyrics);
+    }
+
+    /// Removes the song's lyrics from R2, from its manifest entry and from this device.
+    pub fn clear_lyrics(&mut self) {
+        if self.lyrics_edit.saving || self.lyrics_edit.song_id.is_empty() {
+            return;
+        }
+        if !self.settings.is_configured() {
+            self.lyrics_edit.error = Some(crate::t!("error.need_r2").into());
+            return;
+        }
+        self.cancel_sync();
+        self.lyrics_edit.saving = true;
+        let job = cloud::LyricsEditJob {
+            song_id: self.lyrics_edit.song_id.clone(),
+            source: cloud::LyricsSource::Clear,
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
+            now_ms: super::now_ms(),
+        };
+        self.lyrics_latest.request(job, cloud::edit_lyrics);
+    }
+
+    /// Adds manifest entries for song objects the manifest lost (a concurrent write, a
+    /// hand-edited bucket, a device that wrote an old snapshot).
+    pub fn start_recover(&mut self, tx: &mut Tx) {
+        if self.recovering {
+            return;
+        }
+        if !self.settings.is_configured() {
+            self.toast = Some(crate::t!("error.need_r2").into());
+            self.toast_until = tx.clock() + 4.0;
+            tx.instant();
+            return;
+        }
+        self.cancel_sync();
+        self.recovering = true;
+        let job = cloud::RecoverJob {
+            settings: self.settings.clone(),
+            cache_root: self.cache_root.clone(),
+            library_path: self.library_path.clone(),
+            etag_path: self.etag_path.clone(),
+            now_ms: super::now_ms(),
+        };
+        self.recover_latest.request(job, cloud::recover_library);
+        tx.instant();
     }
 
     pub fn request_delete(&mut self, id: &str) {
@@ -1037,6 +1281,7 @@ impl State {
             song,
             settings,
             cache_root: self.cache_root.clone(),
+            etag_path: self.etag_path.clone(),
         };
         self.delete_latest.request(job, cloud::delete_song);
         tx.instant();
@@ -1077,9 +1322,13 @@ impl State {
             changed = true;
             match result {
                 Ok(report) => {
+                    let unchanged = report.unchanged;
                     self.songs = report.library.songs;
                     self.refresh_cache_stats();
-                    self.save_library();
+                    // An unchanged round holds the bytes this device already wrote.
+                    if !unchanged {
+                        self.save_library();
+                    }
                     self.sync = SyncState::Idle;
                     self.sync_message = None;
                     self.conn = ConnState::Ready {
@@ -1130,6 +1379,68 @@ impl State {
         if let Some(result) = self.load_latest.take() {
             changed = true;
             self.finish_load(result);
+            tx.instant();
+        }
+
+        if let Some(result) = self.edit_latest.take() {
+            changed = true;
+            self.edit.saving = false;
+            match result {
+                Ok(song) => {
+                    self.replace_song(song);
+                    self.refresh_cache_stats();
+                    self.edit.reset();
+                    self.screen = Screen::Song;
+                    self.toast = Some(crate::t!("toast.edited").into());
+                    self.toast_until = clock + 3.0;
+                }
+                Err(error) => self.edit.error = Some(error),
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.lyrics_latest.take() {
+            changed = true;
+            self.lyrics_edit.saving = false;
+            match result {
+                Ok(song) => {
+                    let text = std::fs::read_to_string(song.lyrics_path_in(&self.cache_root))
+                        .unwrap_or_default();
+                    // The playing page shows these lyrics, so it takes the new text now.
+                    if self.selected.as_deref() == Some(song.id.as_str()) {
+                        self.adopt_lyrics(lyrics::parse(&text));
+                    }
+                    self.replace_song(song);
+                    self.refresh_cache_stats();
+                    self.lyrics_edit.reset();
+                    self.screen = Screen::Song;
+                    self.toast = Some(crate::t!("toast.lyrics_saved").into());
+                    self.toast_until = clock + 3.0;
+                }
+                Err(error) => self.lyrics_edit.error = Some(error),
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.recover_latest.take() {
+            changed = true;
+            self.recovering = false;
+            match result {
+                Ok(recovered) => {
+                    self.songs = recovered.library.songs;
+                    self.refresh_cache_stats();
+                    self.save_library();
+                    self.toast = Some(crate::tf!(
+                        "toast.recovered",
+                        &[("count", &recovered.added)]
+                    ));
+                    self.toast_until = clock + 4.0;
+                }
+                Err(error) => {
+                    self.toast = Some(error);
+                    self.toast_until = clock + 4.0;
+                }
+            }
             tx.instant();
         }
 

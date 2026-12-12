@@ -39,7 +39,13 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
             s,
             t,
             song.credit(),
-            None,
+            Some(icon_button_tx(
+                t,
+                icons::pencil(18.0, t.text),
+                "lyrics/edit",
+                crate::t!("detail.edit_lyrics"),
+                |s: &mut State, tx: &mut rune::Tx| s.begin_edit_lyrics(tx),
+            )),
             Some(back_button(t)),
         )),
         col()

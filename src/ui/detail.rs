@@ -73,6 +73,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .gap(metrics::GAP)
                     .center_y()
                     .child(sleep_button(s, t))
+                    .child(edit_button(t))
                     .child(trash),
             ),
             Some(collapse_button(t, |s| s.back())),
@@ -93,6 +94,17 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
             tx.instant();
         }
     })
+}
+
+/// The header's pencil: opens the page that edits this song's text and cover.
+fn edit_button(t: &AppTheme) -> El {
+    icon_button_tx(
+        t,
+        icons::pencil(18.0, t.text),
+        "song/edit",
+        crate::t!("detail.edit"),
+        |s: &mut State, tx: &mut rune::Tx| s.begin_edit(tx),
+    )
 }
 
 /// The down chevron that closes a playback page: the list is always underneath it.

@@ -79,6 +79,21 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
   retried, not silently accepted as an empty library). Do not write a manifest entry before its
   objects exist.
+- **The manifest's ETag is its version.** A refresh is one `HEAD library.json`: if the token matches
+  the one in `library.etag`, nothing is downloaded. Every write (upload, edit, delete, recover)
+  records the ETag the PUT returned, so the document and its token are never written apart. No
+  timestamps, no clock comparison, no merge — an unmatched token means the local copy is stale and
+  the download replaces it wholesale.
+- **Writes go to R2 first, then the cache.** Editing a song, editing lyrics and deleting all follow
+  the upload order (objects first, manifest last, cache after the manifest succeeds). A failed write
+  leaves the local copy exactly as it was and says why on the page it came from.
+- **Edits read the manifest immediately before writing it.** `edit_song`/`edit_lyrics` apply to one
+  entry of a freshly read `library.json`, so an edit never writes back a snapshot that is missing
+  another device's songs. The audio object is immutable — `id` is the audio's SHA-256 — so a
+  different recording is a new song, and the edit page only changes title, artist, cover and lyrics.
+- **Recovery is a bucket listing.** `recover_library` lists `songs/` and re-adds entries the manifest
+  lost (title falls back to the id, then the user renames it on the edit page). It is the answer to
+  a lost update; never rebuild the library by deleting entries the manifest still has.
 - **All network and decode work is off the UI thread** (`Latest` + `poll`). `view` is pure: no I/O,
   no locks, no sleeps.
 - **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
@@ -102,6 +117,10 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   `android/src/.../MusicActivity.kt` only recolours the system bars from `settings.json`. A new
   permission, resource or activity goes there, not in a Gradle project, and the APK is rebuilt
   only through `scripts\android-emulator.cmd`.
+- **Editing lives behind the song page's pencil.** `Screen::Edit` owns title/artist/cover and links to
+  `Screen::EditLyrics`; the lyrics page carries the same pencil. Lyrics are edited in a
+  `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The pages are part of
+  the two-tab model: add/search stay in the music header, nothing new goes in the bottom bar.
 - **Commit every finished change** with `git add -A && git commit`.
 
 ## R2 client

@@ -154,6 +154,17 @@ pub fn folder(size: f32, c: Color) -> El {
     glyph(&FOLDER, size, c)
 }
 
+/// The edit control: a pencil over the corner of a line.
+pub fn pencil(size: f32, c: Color) -> El {
+    glyph(&PENCIL, size, c)
+}
+
+static PENCIL: Icon = Icon {
+    name: "music-pencil",
+    view: 24.0,
+    body: r#"<path d="M5 19l.6-3.5L15.9 5.2a2.1 2.1 0 0 1 3 0l.1.1a2.1 2.1 0 0 1 0 3L8.7 18.4 5 19Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 static BACK: Icon = Icon {
     name: "music-back",
     view: 24.0,

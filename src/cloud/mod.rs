@@ -23,6 +23,8 @@ pub struct UploadJob {
     pub artist: String,
     pub settings: Settings,
     pub cache_root: PathBuf,
+    pub library_path: PathBuf,
+    pub etag_path: PathBuf,
     pub now_ms: i64,
 }
 
@@ -31,6 +33,52 @@ pub struct SyncJob {
     pub local: Library,
     pub cache_root: PathBuf,
     pub library_path: PathBuf,
+    pub etag_path: PathBuf,
+}
+
+/// An in-place edit of one song's text fields and, optionally, its cover.
+pub struct EditJob {
+    pub song_id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<rune::FileHandle>,
+    pub settings: Settings,
+    pub cache_root: PathBuf,
+    pub library_path: PathBuf,
+    pub etag_path: PathBuf,
+    pub now_ms: i64,
+}
+
+/// Where the new lyrics text comes from: the editor, a picked file, or a delete.
+pub enum LyricsSource {
+    Text(String),
+    File(rune::FileHandle),
+    Clear,
+}
+
+/// Replaces (or clears) one song's lyrics.
+pub struct LyricsEditJob {
+    pub song_id: String,
+    pub source: LyricsSource,
+    pub settings: Settings,
+    pub cache_root: PathBuf,
+    pub library_path: PathBuf,
+    pub etag_path: PathBuf,
+    pub now_ms: i64,
+}
+
+/// Rebuilds manifest entries from the objects that are actually in the bucket.
+pub struct RecoverJob {
+    pub settings: Settings,
+    pub cache_root: PathBuf,
+    pub library_path: PathBuf,
+    pub etag_path: PathBuf,
+    pub now_ms: i64,
+}
+
+pub struct Recovered {
+    pub library: Library,
+    pub added: usize,
 }
 
 pub struct LoadJob {
@@ -44,6 +92,7 @@ pub struct DeleteJob {
     pub song: Song,
     pub settings: Option<Settings>,
     pub cache_root: PathBuf,
+    pub etag_path: PathBuf,
 }
 
 pub fn upload_song(job: UploadJob) -> Result<Song, String> {
@@ -132,7 +181,11 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
 
     let mut library = project.library;
     library.upsert(song.clone());
-    client.put_library(&library).map_err(err)?;
+    let version = client.put_library(&library).map_err(err)?;
+    // The document and its version are written in one round: a refresh compares the token
+    // and skips the download, so the pair must never disagree.
+    cache::save_library(&job.library_path, &library)?;
+    cache::save_etag(&job.etag_path, version.as_deref())?;
 
     // Cache only after the remote manifest is written: a failed upload leaves no orphan
     // half-song behind, and the next sync can still download this one from R2.
@@ -155,14 +208,42 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
 pub fn sync_library(job: SyncJob) -> Result<SyncReport, String> {
     let settings = normalize(job.settings)?;
     let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
-    let project = client.ensure_project().map_err(err)?;
-    let mut library = project.library;
+    let created_bucket = client.ensure_bucket().map_err(err)?;
+
+    // The manifest's ETag is the library's version. Every write stores the token of the
+    // bytes it wrote, so a refresh that changed nothing costs one HEAD and no download.
+    let remote_version = client.library_version().map_err(err)?;
+    let stored_version = cache::load_etag(&job.etag_path);
+    if let (Some(remote), Some(stored)) = (remote_version.as_deref(), stored_version.as_deref()) {
+        if remote == stored {
+            // Nothing changed in the cloud: the device already holds these bytes.
+            let mut library = job.local;
+            cache::scan_cache(&job.cache_root, &mut library.songs);
+            return Ok(SyncReport {
+                created_bucket,
+                created_library: false,
+                unchanged: true,
+                library,
+            });
+        }
+    }
+
+    // Either the versions differ or the HEAD could not name one (a missing marker, or a
+    // server that answers HEAD without an ETag): read the manifest and learn both.
+    let mut version = None;
+    let (mut library, created_library) = match client.get_library_versioned().map_err(err)? {
+        Some((library, etag)) => {
+            version = etag;
+            (library, false)
+        }
+        None => (Library::default(), true),
+    };
 
     // A fresh marker with songs already on this device is a first connection, not an
     // empty account. Adopt what is actually cached and upload those assets too; writing
     // only the manifest would create entries whose objects do not exist in this bucket.
     let mut adopted = false;
-    if project.created_library && !job.local.songs.is_empty() {
+    if created_library && !job.local.songs.is_empty() {
         let mut adopted_library = Library::default();
         for song in &job.local.songs {
             if !song.cached_audio {
@@ -197,13 +278,13 @@ pub fn sync_library(job: SyncJob) -> Result<SyncReport, String> {
             adopted_library.songs.push(song.clone());
         }
         adopted_library.sort();
-        client.put_library(&adopted_library).map_err(err)?;
+        version = client.put_library(&adopted_library).map_err(err)?;
         library = adopted_library;
         adopted = true;
     }
-    if project.created_library && !adopted {
+    if created_library && !adopted {
         // A brand-new marker with nothing cached to adopt: create the empty manifest now.
-        client.put_library(&library).map_err(err)?;
+        version = client.put_library(&library).map_err(err)?;
     }
 
     // The manifest carries no cache flags (they are derived), so read the disk to mark
@@ -213,11 +294,13 @@ pub fn sync_library(job: SyncJob) -> Result<SyncReport, String> {
     // of the library.
     cache::scan_cache(&job.cache_root, &mut library.songs);
     let report = SyncReport {
-        created_bucket: project.created_bucket,
-        created_library: project.created_library,
+        created_bucket,
+        created_library,
+        unchanged: false,
         library,
     };
     cache::save_library(&job.library_path, &report.library)?;
+    cache::save_etag(&job.etag_path, version.as_deref())?;
     Ok(report)
 }
 
@@ -327,7 +410,8 @@ pub fn delete_song(job: DeleteJob) -> Result<(), String> {
             // Remove the manifest entry first: an unreferenced object is harmless,
             // while an entry pointing at a deleted object is a broken song.
             project.library.remove(&job.song.id);
-            client.put_library(&project.library).map_err(err)?;
+            let version = client.put_library(&project.library).map_err(err)?;
+            cache::save_etag(&job.etag_path, version.as_deref())?;
             client.delete_object(&job.song.audio_key()).map_err(err)?;
             if let Some(key) = job.song.cover_key() {
                 client.delete_object(&key).map_err(err)?;
@@ -339,6 +423,229 @@ pub fn delete_song(job: DeleteJob) -> Result<(), String> {
     }
     cache::remove_song_cache(&job.cache_root, &job.song);
     Ok(())
+}
+
+/// Rewrites one song's title, artist and (optionally) cover.
+///
+/// The manifest is read immediately before it is written, so an edit made here never writes
+/// back a snapshot that is missing another device's songs: only this song's fields change.
+/// Objects go first and the manifest last, the same order an upload uses.
+pub fn edit_song(job: EditJob) -> Result<Song, String> {
+    let settings = normalize(job.settings)?;
+    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
+
+    let title = job.title.trim().to_string();
+    if title.is_empty() {
+        return Err(crate::t!("error.need_title").into());
+    }
+    let artist = job.artist.trim().to_string();
+
+    let mut cover_bytes = None;
+    if let Some(cover) = &job.cover {
+        let bytes = cache::read_handle(cover, cache::MAX_COVER_BYTES)?;
+        let ext = cover
+            .extension()
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+            .ok_or_else(|| crate::t!("error.bad_cover_type").to_string())?;
+        cover_bytes = Some((ext, bytes));
+    }
+
+    let project = client.ensure_project().map_err(err)?;
+    let mut library = project.library;
+    let index = library
+        .songs
+        .iter()
+        .position(|s| s.id == job.song_id)
+        .ok_or_else(|| crate::t!("error.song_missing").to_string())?;
+
+    if let Some((ext, bytes)) = &cover_bytes {
+        let key = format!("songs/{}/cover.{ext}", job.song_id);
+        client
+            .put_object(&key, bytes, image_mime(ext))
+            .map_err(err)?;
+    }
+
+    let previous_cover = library.songs[index].cover_ext.clone();
+    let song = &mut library.songs[index];
+    song.title = title;
+    song.artist = artist;
+    song.updated_ms = job.now_ms;
+    if let Some((ext, _)) = &cover_bytes {
+        song.cover_ext = Some(ext.clone());
+        // A new cover is a new asset revision: other devices refresh what they cached.
+        song.assets_rev = job.now_ms.max(1) as u64;
+    }
+    let song = song.clone();
+
+    let version = client.put_library(&library).map_err(err)?;
+
+    // The manifest no longer names the old object, so it can go now; a failure here only
+    // leaves an unreferenced file behind.
+    if let Some(previous) = previous_cover {
+        if song.cover_ext.as_deref() != Some(previous.as_str()) {
+            let _ = client.delete_object(&format!("songs/{}/cover.{previous}", job.song_id));
+        }
+    }
+
+    // Local cache follows the cloud write.
+    if let Some((ext, bytes)) = &cover_bytes {
+        let dir = song.dir_in(&job.cache_root);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
+        cache::write_atomic(&dir.join(format!("cover.{ext}")), bytes)?;
+        cache::write_atomic(
+            &song.assets_marker_in(&job.cache_root),
+            song.assets_rev.to_string().as_bytes(),
+        )?;
+    }
+    cache::save_library(&job.library_path, &library)?;
+    cache::save_etag(&job.etag_path, version.as_deref())?;
+    Ok(song)
+}
+
+/// Replaces a song's lyrics. An empty text removes them from R2 and from the manifest.
+pub fn edit_lyrics(job: LyricsEditJob) -> Result<Song, String> {
+    let settings = normalize(job.settings)?;
+    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
+
+    let (text, removing) = match job.source {
+        LyricsSource::Text(text) => {
+            let text = text.trim_end().to_string();
+            let empty = text.trim().is_empty();
+            (text, empty)
+        }
+        LyricsSource::File(handle) => {
+            let bytes = cache::read_handle(&handle, cache::MAX_LYRICS_BYTES)?;
+            (
+                String::from_utf8_lossy(&bytes).trim_end().to_string(),
+                false,
+            )
+        }
+        LyricsSource::Clear => (String::new(), true),
+    };
+    if !removing && text.len() as u64 > cache::MAX_LYRICS_BYTES {
+        return Err(crate::tf!(
+            "error.over_limit",
+            &[("max", &(cache::MAX_LYRICS_BYTES >> 20))]
+        ));
+    }
+
+    let project = client.ensure_project().map_err(err)?;
+    let mut library = project.library;
+    let index = library
+        .songs
+        .iter()
+        .position(|s| s.id == job.song_id)
+        .ok_or_else(|| crate::t!("error.song_missing").to_string())?;
+
+    // The lyrics object first, so a manifest that says "has lyrics" always names an object
+    // that exists.
+    let song = library.songs[index].clone();
+    if removing {
+        client.delete_object(&song.lyrics_key()).map_err(err)?;
+    } else {
+        client
+            .put_object(
+                &song.lyrics_key(),
+                text.as_bytes(),
+                "text/plain; charset=utf-8",
+            )
+            .map_err(err)?;
+    }
+
+    let song = &mut library.songs[index];
+    song.lyrics_lines = if removing {
+        0
+    } else {
+        lyrics::line_count(&text)
+    };
+    song.assets_rev = job.now_ms.max(1) as u64;
+    song.updated_ms = job.now_ms;
+    let song = song.clone();
+
+    let version = client.put_library(&library).map_err(err)?;
+
+    let dir = song.dir_in(&job.cache_root);
+    std::fs::create_dir_all(&dir).map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
+    let path = song.lyrics_path_in(&job.cache_root);
+    if removing {
+        let _ = std::fs::remove_file(&path);
+    } else {
+        cache::write_atomic(&path, text.as_bytes())?;
+    }
+    cache::write_atomic(
+        &song.assets_marker_in(&job.cache_root),
+        song.assets_rev.to_string().as_bytes(),
+    )?;
+    cache::save_library(&job.library_path, &library)?;
+    cache::save_etag(&job.etag_path, version.as_deref())?;
+    Ok(song)
+}
+
+/// Adds a manifest entry for every song object in the bucket that the manifest lost. The
+/// title falls back to the object's id because the audio carries no metadata this app reads;
+/// the recovered entry can then be renamed from the edit page.
+pub fn recover_library(job: RecoverJob) -> Result<Recovered, String> {
+    let settings = normalize(job.settings)?;
+    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
+    let project = client.ensure_project().map_err(err)?;
+    let mut library = project.library;
+
+    let listed = client.list_objects("songs/").map_err(err)?;
+    let mut recovered: std::collections::BTreeMap<String, Song> = Default::default();
+    for item in &listed {
+        let Some(rest) = item.key.strip_prefix("songs/") else {
+            continue;
+        };
+        let Some((id, file)) = rest.split_once('/') else {
+            continue;
+        };
+        if id.is_empty() || library.songs.iter().any(|s| s.id == id) {
+            continue;
+        }
+        let entry = recovered.entry(id.to_string()).or_insert_with(|| Song {
+            id: id.to_string(),
+            title: id.to_string(),
+            added_ms: job.now_ms,
+            updated_ms: job.now_ms,
+            assets_rev: 1,
+            ..Song::default()
+        });
+        if let Some(ext) = file.strip_prefix("audio.") {
+            entry.audio_ext = ext.to_string();
+            entry.size_bytes = item.size;
+        } else if let Some(ext) = file.strip_prefix("cover.") {
+            entry.cover_ext = Some(ext.to_string());
+        } else if file == "lyrics.lrc" {
+            entry.lyrics_lines = 1;
+        }
+    }
+
+    let mut added = 0;
+    for (_id, mut song) in recovered {
+        // Without audio there is no song; a stray cover alone is not recoverable.
+        if song.audio_ext.is_empty() {
+            continue;
+        }
+        // Read the lyrics object for its real line count: it is tiny and only happens for
+        // songs the manifest lost.
+        if song.lyrics_lines > 0 {
+            if let Ok(Some(bytes)) = client.get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES)
+            {
+                song.lyrics_lines = lyrics::line_count(&String::from_utf8_lossy(&bytes));
+            }
+        }
+        library.songs.push(song);
+        added += 1;
+    }
+    library.sort();
+    let version = client.put_library(&library).map_err(err)?;
+
+    cache::scan_cache(&job.cache_root, &mut library.songs);
+    cache::save_library(&job.library_path, &library)?;
+    cache::save_etag(&job.etag_path, version.as_deref())?;
+    Ok(Recovered { library, added })
 }
 
 fn normalize(mut settings: Settings) -> Result<Settings, String> {
@@ -500,6 +807,8 @@ mod tests {
             artist: "Test".into(),
             settings,
             cache_root: dir.join("cache"),
+            library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
             now_ms: 42,
         };
         let song = upload_song(job).unwrap();
@@ -511,8 +820,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A tiny in-memory S3 shim: HEAD always succeeds, PUT/GET/DELETE act on a map, and
-    /// every GET key is logged so a test can prove what was (not) fetched.
+    /// The same content-addressed token R2 returns for a single-part upload.
+    fn etag_of(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        sha2::Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// A tiny in-memory S3 shim: PUT/GET/HEAD/DELETE and list act on a map, every object
+    /// answers with its ETag, and every GET key is logged so a test can prove what was (not)
+    /// fetched.
     struct Shim {
         addr: String,
         objects: Arc<Mutex<HashMap<String, Vec<u8>>>>,
@@ -549,13 +868,11 @@ mod tests {
                     let mut lines = head.lines();
                     let mut request = lines.next().unwrap_or("").split_whitespace();
                     let method = request.next().unwrap_or("");
-                    let path = request
-                        .next()
-                        .unwrap_or("")
-                        .split('?')
-                        .next()
-                        .unwrap_or("")
-                        .to_string();
+                    let target = request.next().unwrap_or("").to_string();
+                    let (path, query) = match target.split_once('?') {
+                        Some((path, query)) => (path.to_string(), query.to_string()),
+                        None => (target, String::new()),
+                    };
                     let mut length = 0usize;
                     for line in lines {
                         if let Some(value) =
@@ -577,27 +894,61 @@ mod tests {
                     body.truncate(length);
 
                     let key = path.trim_start_matches('/').to_string();
-                    let (status, response_body) = match method {
+                    let (status, response_body, etag) = match method {
                         "PUT" => {
-                            shared_objects.lock().unwrap().insert(key, body);
-                            ("200 OK", Vec::new())
+                            shared_objects.lock().unwrap().insert(key, body.clone());
+                            ("200 OK", Vec::new(), Some(etag_of(&body)))
+                        }
+                        "GET" if query.starts_with("list-type=2") => {
+                            let prefix = query
+                                .split('&')
+                                .find_map(|part| part.strip_prefix("prefix="))
+                                .map(|value| value.replace("%2F", "/"))
+                                .unwrap_or_default();
+                            let mut xml = String::from(
+                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult>\
+                                 <IsTruncated>false</IsTruncated>",
+                            );
+                            let objects = shared_objects.lock().unwrap();
+                            for (key, bytes) in objects.iter() {
+                                if !key.starts_with(&format!("rune-music/{prefix}")) {
+                                    continue;
+                                }
+                                let key = key.trim_start_matches("rune-music/");
+                                xml.push_str(&format!(
+                                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"{}\"</ETag></Contents>",
+                                    bytes.len(),
+                                    etag_of(bytes)
+                                ));
+                            }
+                            xml.push_str("</ListBucketResult>");
+                            ("200 OK", xml.into_bytes(), None)
                         }
                         "GET" => {
                             shared_gets.lock().unwrap().push(key.clone());
                             match shared_objects.lock().unwrap().get(&key) {
-                                Some(bytes) => ("200 OK", bytes.clone()),
-                                None => ("404 Not Found", Vec::new()),
+                                Some(bytes) => ("200 OK", bytes.clone(), Some(etag_of(bytes))),
+                                None => ("404 Not Found", Vec::new(), None),
                             }
                         }
-                        "HEAD" => ("200 OK", Vec::new()),
+                        // The bucket itself exists as soon as the shim is listening.
+                        "HEAD" if key == "rune-music" => ("200 OK", Vec::new(), None),
+                        "HEAD" => match shared_objects.lock().unwrap().get(&key) {
+                            Some(bytes) => ("200 OK", Vec::new(), Some(etag_of(bytes))),
+                            None => ("404 Not Found", Vec::new(), None),
+                        },
                         "DELETE" => {
                             shared_objects.lock().unwrap().remove(&key);
-                            ("204 No Content", Vec::new())
+                            ("204 No Content", Vec::new(), None)
                         }
-                        _ => ("405 Method Not Allowed", Vec::new()),
+                        _ => ("405 Method Not Allowed", Vec::new(), None),
+                    };
+                    let etag = match &etag {
+                        Some(etag) => format!("ETag: \"{etag}\"\r\n"),
+                        None => String::new(),
                     };
                     let response = format!(
-                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{etag}Connection: close\r\n\r\n",
                         response_body.len()
                     );
                     let _ = stream.write_all(response.as_bytes());
@@ -673,6 +1024,7 @@ mod tests {
             local: Library::default(),
             cache_root: cache_root.clone(),
             library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
         })
         .unwrap();
 
@@ -745,6 +1097,172 @@ mod tests {
         assert!(!loaded.player.is_playing());
         drop(loaded);
         rune_media::audio::set_headless_audio_for_thread(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A shim with one song in its manifest and a fresh working directory.
+    fn edit_fixture(label: &str) -> (Shim, Song, Settings, PathBuf) {
+        let shim = Shim::start();
+        let song = Song {
+            id: "tone".into(),
+            title: "Old title".into(),
+            artist: "Old artist".into(),
+            duration_ms: 500,
+            audio_ext: "wav".into(),
+            assets_rev: 7,
+            added_ms: 10,
+            updated_ms: 10,
+            ..Song::default()
+        };
+        let mut library = Library::default();
+        library.songs.push(song.clone());
+        shim.put(
+            "rune-music/library.json",
+            &serde_json::to_vec(&library).unwrap(),
+        );
+        shim.put("rune-music/songs/tone/audio.wav", b"audio");
+        let settings = Settings {
+            account: shim.addr.clone(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            bucket: "rune-music".into(),
+            volume: 0.5,
+            ..Default::default()
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "rune-music-edit-{label}-{}-{}",
+            std::process::id(),
+            crate::model::now_ms()
+        ));
+        (shim, song, settings, dir)
+    }
+
+    fn remote_library(shim: &Shim) -> Library {
+        let bytes = shim
+            .objects
+            .lock()
+            .unwrap()
+            .get("rune-music/library.json")
+            .cloned()
+            .expect("the manifest");
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// An edit rewrites one entry and moves the manifest version, so every other device sees
+    /// a new token and pulls the change.
+    #[test]
+    fn editing_a_song_writes_the_manifest_and_records_its_version() {
+        let (shim, song, settings, dir) = edit_fixture("song");
+        let edited = edit_song(EditJob {
+            song_id: song.id.clone(),
+            title: "  New title  ".into(),
+            artist: "New artist".into(),
+            cover: None,
+            settings,
+            cache_root: dir.join("cache"),
+            library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
+            now_ms: 99,
+        })
+        .unwrap();
+
+        assert_eq!(edited.title, "New title", "the title is trimmed");
+        assert_eq!(edited.artist, "New artist");
+        assert_eq!(edited.updated_ms, 99);
+        assert_eq!(edited.assets_rev, 7, "text fields are not assets");
+
+        let remote = remote_library(&shim);
+        assert_eq!(remote.songs.len(), 1, "the audio stays, nothing is dropped");
+        assert_eq!(remote.songs[0].title, "New title");
+
+        let stored: Library =
+            serde_json::from_slice(&std::fs::read(dir.join("library.json")).unwrap()).unwrap();
+        assert_eq!(stored.songs[0].title, "New title");
+        assert!(
+            crate::cache::load_etag(&dir.join("library.etag")).is_some(),
+            "the write records the version it created"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Lyrics go up before the manifest says they exist, and the local cache follows.
+    #[test]
+    fn editing_lyrics_uploads_the_file_and_counts_its_lines() {
+        let (shim, song, settings, dir) = edit_fixture("lyrics");
+        let edited = edit_lyrics(LyricsEditJob {
+            song_id: song.id.clone(),
+            source: LyricsSource::Text("[00:01.00]one\n[00:02.00]two\n".into()),
+            settings,
+            cache_root: dir.join("cache"),
+            library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
+            now_ms: 120,
+        })
+        .unwrap();
+
+        assert_eq!(edited.lyrics_lines, 2);
+        assert!(
+            edited.assets_rev > 7,
+            "lyrics are an asset: the revision moves"
+        );
+        let uploaded = shim
+            .objects
+            .lock()
+            .unwrap()
+            .get("rune-music/songs/tone/lyrics.lrc")
+            .cloned()
+            .expect("the lyrics object");
+        assert_eq!(
+            String::from_utf8_lossy(&uploaded),
+            "[00:01.00]one\n[00:02.00]two"
+        );
+        assert_eq!(remote_library(&shim).songs[0].lyrics_lines, 2);
+        assert!(edited.lyrics_path_in(&dir.join("cache")).is_file());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Recovering lists the bucket and rebuilds the entries the manifest lost, leaving the
+    /// ones it already had alone.
+    #[test]
+    fn recovery_adds_the_songs_the_manifest_lost() {
+        let (shim, song, settings, dir) = edit_fixture("recover");
+        shim.put("rune-music/songs/lost/audio.mp3", b"123456");
+        shim.put(
+            "rune-music/songs/lost/lyrics.lrc",
+            b"[00:01.00]a\n[00:02.00]b\n",
+        );
+
+        let recovered = recover_library(RecoverJob {
+            settings,
+            cache_root: dir.join("cache"),
+            library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
+            now_ms: 200,
+        })
+        .unwrap();
+
+        assert_eq!(recovered.added, 1);
+        let ids: Vec<&str> = recovered
+            .library
+            .songs
+            .iter()
+            .map(|song| song.id.as_str())
+            .collect();
+        assert!(ids.contains(&song.id.as_str()), "the known song stays");
+        let lost = recovered
+            .library
+            .songs
+            .iter()
+            .find(|song| song.id == "lost")
+            .expect("the recovered song");
+        assert_eq!(lost.audio_ext, "mp3");
+        assert_eq!(lost.size_bytes, 6);
+        assert_eq!(
+            lost.lyrics_lines, 2,
+            "the lyrics are read for their real count"
+        );
+        assert_eq!(lost.title, "lost", "the id is the only name a bucket has");
+        assert_eq!(remote_library(&shim).songs.len(), 2);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

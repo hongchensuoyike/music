@@ -1,8 +1,12 @@
 //! Minimal Cloudflare R2 S3 client: SigV4, path-style requests and JSON manifests.
 //!
 //! Only the handful of operations this app needs are implemented: HEAD/PUT bucket,
-//! GET/PUT/DELETE object and GET/PUT `library.json`. Requests carry a SHA-256 payload
-//! hash and are signed with the R2 API token's access key pair.
+//! HEAD/GET/PUT/DELETE object, LIST and GET/PUT `library.json`. Requests carry a SHA-256
+//! payload hash and are signed with the R2 API token's access key pair.
+//!
+//! Every response's `ETag` is kept: it is the version token a device compares against the
+//! one it stored when it last wrote or read the manifest, so a refresh that changes nothing
+//! costs one HEAD and no download.
 
 use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -98,9 +102,18 @@ pub struct R2Client {
 
 #[derive(Debug)]
 pub struct Project {
-    pub created_bucket: bool,
-    pub created_library: bool,
     pub library: Library,
+}
+
+/// One entry of an S3 `ListObjectsV2` answer.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub key: String,
+    pub size: u64,
+    /// Read for the per-asset refresh that compares a listed version against the one it
+    /// cached; `recover_library` only needs the keys.
+    #[allow(dead_code)]
+    pub etag: Option<String>,
 }
 
 fn build_agent() -> ureq::Agent {
@@ -134,32 +147,25 @@ impl R2Client {
         Self { config, agent }
     }
 
+    /// Creates the project bucket when it does not exist. Returns whether it was created.
+    pub fn ensure_bucket(&self) -> Result<bool, R2Error> {
+        match self.head_bucket() {
+            Ok(()) => Ok(false),
+            Err(R2Error::NotFound) => {
+                self.create_bucket()?;
+                Ok(true)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Ensures the project bucket exists and reads its `library.json` marker. When the
     /// marker is missing, the caller owns creating it (so a failed first upload/adoption
     /// leaves the bucket unmarked and the next attempt can retry).
     pub fn ensure_project(&self) -> Result<Project, R2Error> {
-        let mut created_bucket = false;
-        match self.head_bucket() {
-            Ok(()) => {}
-            Err(R2Error::NotFound) => {
-                self.create_bucket()?;
-                created_bucket = true;
-            }
-            Err(error) => return Err(error),
-        }
-
-        match self.get_library()? {
-            Some(library) => Ok(Project {
-                created_bucket,
-                created_library: false,
-                library,
-            }),
-            None => Ok(Project {
-                created_bucket,
-                created_library: true,
-                library: Library::default(),
-            }),
-        }
+        self.ensure_bucket()?;
+        let library = self.get_library()?.unwrap_or_default();
+        Ok(Project { library })
     }
 
     pub fn head_bucket(&self) -> Result<(), R2Error> {
@@ -192,11 +198,40 @@ impl R2Client {
         }
     }
 
-    pub fn put_library(&self, library: &Library) -> Result<(), R2Error> {
+    /// The manifest and the version token of the bytes that were read. Reading both from one
+    /// response keeps the stored token and the stored document from ever disagreeing.
+    pub fn get_library_versioned(&self) -> Result<Option<(Library, Option<String>)>, R2Error> {
+        let response = self.send(
+            Method::Get,
+            Some("library.json"),
+            None,
+            None,
+            None,
+            JSON_LIMIT,
+        )?;
+        match response.status {
+            200..=299 => cache::parse_library(&response.body)
+                .map(|library| Some((library, response.etag)))
+                .map_err(R2Error::BadResponse),
+            404 => Ok(None),
+            401 => Err(R2Error::Auth),
+            403 => Err(R2Error::Forbidden),
+            416 => Err(R2Error::TooLarge),
+            other => Err(map_status(other, &response.body)),
+        }
+    }
+
+    /// The manifest's version token without downloading it. `None` means no manifest yet.
+    pub fn library_version(&self) -> Result<Option<String>, R2Error> {
+        self.head_object("library.json")
+    }
+
+    /// Writes the manifest and returns the version token the bucket now reports for it, so
+    /// the caller can store it and skip the next refresh's download.
+    pub fn put_library(&self, library: &Library) -> Result<Option<String>, R2Error> {
         let bytes =
             serde_json::to_vec_pretty(library).map_err(|e| R2Error::BadResponse(e.to_string()))?;
-        self.put_object("library.json", &bytes, "application/json")?;
-        Ok(())
+        self.put_object("library.json", &bytes, "application/json")
     }
 
     pub fn get_object(&self, key: &str, max: u64) -> Result<Option<Vec<u8>>, R2Error> {
@@ -211,7 +246,25 @@ impl R2Client {
         }
     }
 
-    pub fn put_object(&self, key: &str, bytes: &[u8], content_type: &str) -> Result<(), R2Error> {
+    /// An object's version token, or `None` when it does not exist.
+    pub fn head_object(&self, key: &str) -> Result<Option<String>, R2Error> {
+        let response = self.send(Method::Head, Some(key), None, None, None, 0)?;
+        match response.status {
+            200..=299 => Ok(response.etag),
+            404 => Ok(None),
+            401 => Err(R2Error::Auth),
+            403 => Err(R2Error::Forbidden),
+            other => Err(map_status(other, &response.body)),
+        }
+    }
+
+    /// Writes an object and returns the ETag R2 assigned to it.
+    pub fn put_object(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        content_type: &str,
+    ) -> Result<Option<String>, R2Error> {
         let response = self.send(
             Method::Put,
             Some(key),
@@ -221,12 +274,62 @@ impl R2Client {
             0,
         )?;
         match response.status {
-            200..=299 => Ok(()),
+            200..=299 => Ok(response.etag),
             401 => Err(R2Error::Auth),
             403 => Err(R2Error::Forbidden),
             413 => Err(R2Error::TooLarge),
             other => Err(map_status(other, &response.body)),
         }
+    }
+
+    /// Lists every object under `prefix`, following `continuation-token` pages.
+    pub fn list_objects(&self, prefix: &str) -> Result<Vec<Listed>, R2Error> {
+        const MAX_PAGES: usize = 64;
+        let mut out = Vec::new();
+        let mut token: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            // SigV4 canonicalises the query with its parameters sorted by name.
+            let mut params = vec![
+                ("list-type", "2".to_string()),
+                ("prefix", prefix.to_string()),
+            ];
+            if let Some(token) = &token {
+                params.push(("continuation-token", token.clone()));
+            }
+            params.sort_by(|a, b| a.0.cmp(b.0));
+            let query = params
+                .iter()
+                .map(|(name, value)| format!("{name}={}", encode_query(value)))
+                .collect::<Vec<_>>()
+                .join("&");
+            let response = self.send(Method::Get, None, None, None, Some(&query), JSON_LIMIT)?;
+            match response.status {
+                200..=299 => {}
+                401 => return Err(R2Error::Auth),
+                403 => return Err(R2Error::Forbidden),
+                other => return Err(map_status(other, &response.body)),
+            }
+            let body = String::from_utf8_lossy(&response.body).into_owned();
+            for block in body.split("<Contents>").skip(1) {
+                let Some(key) = xml_field(block, "Key") else {
+                    continue;
+                };
+                out.push(Listed {
+                    key,
+                    size: xml_field(block, "Size")
+                        .and_then(|size| size.parse().ok())
+                        .unwrap_or(0),
+                    etag: xml_field(block, "ETag").map(|etag| etag.trim_matches('"').to_string()),
+                });
+            }
+            match xml_field(&body, "NextContinuationToken") {
+                Some(next) if xml_field(&body, "IsTruncated").as_deref() == Some("true") => {
+                    token = Some(next)
+                }
+                _ => break,
+            }
+        }
+        Ok(out)
     }
 
     pub fn delete_object(&self, key: &str) -> Result<(), R2Error> {
@@ -245,14 +348,22 @@ impl R2Client {
         key: Option<&str>,
         body: Option<&[u8]>,
         content_type: Option<&str>,
-        _extra: Option<(&str, &str)>,
+        query: Option<&str>,
         read_limit: u64,
     ) -> Result<Response, R2Error> {
         let path = match key {
             Some(key) => format!("/{}/{}", self.config.bucket, encode_key(key)),
             None => format!("/{}", self.config.bucket),
         };
-        let url = format!("{}://{}{}", self.config.scheme, self.config.host, path);
+        let query = query.unwrap_or("");
+        let url = if query.is_empty() {
+            format!("{}://{}{}", self.config.scheme, self.config.host, path)
+        } else {
+            format!(
+                "{}://{}{}?{query}",
+                self.config.scheme, self.config.host, path
+            )
+        };
         let payload = body.unwrap_or(&[]);
         let payload_hash = hex(&Sha256::digest(payload));
         let (amz_date, date) = amz_timestamp(&utc_now());
@@ -272,7 +383,7 @@ impl R2Client {
         let authorization = authorization(
             method.as_str(),
             &path,
-            "",
+            query,
             &headers,
             &payload_hash,
             &self.config.access_key,
@@ -302,6 +413,11 @@ impl R2Client {
             Err(error) => return Err(R2Error::Network(error.to_string())),
         };
 
+        // The version token has to be read before the body is consumed.
+        let etag = response
+            .header("etag")
+            .map(|etag| etag.trim().trim_matches('"').to_string());
+
         let mut bytes = Vec::new();
         if read_limit > 0 {
             let limit = read_limit;
@@ -317,6 +433,7 @@ impl R2Client {
         Ok(Response {
             status,
             body: bytes,
+            etag,
         })
     }
 }
@@ -343,6 +460,39 @@ impl Method {
 struct Response {
     status: u16,
     body: Vec<u8>,
+    etag: Option<String>,
+}
+
+/// The text between `<tag>` and `</tag>`, with the five XML entities S3 escapes.
+fn xml_field(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = block.find(&open)? + open.len();
+    let end = start + block[start..].find(&close)?;
+    let raw = block[start..end].trim();
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(index) = rest.find('&') {
+        out.push_str(&rest[..index]);
+        let tail = &rest[index..];
+        let (decoded, len) = if tail.starts_with("&amp;") {
+            ('&', 5)
+        } else if tail.starts_with("&lt;") {
+            ('<', 4)
+        } else if tail.starts_with("&gt;") {
+            ('>', 4)
+        } else if tail.starts_with("&quot;") {
+            ('"', 6)
+        } else if tail.starts_with("&apos;") {
+            ('\'', 6)
+        } else {
+            ('&', 1)
+        };
+        out.push(decoded);
+        rest = &tail[len..];
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 fn map_status(status: u16, body: &[u8]) -> R2Error {
@@ -440,6 +590,12 @@ fn encode_key(key: &str) -> String {
         .map(encode_segment)
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Percent-encodes a query value. Same rule as a path segment: everything outside the
+/// unreserved set is escaped, including `/` and the `+`/`=` of a continuation token.
+fn encode_query(value: &str) -> String {
+    encode_segment(value)
 }
 
 fn encode_segment(segment: &str) -> String {
@@ -563,110 +719,200 @@ mod tests {
         );
     }
 
-    /// Exercises the request/response flow (methods, path, body and manifest round trip)
-    /// against a tiny in-process S3 shim. SigV4 itself is covered by the AWS vector above.
-    #[test]
-    fn round_trips_objects_against_a_local_s3_shim() {
-        use std::collections::BTreeMap;
-        use std::io::{Read, Write};
-        use std::net::TcpListener;
-        use std::sync::{Arc, Mutex};
+    /// A tiny in-process S3 shim: HEAD, GET, PUT, DELETE and ListObjectsV2 act on a map, and
+    /// every object answers with the same content-addressed ETag R2 would give it.
+    struct Shim {
+        addr: String,
+        objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
+    }
 
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let store: Arc<Mutex<BTreeMap<String, Vec<u8>>>> = Arc::new(Mutex::new(BTreeMap::new()));
-        let shared = store.clone();
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let mut buf = Vec::new();
-                let mut chunk = [0u8; 2048];
-                loop {
-                    let Ok(n) = stream.read(&mut chunk) else {
-                        break;
-                    };
-                    if n == 0 {
-                        break;
-                    }
-                    buf.extend_from_slice(&chunk[..n]);
-                    if buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let Some(head_end) = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
-                else {
-                    continue;
-                };
-                let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
-                let mut lines = head.lines();
-                let mut parts = lines.next().unwrap_or("").split_whitespace();
-                let method = parts.next().unwrap_or("");
-                let path = parts.next().unwrap_or("");
-                let mut length = 0usize;
-                for line in lines {
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = buf[head_end..].to_vec();
-                while body.len() < length {
-                    let Ok(n) = stream.read(&mut chunk) else {
-                        break;
-                    };
-                    if n == 0 {
-                        break;
-                    }
-                    body.extend_from_slice(&chunk[..n]);
-                }
-                let key = path.trim_start_matches('/').to_string();
-                let (status, payload): (u16, Vec<u8>) = match method {
-                    "HEAD" => {
-                        if shared.lock().unwrap().contains_key(&key) {
-                            (200, Vec::new())
-                        } else {
-                            (404, Vec::new())
+    fn etag_of(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
+
+    impl Shim {
+        fn start() -> Self {
+            use std::io::{Read, Write};
+            use std::net::TcpListener;
+            use std::sync::{Arc, Mutex};
+
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let objects: Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>> =
+                Arc::new(Mutex::new(Default::default()));
+            let shared = objects.clone();
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let mut head_end = None;
+                    while let Ok(n) = stream.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(index) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            head_end = Some(index + 4);
+                            break;
                         }
                     }
-                    "PUT" => {
-                        shared.lock().unwrap().insert(key, body);
-                        (200, Vec::new())
+                    let Some(head_end) = head_end else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+                    let mut lines = head.lines();
+                    let mut request = lines.next().unwrap_or("").split_whitespace();
+                    let method = request.next().unwrap_or("").to_string();
+                    let target = request.next().unwrap_or("").to_string();
+                    let mut length = 0usize;
+                    for line in lines {
+                        if let Some(value) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
                     }
-                    "GET" => match shared.lock().unwrap().get(&key).cloned() {
-                        Some(bytes) => (200, bytes),
-                        None => (404, Vec::new()),
-                    },
-                    "DELETE" => {
-                        shared.lock().unwrap().remove(&key);
-                        (204, Vec::new())
+                    let mut body = buf[head_end..].to_vec();
+                    while body.len() < length {
+                        let Ok(n) = stream.read(&mut chunk) else {
+                            break;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        body.extend_from_slice(&chunk[..n]);
                     }
-                    _ => (405, Vec::new()),
-                };
-                let reason = match status {
-                    200 => "OK",
-                    204 => "No Content",
-                    404 => "Not Found",
-                    _ => "Error",
-                };
-                let response = format!(
-                    "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    payload.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.write_all(&payload);
-            }
-        });
+                    body.truncate(length);
 
-        let settings = crate::model::settings::Settings {
-            account: format!("http://127.0.0.1:{port}"),
-            access_key: "test-access".into(),
-            secret_key: "test-secret".into(),
-            bucket: "rune-music".into(),
-            volume: 0.85,
-            ..Default::default()
-        };
-        let client = R2Client::new(R2Config::from_settings(&settings).unwrap());
+                    let (path, query) = match target.split_once('?') {
+                        Some((path, query)) => (path.to_string(), query.to_string()),
+                        None => (target.clone(), String::new()),
+                    };
+                    let key = path
+                        .trim_start_matches('/')
+                        .strip_prefix("rune-music/")
+                        .unwrap_or("")
+                        .to_string();
+                    let (status, payload, response_etag) = match method.as_str() {
+                        "PUT" => {
+                            shared.lock().unwrap().insert(key.clone(), body.clone());
+                            ("200 OK".to_string(), Vec::new(), Some(etag_of(&body)))
+                        }
+                        "GET" if query.starts_with("list-type=2") => {
+                            let prefix = query
+                                .split('&')
+                                .find_map(|part| part.strip_prefix("prefix="))
+                                .map(decode_query)
+                                .unwrap_or_default();
+                            let mut xml = String::from(
+                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult>\
+                                 <IsTruncated>false</IsTruncated>",
+                            );
+                            let objects = shared.lock().unwrap();
+                            for (key, bytes) in objects.iter() {
+                                if !key.starts_with(&prefix) {
+                                    continue;
+                                }
+                                xml.push_str(&format!(
+                                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"{}\"</ETag></Contents>",
+                                    bytes.len(),
+                                    etag_of(bytes)
+                                ));
+                            }
+                            xml.push_str("</ListBucketResult>");
+                            ("200 OK".to_string(), xml.into_bytes(), None)
+                        }
+                        "GET" => match shared.lock().unwrap().get(&key) {
+                            Some(bytes) => {
+                                ("200 OK".to_string(), bytes.clone(), Some(etag_of(bytes)))
+                            }
+                            None => ("404 Not Found".to_string(), Vec::new(), None),
+                        },
+                        "HEAD" => {
+                            // The bucket itself (an empty key) always exists.
+                            if key.is_empty() {
+                                ("200 OK".to_string(), Vec::new(), None)
+                            } else {
+                                match shared.lock().unwrap().get(&key) {
+                                    Some(bytes) => {
+                                        ("200 OK".to_string(), Vec::new(), Some(etag_of(bytes)))
+                                    }
+                                    None => ("404 Not Found".to_string(), Vec::new(), None),
+                                }
+                            }
+                        }
+                        "DELETE" => {
+                            shared.lock().unwrap().remove(&key);
+                            ("204 No Content".to_string(), Vec::new(), None)
+                        }
+                        _ => ("405 Method Not Allowed".to_string(), Vec::new(), None),
+                    };
+                    let etag = match &response_etag {
+                        Some(etag) => format!("ETag: \"{etag}\"\r\n"),
+                        None => String::new(),
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{etag}Connection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.write_all(&payload);
+                }
+            });
+            Self {
+                addr: format!("http://127.0.0.1:{port}"),
+                objects,
+            }
+        }
+
+        fn settings(&self) -> crate::model::settings::Settings {
+            crate::model::settings::Settings {
+                account: self.addr.clone(),
+                access_key: "test-access".into(),
+                secret_key: "test-secret".into(),
+                bucket: "rune-music".into(),
+                volume: 0.85,
+                ..Default::default()
+            }
+        }
+
+        fn client(&self) -> R2Client {
+            R2Client::new(R2Config::from_settings(&self.settings()).unwrap())
+        }
+
+        /// Seeds an object the way a previous device would have left it.
+        fn put(&self, key: &str, bytes: &[u8]) {
+            let key = key.strip_prefix("rune-music/").unwrap_or(key).to_string();
+            self.objects.lock().unwrap().insert(key, bytes.to_vec());
+        }
+    }
+
+    fn decode_query(value: &str) -> String {
+        let mut out = String::new();
+        let bytes = value.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("00");
+                if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                    out.push(byte as char);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+        out
+    }
+
+    /// Exercises the request/response flow (methods, path, body and manifest round trip)
+    /// against the shim. SigV4 itself is covered by the AWS vector above.
+    #[test]
+    fn round_trips_objects_against_a_local_s3_shim() {
+        let shim = Shim::start();
+        let client = shim.client();
         let project = client.ensure_project().unwrap();
-        assert!(project.created_bucket);
-        assert!(project.created_library);
         assert!(project.library.songs.is_empty());
 
         client
@@ -697,6 +943,54 @@ mod tests {
             .get_object("songs/demo/audio.mp3", 1024)
             .unwrap()
             .is_none());
+    }
+
+    /// The manifest's ETag is the sync version: a HEAD that matches the stored token skips
+    /// the download, and any write hands back a different token.
+    #[test]
+    fn the_manifest_etag_changes_only_when_it_is_rewritten() {
+        let shim = Shim::start();
+        let client = shim.client();
+        assert!(client.library_version().unwrap().is_none());
+
+        let library = Library::default();
+        let written = client.put_library(&library).unwrap();
+        assert!(written.is_some(), "a PUT reports the version it created");
+        let version = client.library_version().unwrap();
+        assert_eq!(version, written);
+
+        let (read, read_version) = client.get_library_versioned().unwrap().unwrap();
+        assert!(read.songs.is_empty());
+        assert_eq!(read_version, version);
+
+        let mut changed = library.clone();
+        changed.songs.push(crate::model::song::Song {
+            id: "second".into(),
+            title: "Second".into(),
+            audio_ext: "mp3".into(),
+            ..Default::default()
+        });
+        client.put_library(&changed).unwrap();
+        assert_ne!(
+            client.library_version().unwrap(),
+            version,
+            "rewritten bytes must be visible as a new version"
+        );
+    }
+
+    #[test]
+    fn lists_every_object_under_a_prefix() {
+        let shim = Shim::start();
+        let client = shim.client();
+        shim.put("rune-music/songs/one/audio.mp3", b"1234");
+        shim.put("rune-music/songs/two/audio.flac", b"12");
+        shim.put("rune-music/other/audio.mp3", b"1");
+
+        let listed = client.list_objects("songs/").unwrap();
+        let keys: Vec<&str> = listed.iter().map(|item| item.key.as_str()).collect();
+        assert_eq!(keys, ["songs/one/audio.mp3", "songs/two/audio.flac"]);
+        assert_eq!(listed[0].size, 4);
+        assert!(listed[0].etag.is_some());
     }
 
     /// R2 rejects a timestamp with colons (`400 InvalidArgument`), so the header format

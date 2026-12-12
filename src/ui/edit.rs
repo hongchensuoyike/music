@@ -1,0 +1,262 @@
+//! Editing one song: its text fields and cover on one page, its lyrics on another.
+//!
+//! Every save is written to R2 first and to this device only after that succeeds, so the
+//! cloud stays the single source of truth: a failed save leaves the local copy exactly as it
+//! was, and the next launch pulls the truth back.
+
+use super::*;
+use rune::{row, text, FileDialogOptions, Tx};
+use rune_kit::{Kit, TextArea, TextInput};
+
+use crate::model::State;
+
+pub fn edit(s: &State, t: &AppTheme, k: &Kit) -> El {
+    let mut items: Vec<El> = Vec::new();
+    let cover_name = s.edit.cover.as_ref().map(|h| h.name().to_string());
+
+    items.push(
+        card(t)
+            .key("edit/details")
+            .child(pick_row(
+                t,
+                "edit/pick-cover",
+                icons::image(18.0, t.text),
+                crate::t!("edit.cover"),
+                Some(cover_name.unwrap_or_else(|| crate::t!("edit.cover_keep").to_string())),
+                |_s: &mut State, tx: &mut Tx| {
+                    let options = FileDialogOptions {
+                        title: crate::t!("edit.cover_change").into(),
+                        ..Default::default()
+                    }
+                    .filter(
+                        crate::t!("add.image_filter"),
+                        &["png", "jpg", "jpeg", "webp", "gif"],
+                    );
+                    tx.pick_file(options, |s: &mut State, result, tx| match result {
+                        Ok(Some(handle)) => {
+                            s.edit.cover = Some(handle);
+                            s.edit.error = None;
+                            tx.instant();
+                        }
+                        Ok(None) => {}
+                        Err(_) => s.edit.error = Some(crate::t!("add.picker_failed").into()),
+                    });
+                },
+            ))
+            .child(divider(t))
+            .child(field_label(t, crate::t!("edit.title")))
+            .child(
+                TextInput::new(&s.edit.title)
+                    .placeholder(crate::t!("add.title_placeholder"))
+                    .width(None)
+                    .height(metrics::FIELD_H)
+                    .on_edit(|s: &mut State| &mut s.edit.title)
+                    .build(k)
+                    .key("edit/title"),
+            )
+            .child(field_label(t, crate::t!("edit.artist")))
+            .child(
+                TextInput::new(&s.edit.artist)
+                    .placeholder(crate::t!("add.artist_placeholder"))
+                    .width(None)
+                    .height(metrics::FIELD_H)
+                    .on_edit(|s: &mut State| &mut s.edit.artist)
+                    .build(k)
+                    .key("edit/artist"),
+            ),
+    );
+
+    items.push(lyrics_row(s, t));
+    items.push(
+        text(crate::t!("edit.audio_locked"))
+            .font(CAPTION)
+            .color(t.muted)
+            .w_full()
+            .wrap()
+            .key("edit/audio-locked"),
+    );
+
+    if let Some(error) = &s.edit.error {
+        items.push(error_notice(t, error.clone()).key("edit/error"));
+    }
+
+    let ready = s.edit.ready() && s.settings.is_configured();
+    let label = if s.edit.saving {
+        crate::t!("edit.saving")
+    } else {
+        crate::t!("edit.save")
+    };
+    let mut footer_items = vec![primary(t, label, "edit/save", ready, |s: &mut State| {
+        s.save_edit();
+    })];
+    if s.edit.saving {
+        footer_items.insert(0, busy(t, k, crate::t!("edit.saving")));
+    }
+
+    screen(
+        s,
+        "edit",
+        Some(header(s, t, crate::t!("edit.header"), None, true)),
+        body(items),
+        Some(footer(t, footer_items)),
+    )
+}
+
+pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
+    let mut items: Vec<El> = Vec::new();
+    let file_name = s
+        .lyrics_edit
+        .file
+        .as_ref()
+        .map(|handle| handle.name().to_string());
+
+    items.push(
+        card(t)
+            .key("edit-lyrics/card")
+            .child(field_label(t, crate::t!("edit.lyrics")))
+            .child(
+                TextArea::new(&s.lyrics_edit.text)
+                    .placeholder(crate::t!("edit.lyrics_placeholder"))
+                    .width(None)
+                    .rows(14)
+                    .on_edit(|s: &mut State| &mut s.lyrics_edit.text)
+                    .build(k)
+                    .key("edit-lyrics/text"),
+            )
+            .child(divider(t))
+            .child(pick_row(
+                t,
+                "edit-lyrics/pick",
+                icons::folder(18.0, t.text),
+                crate::t!("edit.lyrics_import"),
+                file_name,
+                |_s: &mut State, tx: &mut Tx| {
+                    let options = FileDialogOptions {
+                        title: crate::t!("add.lyrics_title").into(),
+                        ..Default::default()
+                    }
+                    .filter(crate::t!("add.lyrics_filter"), &["lrc", "txt"]);
+                    tx.pick_file(options, |s: &mut State, result, tx| match result {
+                        Ok(Some(handle)) => {
+                            s.lyrics_edit.file = Some(handle);
+                            s.lyrics_edit.error = None;
+                            tx.instant();
+                        }
+                        Ok(None) => {}
+                        Err(_) => s.lyrics_edit.error = Some(crate::t!("add.picker_failed").into()),
+                    });
+                },
+            )),
+    );
+
+    items.push(
+        text(crate::t!("edit.lyrics_hint"))
+            .font(CAPTION)
+            .color(t.muted)
+            .w_full()
+            .wrap()
+            .key("edit-lyrics/hint"),
+    );
+
+    if let Some(error) = &s.lyrics_edit.error {
+        items.push(error_notice(t, error.clone()).key("edit-lyrics/error"));
+    }
+
+    let label = if s.lyrics_edit.saving {
+        crate::t!("edit.saving")
+    } else {
+        crate::t!("edit.save")
+    };
+    let mut footer_items = Vec::new();
+    if s.lyrics_edit.saving {
+        footer_items.push(busy(t, k, crate::t!("edit.saving")));
+    }
+    footer_items.push(primary(
+        t,
+        label,
+        "edit-lyrics/save",
+        true,
+        |s: &mut State| {
+            s.save_edit_lyrics();
+        },
+    ));
+    if s.current_song().is_some_and(|song| song.has_lyrics()) {
+        footer_items.push(danger(
+            t,
+            crate::t!("edit.lyrics_clear"),
+            "edit-lyrics/clear",
+            |s| {
+                s.lyrics_clear_confirm = true;
+            },
+        ));
+    }
+
+    screen(
+        s,
+        "edit-lyrics",
+        Some(header(s, t, crate::t!("edit.lyrics_header"), None, true)),
+        body(items),
+        Some(footer(t, footer_items)),
+    )
+}
+
+fn lyrics_row(s: &State, t: &AppTheme) -> El {
+    let count = s.current_song().map_or(0, |song| song.lyrics_lines);
+    let value = if count == 0 {
+        crate::t!("edit.lyrics_none").to_string()
+    } else {
+        crate::tf!("edit.lyrics_count", &[("count", &count)])
+    };
+    row()
+        .key("edit/lyrics")
+        .role("button")
+        .label(crate::t!("edit.lyrics"))
+        .focusable(true)
+        .w_full()
+        .min_h(52.0)
+        .gap(metrics::GAP)
+        .center_y()
+        .radius(12.0)
+        .px(metrics::GAP)
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State, tx: &mut Tx| s.begin_edit_lyrics(tx))
+        .child(
+            el().size(36.0, 36.0)
+                .radius(11.0)
+                .center()
+                .fill(t.surface_2)
+                .child(icons::lyrics(18.0, t.brand)),
+        )
+        .child(
+            text(crate::t!("edit.lyrics"))
+                .font(BODY)
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(text(value).font(CAPTION).color(t.muted))
+        .child(icons::chevron(14.0, t.faint))
+}
+
+fn busy(t: &AppTheme, k: &Kit, label: &'static str) -> El {
+    row()
+        .w_full()
+        .gap(metrics::GAP)
+        .center_y()
+        .child(rune_kit::Loader::new().size(16.0).color(t.brand).build(k))
+        .child(text(label).font(CAPTION).color(t.brand))
+}
+
+fn footer(t: &AppTheme, items: Vec<El>) -> El {
+    col()
+        .key("edit/footer")
+        .w_full()
+        .gap(metrics::GAP)
+        .px(metrics::PAD)
+        .pt(metrics::GAP)
+        .pb(metrics::GAP)
+        .fill(t.surface)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+        .children(items)
+}

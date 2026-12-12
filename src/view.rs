@@ -18,6 +18,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Lyrics => ui::lyrics::lyrics(s, &t, &k),
         Screen::Add => ui::add::add(s, &t, &k),
         Screen::Settings => ui::settings::settings(s, &t, &k),
+        Screen::Edit => ui::edit::edit(s, &t, &k),
+        Screen::EditLyrics => ui::edit::edit_lyrics(s, &t, &k),
     };
 
     let mut root = col()
@@ -67,6 +69,34 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
             ],
             |s: &mut State| s.delete_confirm = None,
+        ));
+    }
+    if s.lyrics_clear_confirm {
+        root = root.child(ui::sheet(
+            &t,
+            crate::t!("edit.lyrics_empty_title"),
+            crate::t!("edit.lyrics_empty_message"),
+            vec![
+                ui::danger(
+                    &t,
+                    crate::t!("common.delete"),
+                    "lyrics-clear/confirm",
+                    |s| {
+                        s.lyrics_clear_confirm = false;
+                        s.clear_lyrics();
+                    },
+                ),
+                ui::secondary(
+                    &t,
+                    crate::t!("common.cancel"),
+                    "lyrics-clear/cancel",
+                    true,
+                    |s| {
+                        s.lyrics_clear_confirm = false;
+                    },
+                ),
+            ],
+            |s: &mut State| s.lyrics_clear_confirm = false,
         ));
     }
     if s.clear_cache_confirm {

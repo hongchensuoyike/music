@@ -16,6 +16,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("lyrics-hold", scene_lyrics_hold),
     ("detail-sleep", scene_detail_sleep),
     ("add", scene_add),
+    ("edit", scene_edit),
+    ("edit-lyrics", scene_edit_lyrics),
     ("settings", scene_settings),
     ("settings-connected", scene_settings_connected),
     ("settings-syncing", scene_settings_syncing),
@@ -99,6 +101,41 @@ pub(crate) fn scene_add(s: &mut State) {
     s.add.lyrics = Some(FileHandle::from_bytes("aurora.lrc", Vec::new()));
     s.add.title = TextEdit::new("Aurora");
     s.add.artist = TextEdit::new("Aria");
+}
+
+/// The song page's pencil: title, artist, cover and the way into the lyrics editor.
+pub(crate) fn scene_edit(s: &mut State) {
+    scene_detail(s);
+    s.screen = Screen::Edit;
+    if let Some(song) = s.songs.first() {
+        s.edit = crate::model::EditDraft {
+            song_id: song.id.clone(),
+            title: TextEdit::new(song.title.clone()),
+            artist: TextEdit::new(song.artist.clone()),
+            cover: Some(FileHandle::from_bytes("aurora.jpg", Vec::new())),
+            error: None,
+            saving: false,
+        };
+    }
+}
+
+/// The lyrics editor, opened on the song page's lyrics.
+pub(crate) fn scene_edit_lyrics(s: &mut State) {
+    scene_detail(s);
+    s.screen = Screen::EditLyrics;
+    if let Some(song) = s.songs.first() {
+        s.lyrics_edit = crate::model::LyricsDraft {
+            song_id: song.id.clone(),
+            text: TextEdit::new(
+                crate::model::lyrics::FIXTURE
+                    .replace("\n", "\n")
+                    .to_string(),
+            ),
+            file: None,
+            error: None,
+            saving: false,
+        };
+    }
 }
 
 fn demo_settings() -> Settings {

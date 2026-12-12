@@ -3,6 +3,7 @@
 //! Layout under the app directory:
 //!   settings.json      R2 credentials + volume
 //!   library.json       the song list (metadata only)
+//!   library.etag       the version token of the manifest bytes held in library.json
 //!   cache/<id>/audio.* one decoded-by-the-player file per song
 //!   cache/<id>/cover.*
 //!   cache/<id>/lyrics.lrc
@@ -54,6 +55,28 @@ pub fn library_path() -> PathBuf {
 
 pub fn cache_root() -> PathBuf {
     app_dir().join("cache")
+}
+
+/// The bucket-side version of the manifest this device holds. It sits next to
+/// `library.json` and is written in the same round, so a refresh compares it by HEAD.
+pub fn library_etag_path() -> PathBuf {
+    app_dir().join("library.etag")
+}
+
+pub fn load_etag(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+pub fn save_etag(path: &Path, etag: Option<&str>) -> Result<(), String> {
+    match etag.map(str::trim).filter(|etag| !etag.is_empty()) {
+        Some(etag) => write_atomic(path, etag.as_bytes()),
+        None => {
+            let _ = std::fs::remove_file(path);
+            Ok(())
+        }
+    }
 }
 
 /// Reads a picker handle on a worker thread, refusing paths larger than `max`.

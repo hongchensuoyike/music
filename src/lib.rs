@@ -24,6 +24,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if s.delete_confirm.is_some() {
                 s.delete_confirm = None;
+            } else if s.lyrics_clear_confirm {
+                s.lyrics_clear_confirm = false;
             } else if s.clear_cache_confirm {
                 s.clear_cache_confirm = false;
             } else if s.remove_creds_confirm {
@@ -90,7 +92,10 @@ fn app() -> App<State> {
             s.sync_latest.set_waker(waker.clone());
             s.upload_latest.set_waker(waker.clone());
             s.load_latest.set_waker(waker.clone());
-            s.delete_latest.set_waker(waker);
+            s.delete_latest.set_waker(waker.clone());
+            s.edit_latest.set_waker(waker.clone());
+            s.lyrics_latest.set_waker(waker.clone());
+            s.recover_latest.set_waker(waker);
         }),
         ..AppSpec::new(
             "Music",

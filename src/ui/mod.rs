@@ -13,6 +13,7 @@ use crate::theme::{metrics, AppTheme};
 
 pub mod add;
 pub mod detail;
+pub mod edit;
 pub mod icons;
 pub mod lyrics;
 pub mod music;
@@ -145,6 +146,28 @@ pub fn header_leading(
 pub fn icon_button<F>(t: &AppTheme, icon: El, key: &str, label: impl Into<String>, on: F) -> El
 where
     F: Fn(&mut State) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label.into())
+        .focusable(true)
+        .size(38.0, 38.0)
+        .radius(19.0)
+        .center()
+        .fill(t.surface_2)
+        .border(1.0, t.line)
+        .hover(lighten(t.surface_2, t.dark))
+        .press(t.line_strong)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(icon)
+}
+
+/// The same round control as [`icon_button`], for actions that need a `Tx` to repaint.
+pub fn icon_button_tx<F>(t: &AppTheme, icon: El, key: &str, label: impl Into<String>, on: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
     row()
         .key(key)
