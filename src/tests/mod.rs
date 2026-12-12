@@ -492,9 +492,9 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
     state.lyric_index = Some(20);
     let mut r = rt(state);
 
-    // Ten preview lines with the current one in the middle of the run, so the page reads as
-    // a window onto the song instead of a single caption.
-    for index in 15..=24 {
+    // The run is as long as the page holds, the current line in the middle of it: this window
+    // fits fourteen rows around line 20.
+    for index in 13..=26 {
         let key = format!("song/preview/{index}");
         assert!(
             r.find(&key).is_some(),
@@ -502,10 +502,10 @@ fn the_lyric_preview_opens_the_lyrics_page_and_its_down_button_returns() {
         );
     }
     assert!(
-        r.find("song/preview/14").is_none(),
+        r.find("song/preview/12").is_none(),
         "no line before the run"
     );
-    assert!(r.find("song/preview/25").is_none(), "no line after the run");
+    assert!(r.find("song/preview/27").is_none(), "no line after the run");
 
     // The preview is bare text: it keeps the 12 pt page inset on both sides instead of
     // running off the right edge as a full-width card would with margins.
@@ -601,7 +601,7 @@ fn the_preview_gives_rows_back_on_the_shortest_window() {
     );
     assert!(
         r.find("song/preview/14").is_none(),
-        "the full ten-row run did not fit"
+        "the full run did not fit"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

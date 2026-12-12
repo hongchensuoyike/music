@@ -26,9 +26,9 @@ const ARM_STYLUS: [f32; 2] = [0.732, 0.366];
 pub(crate) const LABEL_DIAMETER: f32 = 0.59;
 /// How far a finger (or the mouse) has to travel down the page before it collapses.
 const SWIPE_DOWN_PT: f32 = 88.0;
-/// The most lyric rows the preview under the disc shows: the current line sits in the middle,
-/// so the reader sees the lines around it instead of a single caption.
-const PREVIEW_LINES: usize = 10;
+/// The fewest lyric rows the preview keeps while the disc still fits at its largest: a short
+/// window shows a usable glimpse of the words instead of a single line.
+const PREVIEW_MIN_ROWS: usize = 5;
 /// One preview row: its text height and the column's tight gap under it.
 const PREVIEW_ROW_H: f32 = 26.0;
 const PREVIEW_ROW_GAP: f32 = metrics::n(1);
@@ -705,10 +705,18 @@ fn page_plan(s: &State, notice: bool) -> PagePlan {
         PHONE_H + TITLEBAR_H
     };
     let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - CONTROLS_H;
-    let mut rows = PREVIEW_LINES;
-    while rows > 1 && lines_h(rows) > page - RECORD_MIN_H - 3.0 * PAGE_GAP_MIN {
-        rows -= 1;
-    }
+    // Rows are read off the height, not capped: a tall desktop window shows as much of the song
+    // as the disc leaves it. The run is the longest that still fits with the disc at `RECORD_MAX`
+    // and the gaps at `PAGE_GAP_MIN`; twice that room, never fewer than `PREVIEW_MIN_ROWS`, and
+    // never more than the disc giving way to `RECORD_MIN_H` would allow.
+    let pitch = PREVIEW_ROW_H + PREVIEW_ROW_GAP;
+    let rows_of = |room: f32| (((room + PREVIEW_ROW_GAP) / pitch).floor()).max(0.0) as usize;
+    let with_full_disc = rows_of(page - RECORD_MAX - 3.0 * PAGE_GAP_MIN);
+    let with_small_disc = rows_of(page - RECORD_MIN_H - 3.0 * PAGE_GAP_MIN).max(1);
+    let rows = with_full_disc
+        .max(PREVIEW_MIN_ROWS)
+        .min(with_small_disc)
+        .max(1);
     let lines = lines_h(rows);
     // The middle gap also holds the status line, so it is at least as tall as that line; the
     // disc gives up the difference, and all three gaps stay equal.
@@ -734,9 +742,9 @@ fn spacer(height: f32) -> El {
     el().w_full().h(height).a11y_hidden()
 }
 
-/// The ten-line lyric preview. The whole block is the way into the lyrics page, where the
-/// full list scrolls and seeks. `rows` comes from the page plan, so the block is exactly as
-/// tall as the rhythm expects.
+/// The lyric preview: the current line in the middle of a run as long as the page holds. The
+/// whole block is the way into the lyrics page, where the full list scrolls and seeks. `rows`
+/// comes from the page plan, so the block is exactly as tall as the rhythm expects.
 fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
     let mut lines: Vec<El> = Vec::new();
     if s.lyrics.lines.is_empty() {
