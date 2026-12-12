@@ -1246,11 +1246,11 @@ fn the_pencil_edits_the_song_and_then_its_lyrics() {
     assert!(r.state.lyrics_edit.error.is_some());
     assert!(r.find("screen/edit-lyrics").is_some());
 
-    // Back goes to the song's fields, then to the list.
+    // Back goes to the song's fields, then to the song the edit came from.
     tap(&mut r, "header/back");
     assert!(r.find("screen/edit").is_some());
     tap(&mut r, "header/back");
-    assert!(r.find("screen/music").is_some());
+    assert!(r.find("screen/detail").is_some());
     let _ = std::fs::remove_dir_all(dir);
 }
 

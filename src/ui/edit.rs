@@ -66,7 +66,14 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit) -> El {
             ),
     );
 
-    items.push(lyrics_row(s, t));
+    // Same card as the fields above; the row brings its own 12 pt inset, so the card adds
+    // none of its own.
+    items.push(
+        card(t)
+            .key("edit/lyrics-card")
+            .padding(0.0)
+            .child(lyrics_row(s, t)),
+    );
     items.push(
         text(crate::t!("edit.audio_locked"))
             .font(CAPTION)
@@ -75,6 +82,10 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit) -> El {
             .wrap()
             .key("edit/audio-locked"),
     );
+
+    if !s.settings.is_configured() {
+        items.push(notice(t, crate::t!("edit.needs_r2")).key("edit/no-r2"));
+    }
 
     if let Some(error) = &s.edit.error {
         items.push(error_notice(t, error.clone()).key("edit/error"));
@@ -157,6 +168,10 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
             .wrap()
             .key("edit-lyrics/hint"),
     );
+
+    if !s.settings.is_configured() {
+        items.push(notice(t, crate::t!("edit.needs_r2")).key("edit-lyrics/no-r2"));
+    }
 
     if let Some(error) = &s.lyrics_edit.error {
         items.push(error_notice(t, error.clone()).key("edit-lyrics/error"));

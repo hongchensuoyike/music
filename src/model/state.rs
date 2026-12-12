@@ -410,9 +410,9 @@ impl State {
         match self.screen {
             Screen::Lyrics => self.screen = Screen::Song,
             Screen::EditLyrics => self.screen = Screen::Edit,
-            Screen::Song | Screen::Edit | Screen::Add | Screen::Settings => {
-                self.screen = Screen::Music
-            }
+            // An edit is opened from the song page, so its back arrow returns there.
+            Screen::Edit => self.screen = Screen::Song,
+            Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
             Screen::Music => {}
         }
     }

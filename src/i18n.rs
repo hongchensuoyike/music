@@ -204,6 +204,13 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
             "音频文件不能替换。想换成另一份音源，请把它作为新歌上传。",
         ],
     ),
+    (
+        "edit.needs_r2",
+        [
+            "Editing writes to R2 first, so connect it in Settings before saving.",
+            "编辑会先写入 R2，请先在设置里连接。",
+        ],
+    ),
     ("edit.save", ["Save", "保存"]),
     ("edit.saving", ["Saving…", "正在保存…"]),
     ("edit.lyrics_header", ["Edit lyrics", "编辑歌词"]),
