@@ -197,6 +197,12 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
     let row_h = s.settings.row_h as f32;
     let cover = (row_h - 20.0).clamp(32.0, 72.0);
     let id = song.id.clone();
+    let drag_id = song.id.clone();
+    let index = s
+        .songs
+        .iter()
+        .position(|candidate| candidate.id == song.id)
+        .unwrap_or(0);
     let key = |part: &str| format!("song/{}/{part}", song.id);
     let label = match lyric {
         Some(line) => crate::tf!(
@@ -225,6 +231,23 @@ fn song_row(s: &State, t: &AppTheme, song: &crate::model::song::Song, lyric: Opt
         .press(t.line)
         .motion(rune::tok::motion::SNAPPY)
         .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
+        // A row is both a drag source and a drop target: dropping it on another row moves it
+        // there. A filtered list has hits but no order, so its rows do not drag.
+        .on_drag_payload(move |s: &State| {
+            if s.search.text.trim().is_empty() {
+                Some(rune::DragPayload::new(drag_id.clone()))
+            } else {
+                None
+            }
+        })
+        .drag_preview_label(song.title.clone())
+        .accepts_payload(|_s: &State, payload: &rune::DragPayload| payload.is::<String>())
+        .on_payload_drop_as::<State, String>(
+            move |s: &mut State, dragged: &String, point: rune::PointerEvent, tx: &mut Tx| {
+                // The lower half of a row means "below it", so a drag can land anywhere.
+                s.drop_song(dragged, index, point.y > point.h * 0.5, tx);
+            },
+        )
         .child(cover_tile(song, cover, t).key(key("cover")))
         .child(
             col()

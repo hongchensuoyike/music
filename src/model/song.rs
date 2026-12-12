@@ -37,6 +37,11 @@ pub struct Song {
     #[serde(default)]
     pub assets_rev: u64,
 
+    /// The song's place in the list; smaller comes first. `None` until the list has ever been
+    /// dragged, when the order stays newest-first and nothing pretends to have a position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<i64>,
+
     /// These three are derived from the cache directory on every launch, so they are
     /// never written to `library.json`.
     #[serde(skip)]
@@ -153,13 +158,40 @@ impl Default for Library {
     }
 }
 
+/// The gap between two neighbours in a numbered list. A drag renumbers the whole list, so
+/// the value only has to be positive and strictly increasing.
+pub const POSITION_STEP: i64 = 1024;
+
+/// The list order: a manual position when the list has one, newest-first otherwise.
+fn song_order(a: &Song, b: &Song) -> std::cmp::Ordering {
+    match (a.position, b.position) {
+        (Some(a_pos), Some(b_pos)) => a_pos.cmp(&b_pos),
+        // A list that only partly carries positions is on its way to being numbered; until
+        // then the numbered songs keep the top and the rest follow newest-first.
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+    .then_with(|| b.added_ms.cmp(&a.added_ms))
+    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+}
+
+/// Sorts the list and makes a half-numbered one whole: a manifest that mixes positions and
+/// none is numbered in the order just computed, so the next drag starts from a full sequence.
+pub fn sort_songs(songs: &mut Vec<Song>) {
+    songs.sort_by(song_order);
+    if songs.iter().any(|song| song.position.is_some())
+        && songs.iter().any(|song| song.position.is_none())
+    {
+        for (index, song) in songs.iter_mut().enumerate() {
+            song.position = Some(((index as i64) + 1) * POSITION_STEP);
+        }
+    }
+}
+
 impl Library {
     pub fn sort(&mut self) {
-        self.songs.sort_by(|a, b| {
-            b.added_ms
-                .cmp(&a.added_ms)
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        });
+        sort_songs(&mut self.songs);
     }
 
     pub fn remove(&mut self, id: &str) -> bool {

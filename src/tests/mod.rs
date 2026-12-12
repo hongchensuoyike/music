@@ -1322,3 +1322,99 @@ fn search_reaches_the_lyrics_and_shows_the_line() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A dragged row moves to the drop slot, the whole list is renumbered, and the new order is
+/// written to the local library so a restart keeps it.
+#[test]
+fn dropping_a_row_moves_it_and_renumbers_the_list() {
+    let (mut state, dir) = fixture();
+    let mut tx = rune::Tx::default();
+    // The fixture lists aurora, harbor, paper-moon, newest first and unnumbered.
+    assert!(state.songs.iter().all(|song| song.position.is_none()));
+
+    state.drop_song("paper-moon", 0, false, &mut tx);
+    assert_eq!(
+        state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"]
+    );
+    assert_eq!(
+        state
+            .songs
+            .iter()
+            .map(|s| s.position.expect("a dragged list is numbered"))
+            .collect::<Vec<_>>(),
+        [1024, 2048, 3072]
+    );
+
+    // The lower half of a row means "below it".
+    state.drop_song("paper-moon", 2, true, &mut tx);
+    assert_eq!(
+        state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["aurora", "harbor", "paper-moon"]
+    );
+
+    let saved: model::song::Library =
+        serde_json::from_slice(&std::fs::read(dir.join("library.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["aurora", "harbor", "paper-moon"]
+    );
+
+    // A filter is not the list: nothing moves while a query is on.
+    state.search = rune::TextEdit::new("a");
+    state.drop_song("paper-moon", 0, false, &mut tx);
+    assert_eq!(
+        state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["aurora", "harbor", "paper-moon"]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The gesture itself: pressing a row, moving past the drag threshold and releasing over
+/// another row hands the id to the drop target, which moves the song.
+#[test]
+fn dragging_a_row_with_the_pointer_reorders_the_list() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    let (from_x, from_y) = r.find("song/paper-moon").expect("the last row");
+    let (to_x, to_y) = r.find("song/aurora").expect("the first row");
+
+    r.pointer_down(from_x, from_y);
+    // Two moves: the first crosses the drag threshold, the second lands on the target.
+    r.pointer_move(from_x, from_y - 24.0);
+    r.pointer_move(to_x, to_y - 24.0);
+    r.pointer_up(to_x, to_y - 24.0);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert_eq!(
+        r.state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"],
+        "a drop on the upper half places the song above that row"
+    );
+    assert!(
+        r.find("screen/music").is_some(),
+        "a drag never opens a song"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

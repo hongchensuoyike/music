@@ -107,6 +107,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   reports the ids whose object is gone from R2 so they are not asked for again. Other rounds only
   follow a round that brought something home: a library whose lyrics are really missing must not
   spin.
+- **The list order is a number, not an index.** `Song.position` decides the order; a list where
+  no song has one stays newest-first, and a half-numbered list is numbered once on sort. A drag
+  removes and re-inserts the row, renumbers the whole list by `POSITION_STEP`, and writes the
+  manifest once (`move_songs` touches only the ids it was given, so a song another device added
+  meanwhile keeps its place). A filtered list never reorders: its hits are not the list. A new
+  upload takes `lowest - POSITION_STEP`, so it lands on top of a numbered list.
 - **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
   offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
 - **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,

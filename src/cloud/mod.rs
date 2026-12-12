@@ -67,6 +67,15 @@ pub struct LyricsEditJob {
     pub now_ms: i64,
 }
 
+/// A new manual order for the list: song id and the position it should take.
+pub struct MoveJob {
+    pub order: Vec<(String, i64)>,
+    pub settings: Settings,
+    pub cache_root: PathBuf,
+    pub library_path: PathBuf,
+    pub etag_path: PathBuf,
+}
+
 /// Rebuilds manifest entries from the objects that are actually in the bucket.
 pub struct RecoverJob {
     pub settings: Settings,
@@ -194,6 +203,11 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
     }
 
     let mut library = project.library;
+    // A numbered list would otherwise drop the new song at the bottom: place it above the
+    // first entry. An unnumbered list keeps its newest-first order and needs no position.
+    if let Some(lowest) = library.songs.iter().filter_map(|song| song.position).min() {
+        song.position = Some(lowest - crate::model::song::POSITION_STEP);
+    }
     library.upsert(song.clone());
     let version = client.put_library(&library).map_err(err)?;
     // The document and its version are written in one round: a refresh compares the token
@@ -595,6 +609,34 @@ pub fn edit_lyrics(job: LyricsEditJob) -> Result<Song, String> {
     cache::save_library(&job.library_path, &library)?;
     cache::save_etag(&job.etag_path, version.as_deref())?;
     Ok(song)
+}
+
+/// Writes a new list order. Only the songs this device knows are touched, so a song another
+/// device added while the drag was in flight keeps its own place instead of disappearing.
+pub fn move_songs(job: MoveJob) -> Result<Library, String> {
+    let settings = normalize(job.settings)?;
+    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
+    let project = client.ensure_project().map_err(err)?;
+    let mut library = project.library;
+
+    let mut changed = false;
+    for (id, position) in &job.order {
+        if let Some(song) = library.songs.iter_mut().find(|song| &song.id == id) {
+            if song.position != Some(*position) {
+                song.position = Some(*position);
+                changed = true;
+            }
+        }
+    }
+    library.sort();
+    if changed {
+        let version = client.put_library(&library).map_err(err)?;
+        cache::save_etag(&job.etag_path, version.as_deref())?;
+    }
+
+    cache::scan_cache(&job.cache_root, &mut library.songs);
+    cache::save_library(&job.library_path, &library)?;
+    Ok(library)
 }
 
 /// Downloads the lyrics for songs that do not have them locally, one object at a time.
@@ -1312,6 +1354,26 @@ mod tests {
         );
         assert_eq!(lost.title, "lost", "the id is the only name a bucket has");
         assert_eq!(remote_library(&shim).songs.len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A drag writes the new positions to the manifest; the next refresh on another device
+    /// therefore sees the same order.
+    #[test]
+    fn moving_songs_writes_the_new_order_to_the_manifest() {
+        let (shim, song, settings, dir) = edit_fixture("move");
+        let moved = move_songs(MoveJob {
+            order: vec![(song.id.clone(), 4096)],
+            settings,
+            cache_root: dir.join("cache"),
+            library_path: dir.join("library.json"),
+            etag_path: dir.join("library.etag"),
+        })
+        .unwrap();
+
+        assert_eq!(moved.songs[0].position, Some(4096));
+        assert_eq!(remote_library(&shim).songs[0].position, Some(4096));
+        assert!(dir.join("library.etag").is_file());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

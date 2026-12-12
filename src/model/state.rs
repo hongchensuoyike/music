@@ -181,6 +181,7 @@ pub struct State {
     pub delete_latest: Latest<Result<(), String>>,
     pub edit_latest: Latest<Result<Song, String>>,
     pub lyrics_latest: Latest<Result<Song, String>>,
+    pub order_latest: Latest<Result<Library, String>>,
     pub recover_latest: Latest<Result<cloud::Recovered, String>>,
     pub recovering: bool,
 
@@ -329,6 +330,7 @@ impl State {
             delete_latest: Latest::default(),
             edit_latest: Latest::default(),
             lyrics_latest: Latest::default(),
+            order_latest: Latest::default(),
             recover_latest: Latest::default(),
             recovering: false,
             sleep: SleepTimer::default(),
@@ -642,6 +644,7 @@ impl State {
         self.edit_latest.cancel();
         self.lyrics_latest.cancel();
         self.recover_latest.cancel();
+        self.order_latest.cancel();
         self.prefetch_latest.cancel();
         self.prefetch_active = false;
         self.prefetch_failed.clear();
@@ -651,17 +654,61 @@ impl State {
         self.recovering = false;
     }
 
+    /// A row dropped onto another one: the dragged song moves to that row's slot and the
+    /// whole list is numbered again, then written to R2 as one manifest update.
+    pub fn drop_song(&mut self, dragged: &str, target: usize, after: bool, tx: &mut Tx) {
+        // A filtered list is not the list: its order means nothing to drag.
+        if !self.search.text.trim().is_empty() {
+            return;
+        }
+        let Some(from) = self.songs.iter().position(|song| song.id == dragged) else {
+            return;
+        };
+        if from == target {
+            return;
+        }
+        let mut to = if after { target + 1 } else { target };
+        if from < to {
+            to -= 1;
+        }
+        if to == from {
+            return;
+        }
+        let song = self.songs.remove(from);
+        self.songs.insert(to.min(self.songs.len()), song);
+        for (index, song) in self.songs.iter_mut().enumerate() {
+            song.position = Some(((index as i64) + 1) * super::song::POSITION_STEP);
+        }
+        self.save_library();
+        self.index_dirty = true;
+        self.toast = None;
+
+        if self.settings.is_configured() {
+            self.cancel_sync();
+            let order = self
+                .songs
+                .iter()
+                .map(|song| (song.id.clone(), song.position.unwrap_or(0)))
+                .collect();
+            let job = cloud::MoveJob {
+                order,
+                settings: self.settings.clone(),
+                cache_root: self.cache_root.clone(),
+                library_path: self.library_path.clone(),
+                etag_path: self.etag_path.clone(),
+            };
+            self.order_latest.request(job, cloud::move_songs);
+        }
+        tx.instant();
+    }
+
     /// Puts a written song back into the list, keeping the list's order.
     fn replace_song(&mut self, song: Song) {
         match self.songs.iter_mut().find(|s| s.id == song.id) {
             Some(slot) => *slot = song,
             None => self.songs.push(song),
         }
-        self.songs.sort_by(|a, b| {
-            b.added_ms
-                .cmp(&a.added_ms)
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        });
+        super::song::sort_songs(&mut self.songs);
     }
 
     fn cancel_sync(&mut self) {
@@ -1436,11 +1483,7 @@ impl State {
                 Ok(song) => {
                     self.songs.retain(|s| s.id != song.id);
                     self.songs.push(song);
-                    self.songs.sort_by(|a, b| {
-                        b.added_ms
-                            .cmp(&a.added_ms)
-                            .then_with(|| a.title.cmp(&b.title))
-                    });
+                    super::song::sort_songs(&mut self.songs);
                     self.refresh_cache_stats();
                     self.save_library();
                     self.add.reset();
@@ -1495,6 +1538,22 @@ impl State {
                     self.toast_until = clock + 3.0;
                 }
                 Err(error) => self.lyrics_edit.error = Some(error),
+            }
+            tx.instant();
+        }
+
+        if let Some(result) = self.order_latest.take() {
+            changed = true;
+            match result {
+                Ok(library) => {
+                    self.songs = library.songs;
+                    self.refresh_cache_stats();
+                }
+                Err(error) => {
+                    // The local order stands until the next refresh pulls the cloud's back.
+                    self.toast = Some(error);
+                    self.toast_until = clock + 4.0;
+                }
             }
             tx.instant();
         }
@@ -1737,6 +1796,7 @@ fn fixture_songs() -> Vec<Song> {
             cached_audio: true,
             cached_cover: false,
             cached_lyrics: true,
+            position: None,
         },
         Song {
             id: "harbor".into(),
@@ -1754,6 +1814,7 @@ fn fixture_songs() -> Vec<Song> {
             cached_audio: true,
             cached_cover: false,
             cached_lyrics: false,
+            position: None,
         },
         Song {
             id: "paper-moon".into(),
@@ -1771,9 +1832,10 @@ fn fixture_songs() -> Vec<Song> {
             cached_audio: false,
             cached_cover: false,
             cached_lyrics: false,
+            position: None,
         },
     ];
-    songs.sort_by(|a, b| b.added_ms.cmp(&a.added_ms));
+    super::song::sort_songs(&mut songs);
     songs
 }
 
