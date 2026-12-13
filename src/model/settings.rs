@@ -12,7 +12,7 @@ pub const DEFAULT_VOLUME: f32 = 0.85;
 /// actually wants to tune. Both are plain points, saved with the rest of the settings.
 pub const ROW_H_MIN: i32 = 56;
 pub const ROW_H_MAX: i32 = 104;
-pub const DEFAULT_ROW_H: i32 = 72;
+pub const DEFAULT_ROW_H: i32 = 60;
 pub const NAV_H_MIN: i32 = 50;
 pub const NAV_H_MAX: i32 = 84;
 pub const DEFAULT_NAV_H: i32 = 65;
