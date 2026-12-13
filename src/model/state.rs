@@ -1304,6 +1304,18 @@ impl State {
         self.sync_message_until = 0.0;
     }
 
+    /// A tap on the banner hands the list its room back without waiting out the rest of the
+    /// countdown. The view's exit transition takes it from there.
+    pub fn dismiss_notice(&mut self, tx: &mut Tx) {
+        if self.sync_message.is_none() {
+            return;
+        }
+        self.clear_notice();
+        // A commit no input in this window caused mounts and unmounts at once; the notice is
+        // meant to fade out.
+        tx.animated();
+    }
+
     pub fn start_sync(&mut self, tx: &mut Tx) {
         if !self.settings.is_configured() {
             self.conn = ConnState::Unset;
@@ -2052,6 +2064,9 @@ impl State {
         // had time to read it, and the failure stays in the settings card.
         if self.sync_message_until > 0.0 && clock >= self.sync_message_until {
             self.clear_notice();
+            // A poll is not input: without this the banner would unmount in one frame
+            // instead of fading out and closing its slot.
+            tx.animated();
             changed = true;
         } else if self.sync_message.is_some() && self.sync_message_until > clock {
             tx.wake_at(self.sync_message_until);

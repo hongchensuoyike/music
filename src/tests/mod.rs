@@ -1046,23 +1046,24 @@ fn settings_refreshes_the_library_without_a_manual_sync_button() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A failed round is a notice, not a state: the banner over the list clears itself once the
-/// reader has had time to read it, and the rows move back up without a refresh having run.
-#[test]
-fn a_failed_rounds_banner_clears_itself() {
-    let (mut state, dir) = fixture();
+/// A connected library whose round came back with an error, the notice armed at `clock` the way
+/// poll arms it when the result lands.
+fn failed_round(state: State, clock: f64) -> State {
+    let mut state = state;
     state.settings.account = "abc123".into();
     state.settings.access_key = "access".into();
     state.settings.secret_key = "secret".into();
-    state.conn = model::ConnState::Ready {
-        created_bucket: false,
-        created_library: false,
-    };
-    // What poll does when a round comes back with an error: the banner is armed, and the
-    // settings card takes the failure.
     state.conn = model::ConnState::Error("网络连接失败".to_string());
-    state.notice("网络连接失败".to_string(), 100.0);
-    let mut r = rt(state);
+    state.notice("网络连接失败".to_string(), clock);
+    state
+}
+
+/// A failed round is a notice, not a state: it holds while it is read, then fades out and closes
+/// its slot so the rows take the room back, without a refresh having run.
+#[test]
+fn a_failed_rounds_banner_clears_itself() {
+    let (state, dir) = fixture();
+    let mut r = rt(failed_round(state, 100.0));
 
     let pushed = r
         .presented("song/aurora")
@@ -1080,22 +1081,53 @@ fn a_failed_rounds_banner_clears_itself() {
         "nothing moves while the banner is up"
     );
 
-    r.frame(1.0);
+    // The countdown ends: the model drops the notice at once, and the page lets it leave on a
+    // fade while its slot closes, so the rows travel up instead of jumping.
+    r.frame(0.13);
     assert!(
         r.state.sync_message.is_none(),
         "the banner must clear itself"
     );
     assert_eq!(r.state.sync_message_until, 0.0);
-    assert!(r.find("music/sync-error").is_none());
-    assert!(
-        r.presented("song/aurora").unwrap().0[1] < pushed,
-        "and the rows take the room back"
-    );
+    let (_, fading) = r
+        .presented("music/sync-error")
+        .expect("it leaves on a fade, not a cut");
+    assert!(fading > 0.0 && fading < 1.0, "part-way out: {fading}");
+    let leaving = r.presented("song/aurora").unwrap().0[1];
+    assert!(leaving < pushed, "the rows follow it up");
+
+    // A spring's worth of frames later it is gone and the slot has closed under the rows.
+    r.frame(0.4);
+    assert!(r.find("music/sync-error").is_none(), "then it is gone");
+    let settled = r.presented("song/aurora").unwrap().0[1];
+    assert!(settled < leaving, "the slot closes all the way");
+    assert!(settled < pushed, "and the rows have their room back");
     // The failure itself is not forgotten: the settings card still reports it in red.
     assert!(matches!(
         &r.state.conn,
         model::ConnState::Error(message) if message == "网络连接失败"
     ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A tap on the notice closes it without waiting out the rest of the countdown.
+#[test]
+fn tapping_the_failed_rounds_banner_closes_it() {
+    let (state, dir) = fixture();
+    let mut r = rt(failed_round(state, 100.0));
+    let pushed = r.presented("song/aurora").unwrap().0[1];
+
+    tap(&mut r, "music/sync-error");
+    assert!(
+        r.state.sync_message.is_none(),
+        "a tap closes the notice at once"
+    );
+    r.frame(0.4);
+    assert!(r.find("music/sync-error").is_none());
+    assert!(
+        r.presented("song/aurora").unwrap().0[1] < pushed,
+        "the rows take the room back"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

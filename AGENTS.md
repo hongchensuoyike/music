@@ -77,8 +77,10 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place, and
   announces itself in a banner over the song list. That banner is a notice, not a state: it
-  clears itself after `NOTICE_SECS` so the list gets the room back, while `conn` keeps the
-  failure for the settings card.
+  clears itself after `NOTICE_SECS` and leaves on `Transition::opacity().hold_layout()`, so it
+  fades while its slot closes and the rows travel up instead of jumping; a tap (or Space/Enter,
+  it is a button) closes it at once with `dismiss_notice`. `conn` keeps the failure for the
+  settings card either way.
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
   that returns to the list (a downward swipe anywhere on the page does the same, while the
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl

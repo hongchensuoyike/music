@@ -151,8 +151,16 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     } else if let Some(error) = &s.sync_message {
         blocks.push(
+            // The notice fades and its slot closes on the kit's settle spring, so the rows
+            // take the room back instead of jumping under it. A tap closes it at once.
             row()
                 .key("music/sync-error")
+                .role("button")
+                .label(crate::t!("music.sync_dismiss"))
+                .focusable(true)
+                .on_press(|s: &mut State, tx: &mut Tx| s.dismiss_notice(tx))
+                .motion(rune::tok::motion::SETTLE)
+                .transition(Transition::opacity().hold_layout())
                 .w_full()
                 .gap(metrics::GAP)
                 .padding(metrics::GAP)

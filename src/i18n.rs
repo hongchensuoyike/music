@@ -78,6 +78,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ["R2 is not connected. Tap to enter the credentials.", "尚未连接 R2，点此填写凭据"],
     ),
     ("music.sync_failed", ["Refresh failed: {{error}}", "刷新失败：{{error}}"]),
+    ("music.sync_dismiss", ["Dismiss this notice", "关闭这条提示"]),
     ("music.empty_title", ["No songs yet", "还没有歌曲"]),
     (
         "music.empty_message",
