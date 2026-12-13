@@ -85,7 +85,7 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   the bar's own row at `BAR_BTN` height, never a block below it, and `clip_x` keeps the travelling
   box inside the bar. Closing it (the button, Escape on an empty box) brings the add button back.
 - **The R2 credential lives in the system vault, never in a file.** `settings.json` keeps the
-  account, the bucket and the UI settings; the access key and the secret go to the platform store
+  account and the UI settings; the access key and the secret go to the platform store
   through `src/vault/` — Credential Manager on Windows (a DPAPI-protected credential), Keychain on
   macOS/iOS, Secret Service on Linux, Android Keystore on Android (the AES key is the Keystore's
   and only the sealed record reaches shared preferences). `Settings::access_key`/`secret_key` are
@@ -178,10 +178,12 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   downloaded, the row keeps the generated tile. The thumbnail is keyed by `assets_rev`, so a new
   cover with the same file name is decoded from its new bytes, and a finished edit adopts the
   cover into the song page at once instead of showing the old label until a relaunch.
-- **R2 is remote truth.** Bucket default `rune-music`; `library.json` carries `"app": "rune-music"`.
-  Both name the remote store, not the app, and they stay `rune-music` across the rename to Music:
-  every existing library carries that marker, so a new tag would refuse to open it.
-  Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
+- **R2 is remote truth, and the bucket is the app's, not a setting.** `settings::BUCKET` is
+  `music` — a constant, never a field on the page: the settings form asks for the account and its
+  API token only. `library.json` carries `"app": "rune-music"`, and that marker stays
+  `rune-music` across the rename to Music: every existing library carries it, so a new tag would
+  refuse to open one. Missing bucket → create (a token without Admin read & write reports
+  `r2.create_denied`); missing marker → the caller writes it (so a failed first adoption is
   retried, not silently accepted as an empty library). Do not write a manifest entry before its
   objects exist.
 - **The manifest's ETag is its version.** A refresh is one `HEAD library.json`: if the token matches

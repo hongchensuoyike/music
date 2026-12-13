@@ -142,7 +142,6 @@ pub struct SettingsForm {
     pub account: TextEdit,
     pub access: TextEdit,
     pub secret: TextEdit,
-    pub bucket: TextEdit,
 }
 
 impl SettingsForm {
@@ -151,7 +150,6 @@ impl SettingsForm {
             account: TextEdit::new(s.account.clone()),
             access: TextEdit::new(s.access_key.clone()),
             secret: TextEdit::new(s.secret_key.clone()),
-            bucket: TextEdit::new(s.bucket.clone()),
         }
     }
 }
@@ -1351,7 +1349,6 @@ impl State {
             account: self.form.account.text.clone(),
             access_key: self.form.access.text.clone(),
             secret_key: self.form.secret.text.clone(),
-            bucket: self.form.bucket.text.clone(),
             volume: self.settings.volume,
             ..self.settings.clone()
         };
@@ -1509,7 +1506,7 @@ impl State {
             }
             CredentialEvent::Loaded(Ok(None)) => {
                 // The vault holds nothing for this device (it was cleared somewhere else):
-                // keep the account and bucket on the page and ask for the keys again.
+                // keep the account on the page and ask for the keys again.
                 self.conn = ConnState::Unset;
             }
             CredentialEvent::Loaded(Err(error)) => {

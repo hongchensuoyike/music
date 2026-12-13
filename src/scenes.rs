@@ -205,7 +205,6 @@ fn demo_settings() -> Settings {
         account: "demo-account".into(),
         access_key: "demo-access-key".into(),
         secret_key: "demo-secret".into(),
-        bucket: "rune-music".into(),
         volume: 0.85,
         ..Settings::default()
     }

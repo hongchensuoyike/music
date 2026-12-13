@@ -67,7 +67,7 @@ impl R2Config {
             host,
             access_key: settings.access_key.clone(),
             secret_key: settings.secret_key.clone(),
-            bucket: settings.bucket.clone(),
+            bucket: crate::model::settings::BUCKET.to_string(),
         })
     }
 }
@@ -910,12 +910,16 @@ mod tests {
 
     /// A tiny in-process S3 shim: HEAD, GET, PUT, DELETE, ListObjectsV2 and a multipart
     /// session act on a map, and every object answers with the same content-addressed ETag
-    /// R2 would give it. `failures` drops that many connections first, the way a route that
+    /// R2 would give it. A bucket that does not exist yet answers 404 until its own PUT
+    /// creates it. `failures` drops that many connections first, the way a route that
     /// resets an upload does.
     struct Shim {
         addr: String,
         objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
         failures: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        /// Whether the bucket itself exists; an R2 account starts with none, so a shim
+        /// can start empty and let the first connection create it.
+        bucket: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
 
     fn etag_of(bytes: &[u8]) -> String {
@@ -924,9 +928,20 @@ mod tests {
 
     impl Shim {
         fn start() -> Self {
+            Self::start_with_bucket(true)
+        }
+
+        /// A shim on an account that has no bucket yet.
+        fn start_without_bucket() -> Self {
+            Self::start_with_bucket(false)
+        }
+
+        fn start_with_bucket(bucket: bool) -> Self {
             use std::io::{Read, Write};
             use std::net::TcpListener;
-            use std::sync::{Arc, Mutex};
+            use std::sync::atomic::AtomicBool;
+            use std::sync::Arc;
+            use std::sync::Mutex;
 
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
@@ -939,6 +954,8 @@ mod tests {
             let open = sessions.clone();
             let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let dropped = failures.clone();
+            let bucket_exists = Arc::new(AtomicBool::new(bucket));
+            let bucket_flag = bucket_exists.clone();
             std::thread::spawn(move || {
                 for mut stream in listener.incoming().flatten() {
                     if dropped.load(std::sync::atomic::Ordering::Relaxed) > 0 {
@@ -993,9 +1010,23 @@ mod tests {
                     };
                     let key = path
                         .trim_start_matches('/')
-                        .strip_prefix("rune-music/")
+                        .strip_prefix("music/")
                         .unwrap_or("")
                         .to_string();
+                    if key.is_empty() && !bucket_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                        // No bucket yet: HEAD answers 404, its PUT creates it, anything else
+                        // (an object, a list) has nowhere to land.
+                        let created = method == "PUT" && query.is_empty();
+                        if created {
+                            bucket_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        let status = if created { "200 OK" } else { "404 Not Found" };
+                        let response = format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        continue;
+                    }
                     let (status, payload, response_etag) = match method.as_str() {
                         "POST" if query.starts_with("uploads") => {
                             let id = format!("upload-{}", open.lock().unwrap().len() + 1);
@@ -1113,6 +1144,7 @@ mod tests {
                 addr: format!("http://127.0.0.1:{port}"),
                 objects,
                 failures,
+                bucket: bucket_exists,
             }
         }
 
@@ -1121,7 +1153,6 @@ mod tests {
                 account: self.addr.clone(),
                 access_key: "test-access".into(),
                 secret_key: "test-secret".into(),
-                bucket: "rune-music".into(),
                 volume: 0.85,
                 ..Default::default()
             }
@@ -1133,7 +1164,7 @@ mod tests {
 
         /// Seeds an object the way a previous device would have left it.
         fn put(&self, key: &str, bytes: &[u8]) {
-            let key = key.strip_prefix("rune-music/").unwrap_or(key).to_string();
+            let key = key.strip_prefix("music/").unwrap_or(key).to_string();
             self.objects.lock().unwrap().insert(key, bytes.to_vec());
         }
     }
@@ -1233,9 +1264,9 @@ mod tests {
     fn lists_every_object_under_a_prefix() {
         let shim = Shim::start();
         let client = shim.client();
-        shim.put("rune-music/songs/one/audio.mp3", b"1234");
-        shim.put("rune-music/songs/two/audio.flac", b"12");
-        shim.put("rune-music/other/audio.mp3", b"1");
+        shim.put("music/songs/one/audio.mp3", b"1234");
+        shim.put("music/songs/two/audio.flac", b"12");
+        shim.put("music/other/audio.mp3", b"1");
 
         let listed = client.list_objects("songs/").unwrap();
         let keys: Vec<&str> = listed.iter().map(|item| item.key.as_str()).collect();
@@ -1304,5 +1335,30 @@ mod tests {
             (utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second),
             (1970, 1, 1, 0, 0, 0)
         );
+    }
+
+    /// The bucket is the app's own, so a first connection may meet an account that has none.
+    /// The round creates it, and a later round leaves an existing one alone.
+    #[test]
+    fn a_missing_bucket_is_created_on_the_first_connection() {
+        let shim = Shim::start_without_bucket();
+        let client = shim.client();
+        assert!(
+            matches!(client.head_bucket(), Err(R2Error::NotFound)),
+            "an empty account has no bucket to read"
+        );
+        assert!(
+            client.ensure_bucket().unwrap(),
+            "the first round creates it"
+        );
+        assert!(
+            !client.ensure_bucket().unwrap(),
+            "a bucket that exists is left alone"
+        );
+        // And the rest of the first connection lands in the bucket it just created.
+        let project = client.ensure_project().unwrap();
+        assert!(project.library.songs.is_empty());
+        client.put_library(&project.library).unwrap();
+        assert!(shim.objects.lock().unwrap().contains_key("library.json"));
     }
 }

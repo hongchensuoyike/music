@@ -883,7 +883,7 @@ mod tests {
         });
 
         let dir = std::env::temp_dir().join(format!(
-            "rune-music-upload-{}-{}",
+            "music-upload-{}-{}",
             std::process::id(),
             crate::model::now_ms()
         ));
@@ -892,7 +892,6 @@ mod tests {
             account: format!("http://127.0.0.1:{port}"),
             access_key: "access".into(),
             secret_key: "secret".into(),
-            bucket: "rune-music".into(),
             volume: 0.85,
             ..Default::default()
         };
@@ -1009,10 +1008,10 @@ mod tests {
                             );
                             let objects = shared_objects.lock().unwrap();
                             for (key, bytes) in objects.iter() {
-                                if !key.starts_with(&format!("rune-music/{prefix}")) {
+                                if !key.starts_with(&format!("music/{prefix}")) {
                                     continue;
                                 }
-                                let key = key.trim_start_matches("rune-music/");
+                                let key = key.trim_start_matches("music/");
                                 xml.push_str(&format!(
                                     "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"{}\"</ETag></Contents>",
                                     bytes.len(),
@@ -1030,7 +1029,7 @@ mod tests {
                             }
                         }
                         // The bucket itself exists as soon as the shim is listening.
-                        "HEAD" if key == "rune-music" => ("200 OK", Vec::new(), None),
+                        "HEAD" if key == "music" => ("200 OK", Vec::new(), None),
                         "HEAD" => match shared_objects.lock().unwrap().get(&key) {
                             Some(bytes) => ("200 OK", Vec::new(), Some(etag_of(bytes))),
                             None => ("404 Not Found", Vec::new(), None),
@@ -1093,17 +1092,11 @@ mod tests {
         };
         let mut library = Library::default();
         library.songs.push(song.clone());
-        shim.put(
-            "rune-music/library.json",
-            &serde_json::to_vec(&library).unwrap(),
-        );
-        shim.put(
-            &format!("rune-music/{}", song.audio_key()),
-            &wav_bytes(4_000),
-        );
+        shim.put("music/library.json", &serde_json::to_vec(&library).unwrap());
+        shim.put(&format!("music/{}", song.audio_key()), &wav_bytes(4_000));
 
         let dir = std::env::temp_dir().join(format!(
-            "rune-music-lazy-{}-{}",
+            "music-lazy-{}-{}",
             std::process::id(),
             crate::model::now_ms()
         ));
@@ -1112,7 +1105,6 @@ mod tests {
             account: shim.addr.clone(),
             access_key: "access".into(),
             secret_key: "secret".into(),
-            bucket: "rune-music".into(),
             volume: 0.5,
             ..Default::default()
         };
@@ -1162,7 +1154,7 @@ mod tests {
     #[test]
     fn loads_cached_audio_into_a_player() {
         let dir = std::env::temp_dir().join(format!(
-            "rune-music-load-{}-{}",
+            "music-load-{}-{}",
             std::process::id(),
             crate::model::now_ms()
         ));
@@ -1214,21 +1206,17 @@ mod tests {
         };
         let mut library = Library::default();
         library.songs.push(song.clone());
-        shim.put(
-            "rune-music/library.json",
-            &serde_json::to_vec(&library).unwrap(),
-        );
-        shim.put("rune-music/songs/tone/audio.wav", b"audio");
+        shim.put("music/library.json", &serde_json::to_vec(&library).unwrap());
+        shim.put("music/songs/tone/audio.wav", b"audio");
         let settings = Settings {
             account: shim.addr.clone(),
             access_key: "access".into(),
             secret_key: "secret".into(),
-            bucket: "rune-music".into(),
             volume: 0.5,
             ..Default::default()
         };
         let dir = std::env::temp_dir().join(format!(
-            "rune-music-edit-{label}-{}-{}",
+            "music-edit-{label}-{}-{}",
             std::process::id(),
             crate::model::now_ms()
         ));
@@ -1240,7 +1228,7 @@ mod tests {
             .objects
             .lock()
             .unwrap()
-            .get("rune-music/library.json")
+            .get("music/library.json")
             .cloned()
             .expect("the manifest");
         serde_json::from_slice(&bytes).unwrap()
@@ -1307,7 +1295,7 @@ mod tests {
             .objects
             .lock()
             .unwrap()
-            .get("rune-music/songs/tone/lyrics.lrc")
+            .get("music/songs/tone/lyrics.lrc")
             .cloned()
             .expect("the lyrics object");
         assert_eq!(
@@ -1324,11 +1312,8 @@ mod tests {
     #[test]
     fn recovery_adds_the_songs_the_manifest_lost() {
         let (shim, song, settings, dir) = edit_fixture("recover");
-        shim.put("rune-music/songs/lost/audio.mp3", b"123456");
-        shim.put(
-            "rune-music/songs/lost/lyrics.lrc",
-            b"[00:01.00]a\n[00:02.00]b\n",
-        );
+        shim.put("music/songs/lost/audio.mp3", b"123456");
+        shim.put("music/songs/lost/lyrics.lrc", b"[00:01.00]a\n[00:02.00]b\n");
 
         let recovered = recover_library(RecoverJob {
             settings,

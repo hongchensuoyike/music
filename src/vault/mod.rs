@@ -1,7 +1,7 @@
 //! The R2 credential at rest: the platform's own vault, never a file.
 //!
-//! `settings.json` keeps the non-secret half of the connection — the account and the bucket —
-//! and never carries the access key or the secret. Those live in the store the operating system
+//! `settings.json` keeps the non-secret half of the connection — the account — and never
+//! carries the access key or the secret. Those live in the store the operating system
 //! already protects:
 //!
 //! | Target      | Vault                                                               |

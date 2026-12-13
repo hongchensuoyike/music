@@ -1,4 +1,6 @@
-//! The app's settings file: layout, playback and appearance, plus the R2 account and bucket.
+//! The app's settings file: layout, playback and appearance, plus the R2 account.
+//!
+//! The bucket is not a setting: it is `BUCKET`, the app's own store.
 //!
 //! The access key and the secret are **not** in it. They live in the operating system's vault
 //! (`crate::vault`), and the two fields here are read-only remnants: a file written by an older
@@ -382,7 +384,10 @@ mod tests {
         assert_eq!(legacy.repeat, RepeatMode::All);
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains(r#""repeat":"all""#), "{json}");
-        assert!(!json.contains("bucket"), "the bucket is not a setting: {json}");
+        assert!(
+            !json.contains("bucket"),
+            "the bucket is not a setting: {json}"
+        );
     }
 
     #[test]

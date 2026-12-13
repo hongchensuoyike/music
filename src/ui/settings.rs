@@ -225,16 +225,6 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .build(k)
                 .key("settings/secret"),
         )
-        .child(field_label(t, crate::t!("settings.bucket")))
-        .child(
-            TextInput::new(&s.form.bucket)
-                .placeholder(prefs::DEFAULT_BUCKET)
-                .width(None)
-                .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.bucket)
-                .build(k)
-                .key("settings/bucket"),
-        )
         .child(
             text(crate::t!("settings.creds_hint"))
                 .font(CAPTION)
@@ -243,11 +233,14 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .wrap(),
         )
         .child(
-            text(crate::t!("settings.bucket_hint"))
-                .font(CAPTION)
-                .color(t.muted)
-                .w_full()
-                .wrap(),
+            text(crate::tf!(
+                "settings.bucket_hint",
+                &[("bucket", &prefs::BUCKET)]
+            ))
+            .font(CAPTION)
+            .color(t.muted)
+            .w_full()
+            .wrap(),
         )
         .child(primary_tx(
             t,
@@ -274,11 +267,11 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         } => (
             t.ok,
             if *created_bucket {
-                crate::tf!("settings.ready_created", &[("bucket", &s.settings.bucket)])
+                crate::tf!("settings.ready_created", &[("bucket", &prefs::BUCKET)])
             } else if *created_library {
-                crate::tf!("settings.ready_marked", &[("bucket", &s.settings.bucket)])
+                crate::tf!("settings.ready_marked", &[("bucket", &prefs::BUCKET)])
             } else {
-                crate::tf!("settings.ready", &[("bucket", &s.settings.bucket)])
+                crate::tf!("settings.ready", &[("bucket", &prefs::BUCKET)])
             },
         ),
         ConnState::Error(message) => (t.danger, message.clone()),

@@ -333,7 +333,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("settings.secret", ["Secret access key", "秘密访问密钥"]),
     ("settings.secret_placeholder", ["Kept in the system vault", "保存在系统保险柜"]),
-    ("settings.bucket", ["Bucket name", "存储桶名称"]),
     (
         "settings.creds_hint",
         [
@@ -344,8 +343,8 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     (
         "settings.bucket_hint",
         [
-            "Saving checks the bucket: a missing one is created, and this app's library.json marker is written.",
-            "保存后会检查存储桶；不存在就自动创建，并写入本应用的 library.json 标记。",
+            "Songs live in the app's own bucket, {{bucket}}. Saving checks it: a missing one is created, and this app's library.json marker is written.",
+            "歌曲存放在应用自带的存储桶 {{bucket}} 中。保存后会检查该桶：不存在就自动创建，并写入本应用的 library.json 标记。",
         ],
     ),
     ("settings.save", ["Save and connect", "保存并连接"]),
@@ -461,18 +460,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("error.need_account", ["Enter the account ID or S3 endpoint", "请填写账户 ID 或 S3 端点"]),
     ("error.need_access", ["Enter the access key ID", "请填写访问密钥 ID"]),
     ("error.need_secret", ["Enter the secret access key", "请填写秘密访问密钥"]),
-    ("error.bucket_len", ["The bucket name must be 3 to 63 characters", "存储桶名称需为 3–63 个字符"]),
-    (
-        "error.bucket_dash",
-        ["The bucket name cannot start or end with -", "存储桶名称不能以 - 开头或结尾"],
-    ),
-    (
-        "error.bucket_chars",
-        [
-            "The bucket name may only contain lowercase letters, digits and -",
-            "存储桶名称只能包含小写字母、数字和 -",
-        ],
-    ),
     ("error.no_config_dir", ["There is no configuration directory", "没有配置目录"]),
     ("error.create_config_dir", ["Could not create the configuration directory: {{error}}", "无法创建配置目录：{{error}}"]),
     ("error.write_settings", ["Could not write the settings: {{error}}", "无法写入设置：{{error}}"]),
@@ -629,7 +616,13 @@ mod tests {
             key_pair("settings.secret"),
             ["Secret access key", "秘密访问密钥"]
         );
-        assert_eq!(key_pair("settings.bucket"), ["Bucket name", "存储桶名称"]);
+        assert_eq!(
+            key_pair("settings.bucket_hint"),
+            [
+                "Songs live in the app's own bucket, {{bucket}}. Saving checks it: a missing one is created, and this app's library.json marker is written.",
+                "歌曲存放在应用自带的存储桶 {{bucket}} 中。保存后会检查该桶：不存在就自动创建，并写入本应用的 library.json 标记。",
+            ]
+        );
     }
 
     #[test]

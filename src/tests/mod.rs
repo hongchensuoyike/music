@@ -1598,7 +1598,6 @@ fn saving_the_form_keeps_the_pair_in_the_vault() {
     state.form.account = rune::TextEdit::new("abc123");
     state.form.access = rune::TextEdit::new("access");
     state.form.secret = rune::TextEdit::new("secret");
-    state.form.bucket = rune::TextEdit::new("rune-music");
     // A tall enough window to hold the whole settings page, so the save button is on screen.
     let mut r = rt_sized(state, PHONE_W, 2_400.0);
 
