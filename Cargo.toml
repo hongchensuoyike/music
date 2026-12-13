@@ -27,6 +27,17 @@ thiserror = "2.0.21"
 zeroize = "1.9.1"
 sys-locale = "0.3"
 
+# Android has no backend in `rune::credentials`, so `src/vault/android.rs` drives the Keystore
+# through `keyring-core`: an AES key generated inside the hardware-backed Android Keystore wraps
+# the record, and only the ciphertext reaches shared preferences. That store reads the app's
+# `Application` context from `ndk-context`, which `src/android_jni.rs` fills from the JavaVM ART
+# hands to `JNI_OnLoad`.
+[target.'cfg(target_os = "android")'.dependencies]
+keyring-core = "1"
+android-native-keyring-store = "1"
+jni = "0.21"
+ndk-context = "0.1"
+
 [dev-dependencies]
 rune-media = { path = "../rune/crates/rune-media" }
 

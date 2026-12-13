@@ -9,7 +9,14 @@ mod model;
 mod scenes;
 mod theme;
 mod ui;
+mod vault;
 mod view;
+
+// Android's Kotlin host loads this cdylib and calls `JNI_OnLoad`. `rune::android_main!` would
+// export it, but the Keystore needs the app's `Application` too, so `android_jni` exports the
+// entry point itself and hands Rune's host the same arguments.
+#[cfg(target_os = "android")]
+mod android_jni;
 
 use rune::{App, AppSpec, Key, KeyEvent, Tx, WindowOptions};
 
@@ -81,10 +88,6 @@ pub fn start() {
     app.run();
 }
 
-// Android's Kotlin host loads this cdylib and calls `start` from `JNI_OnLoad`. The macro
-// expands to nothing on every other target, so the desktop binary keeps calling it from `main`.
-rune::android_main!(start);
-
 fn app() -> App<State> {
     let spec = AppSpec::<State> {
         fonts: FONTS,
@@ -102,6 +105,7 @@ fn app() -> App<State> {
             s.lyrics_latest.set_waker(waker.clone());
             s.recover_latest.set_waker(waker.clone());
             s.prefetch_latest.set_waker(waker.clone());
+            s.credential_latest.set_waker(waker.clone());
             s.order_latest.set_waker(waker);
         }),
         ..AppSpec::new(
@@ -115,7 +119,11 @@ fn app() -> App<State> {
     let app = App::new(spec)
         .centered()
         .titlebar(rune::Titlebar::new(TITLEBAR_H))
-        .on_close(|s: &mut State, _tx: &mut Tx| s.stop_audio())
+        .on_close(|s: &mut State, _tx: &mut Tx| {
+            s.stop_audio();
+            // The store read outlives a closed window; nothing it brings back can land.
+            s.credential_latest.cancel();
+        })
         .window_options(
             WindowOptions::default()
                 .resizable(true)

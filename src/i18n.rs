@@ -332,7 +332,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ["Access key ID from the R2 API token", "R2 API 令牌里的访问密钥 ID"],
     ),
     ("settings.secret", ["Secret access key", "秘密访问密钥"]),
-    ("settings.secret_placeholder", ["Kept on this device only", "只保存在本机"]),
+    ("settings.secret_placeholder", ["Kept in the system vault", "保存在系统保险柜"]),
     ("settings.bucket", ["Bucket name", "存储桶名称"]),
     (
         "settings.creds_hint",
@@ -381,6 +381,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("settings.unset", ["Not connected", "未连接"]),
     ("settings.configured", ["Credentials saved, waiting for a refresh", "已保存凭据，等待刷新"]),
+    ("settings.vault_loading", ["Reading the saved credentials…", "正在读取系统保险柜中的凭据…"]),
     ("settings.checking", ["Checking the bucket…", "正在检测存储桶…"]),
     ("settings.ready_created", ["Created and connected {{bucket}}", "已创建并连接 {{bucket}}"]),
     (
@@ -422,6 +423,34 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("settings.recovering", ["Recovering…", "正在恢复…"]),
     ("error.need_creds", ["Enter the R2 credentials in Settings first", "请先在设置中填写 R2 凭据"]),
+    (
+        "error.vault_save",
+        [
+            "Could not save the credentials to the system vault: {{error}}",
+            "无法把凭据保存到系统保险柜：{{error}}",
+        ],
+    ),
+    (
+        "error.vault_read",
+        [
+            "Could not read the credentials saved in the system vault: {{error}}",
+            "无法读取系统保险柜中已保存的凭据：{{error}}",
+        ],
+    ),
+    (
+        "error.vault_delete",
+        [
+            "Could not remove the credentials from the system vault: {{error}}",
+            "无法从系统保险柜删除凭据：{{error}}",
+        ],
+    ),
+    (
+        "error.vault_damaged",
+        [
+            "The credentials in the system vault are damaged; enter them again",
+            "系统保险柜中的凭据已损坏，请重新填写",
+        ],
+    ),
     ("error.pick_audio", ["Choose an audio file", "请选择音频文件"]),
     ("error.need_title", ["Enter a song title", "请填写歌曲名"]),
     (

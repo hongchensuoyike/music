@@ -15,6 +15,7 @@ use super::{
 };
 use crate::cache;
 use crate::cloud;
+use crate::vault;
 // The music page's two collapsible bars are laid out there, but the observer needs their full
 // heights to bring them back after the user has tucked them away.
 use crate::ui::music::{BAR_H as MUSIC_BAR_H, MINI_H as MUSIC_MINI_H};
@@ -51,6 +52,14 @@ pub enum ConnState {
         created_library: bool,
     },
     Error(String),
+}
+
+/// What a credential-store worker brought back to `poll`.
+pub enum CredentialEvent {
+    /// The vault was read at launch. `None` means it holds nothing for this device.
+    Loaded(Result<Option<vault::Credential>, String>),
+    /// A plaintext pair an older build left in `settings.json` was moved into the vault.
+    Migrated(Result<(), String>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -293,6 +302,12 @@ pub struct State {
     /// clears itself instead of owning the page; `0.0` leaves a fixture's banner standing.
     pub sync_message_until: f64,
     pub last_sync_ms: i64,
+    /// The launch read of the vault, or the one-time move of a plaintext pair out of
+    /// `settings.json`. Blocking store work, so it runs off the frame's thread.
+    pub credential_latest: Latest<CredentialEvent>,
+    /// True while that answer is still on its way: the settings page shows the state instead
+    /// of a form the user may not need, and no cloud round starts without the pair.
+    pub credential_pending: bool,
     pub sync_latest: Latest<Result<SyncReport, String>>,
     pub upload_latest: Latest<Result<Song, String>>,
     /// Bytes of the running upload's audio object that are home, written by the worker and
@@ -441,7 +456,32 @@ impl State {
             Vec::new()
         };
         cache::scan_cache(&cache_root, &mut songs);
-        let conn = if settings.is_configured() {
+        // The credential is not in `settings.json`; it is in the platform vault, and reading it
+        // blocks (a Keychain may even prompt). A device that has an account on file asks the
+        // vault on a worker thread and starts its first round when the answer lands. A file
+        // that still carries the plaintext pair is moved into the vault instead: nothing is
+        // lost if that move fails, because the file keeps it until it succeeds.
+        let credential_latest: Latest<CredentialEvent> = Latest::default();
+        let mut credential_pending = false;
+        if load_disk && !settings.account.trim().is_empty() {
+            credential_pending = true;
+            if settings.is_configured() {
+                let credential = vault::Credential {
+                    access_key: settings.access_key.trim().to_string(),
+                    secret_key: settings.secret_key.trim().to_string(),
+                };
+                credential_latest.request((), move |_| {
+                    CredentialEvent::Migrated(vault::save(&credential))
+                });
+            } else {
+                credential_latest.request((), |_| CredentialEvent::Loaded(vault::load()));
+            }
+        }
+        let conn = if credential_pending {
+            ConnState::Checking
+        } else if settings.is_configured() {
+            // Only a build that never reads the vault (tests, snapshots) gets here with the
+            // pair already in hand.
             ConnState::Configured
         } else {
             ConnState::Unset
@@ -477,6 +517,8 @@ impl State {
             sync_message: None,
             sync_message_until: 0.0,
             last_sync_ms: 0,
+            credential_latest,
+            credential_pending,
             sync_latest: Latest::default(),
             upload_latest: Latest::default(),
             upload_sent: Arc::new(AtomicU64::new(0)),
@@ -548,6 +590,21 @@ impl State {
         state.duration_ms = state.songs.first().map_or(0, |s| s.duration_ms);
         state.lyrics = lyrics::parse(FIXTURE_LYRICS);
         state.screen = Screen::Music;
+        state
+    }
+
+    /// A state that reads the files under these paths the way a launch does, including the
+    /// vault read, with the fixture songs on top. Tests drive the launch path with it.
+    #[cfg(test)]
+    pub fn with_disk_at(
+        settings_path: PathBuf,
+        library_path: PathBuf,
+        cache_root: PathBuf,
+    ) -> Self {
+        let mut state = Self::build(settings_path, library_path, cache_root, true);
+        state.image_cache = Some(ImageCache::new(std::sync::Arc::new(|| {}) as rune::Waker));
+        state.songs = fixture_songs();
+        state.selected = state.songs.first().map(|s| s.id.clone());
         state
     }
 
@@ -1035,7 +1092,9 @@ impl State {
         if self.sync == SyncState::Syncing {
             self.sync = SyncState::Idle;
         }
-        if matches!(self.conn, ConnState::Checking) {
+        // A launch read that has not landed yet owns the state; cancelling a round must not
+        // report the credential as missing while it is still on its way.
+        if matches!(self.conn, ConnState::Checking) && !self.credential_pending {
             self.conn = if self.settings.is_configured() {
                 ConnState::Configured
             } else {
@@ -1303,7 +1362,31 @@ impl State {
             tx.instant();
             return;
         }
+        // The pair goes to the vault first: a store that refuses leaves the page exactly as
+        // typed, and no file is rewritten on the strength of a credential that was not saved.
+        // Writing an unchanged pair again is harmless, and it repairs a migration that failed
+        // on an earlier launch.
+        let credential = vault::Credential {
+            access_key: next.access_key.clone(),
+            secret_key: next.secret_key.clone(),
+        };
+        if let Err(error) = vault::save(&credential) {
+            self.cancel_sync();
+            self.conn = ConnState::Error(crate::tf!("error.vault_save", &[("error", &error)]));
+            tx.instant();
+            return;
+        }
         if let Err(error) = settings::save(&self.settings_path, &next) {
+            // The store took the new pair and the file did not take the new account. Put the
+            // store back where the page still is, so the two never disagree about who signs in.
+            if self.settings.is_configured() {
+                let _ = vault::save(&vault::Credential {
+                    access_key: self.settings.access_key.clone(),
+                    secret_key: self.settings.secret_key.clone(),
+                });
+            } else {
+                let _ = vault::remove();
+            }
             self.cancel_sync();
             self.conn = ConnState::Error(error);
             tx.instant();
@@ -1403,7 +1486,63 @@ impl State {
         let _ = settings::save(&self.settings_path, &self.settings);
     }
 
+    /// Takes the pair the vault handed back, so every later job finds it on `settings`.
+    fn adopt_credential(&mut self, credential: vault::Credential) {
+        self.settings.access_key = credential.access_key;
+        self.settings.secret_key = credential.secret_key;
+        self.form = SettingsForm::from_settings(&self.settings);
+    }
+
+    /// Lands the launch read, or the one-time move of a plaintext pair out of the settings
+    /// file. A credential that arrives turns into the launch's first round; a store that
+    /// refuses is a state on the page and a notice over the list, and nothing is written.
+    fn finish_credential(&mut self, event: CredentialEvent, tx: &mut Tx) {
+        self.credential_pending = false;
+        match event {
+            CredentialEvent::Loaded(Ok(Some(credential))) => {
+                self.adopt_credential(credential);
+                // A file written by an older build may still hold the plaintext pair; this is
+                // the write that drops it. The settings themselves are unchanged.
+                let _ = settings::save(&self.settings_path, &self.settings);
+                self.conn = ConnState::Configured;
+                self.start_sync_if_configured(tx);
+            }
+            CredentialEvent::Loaded(Ok(None)) => {
+                // The vault holds nothing for this device (it was cleared somewhere else):
+                // keep the account and bucket on the page and ask for the keys again.
+                self.conn = ConnState::Unset;
+            }
+            CredentialEvent::Loaded(Err(error)) => {
+                let message = crate::tf!("error.vault_read", &[("error", &error)]);
+                self.conn = ConnState::Error(message.clone());
+                self.notice(message, tx.clock());
+            }
+            CredentialEvent::Migrated(Ok(())) => {
+                let _ = settings::save(&self.settings_path, &self.settings);
+                self.conn = ConnState::Configured;
+                self.start_sync_if_configured(tx);
+            }
+            CredentialEvent::Migrated(Err(error)) => {
+                // The plaintext pair stays in the file, so the next launch tries the move
+                // again and no device loses its connection to a store that had a bad day.
+                let message = crate::tf!("error.vault_save", &[("error", &error)]);
+                self.conn = ConnState::Error(message.clone());
+                self.notice(message, tx.clock());
+            }
+        }
+    }
+
     pub fn clear_credentials(&mut self, tx: &mut Tx) {
+        // Nothing is cleared until the vault has let go of the record: a pair the store still
+        // holds would come back on the next launch while the page claimed it was gone.
+        if let Err(error) = vault::remove() {
+            let message = crate::tf!("error.vault_delete", &[("error", &error)]);
+            self.conn = ConnState::Error(message.clone());
+            self.notice(message, tx.clock());
+            self.remove_creds_confirm = false;
+            tx.instant();
+            return;
+        }
         self.sync_latest.cancel();
         self.cancel_writes();
         // Clearing the cloud credential is not a reset of the interface: keep the look and
@@ -1812,6 +1951,14 @@ impl State {
             self.index.rebuild(&self.songs, &self.cache_root);
             self.index_dirty = false;
             changed = true;
+        }
+
+        // The launch read is the one cloud step that happens before the user asks for
+        // anything: its answer either opens the first round or sends the reader to the form.
+        if let Some(event) = self.credential_latest.take() {
+            changed = true;
+            self.finish_credential(event, tx);
+            tx.instant();
         }
 
         if let Some(result) = self.prefetch_latest.take() {

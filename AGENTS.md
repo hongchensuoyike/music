@@ -43,6 +43,8 @@ src/lib.rs        AppSpec, poll, keyboard, startup sync
 src/view.rs       root phone column, titlebar, page switch, sheets, toast
 src/model/        Screen/State, songs + Library, LRC parser, Settings
 src/cloud/        R2 SigV4 client; upload/sync/delete/load jobs
+src/vault/        the R2 credential in the platform store (Credential Manager / Keychain /
+                  Keystore), one file per target plus an in-process store for tests
 src/cache.rs      app dirs, atomic writes, cache scan/stats
 src/theme.rs      dark/light palette + metrics
 src/i18n.rs       every UI string: one key, two columns (en source + zh-CN)
@@ -50,6 +52,8 @@ src/ui/           music list, detail/player, add, settings, shared widgets
 src/scenes.rs     headless fixtures
 src/tests/        Runtime interaction tests
 android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicActivity.kt
+src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the JavaVM and the
+                  Application the Keystore needs, then hands both to Rune's host
 ```
 
 ## Hard rules
@@ -80,6 +84,21 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   the bar holds only the box and its button, and everything the box needs goes in the box. It is
   the bar's own row at `BAR_BTN` height, never a block below it, and `clip_x` keeps the travelling
   box inside the bar. Closing it (the button, Escape on an empty box) brings the add button back.
+- **The R2 credential lives in the system vault, never in a file.** `settings.json` keeps the
+  account, the bucket and the UI settings; the access key and the secret go to the platform store
+  through `src/vault/` — Credential Manager on Windows (a DPAPI-protected credential), Keychain on
+  macOS/iOS, Secret Service on Linux, Android Keystore on Android (the AES key is the Keystore's
+  and only the sealed record reaches shared preferences). `Settings::access_key`/`secret_key` are
+  `skip_serializing` fields: they carry the pair to a job's worker and read a file an older build
+  wrote, which the first launch moves into the vault and rewrites without it (a move that fails
+  leaves the plaintext pair in the file, so the next launch retries and no device loses its
+  connection). The read blocks, so it runs on a `Latest` worker: while `credential_pending` is set
+  the settings page shows the state (`settings.vault_loading`) and no form, and the launch's first
+  round starts when the answer lands. `save_and_connect` writes the vault before the file,
+  `clear_credentials` removes the record before it clears anything (a record the store still holds
+  would come back on the next launch), and a failed store call leaves the page exactly as typed. A
+  test build swaps the store for an in-process one (`vault::lock()` serialises the tests that hold
+  a record). Never add a filesystem fallback: a target without a store reports the error instead.
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place, and

@@ -1,11 +1,17 @@
-//! Non-secret UI settings plus the R2 credential. The credential file is written with
-//! owner-only permissions on Unix; on Windows it lives in the user's app-data directory.
+//! The app's settings file: layout, playback and appearance, plus the R2 account and bucket.
+//!
+//! The access key and the secret are **not** in it. They live in the operating system's vault
+//! (`crate::vault`), and the two fields here are read-only remnants: a file written by an older
+//! build carried them in the clear, and the first launch moves that pair into the vault.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_BUCKET: &str = "rune-music";
+/// The bucket this app reads and writes. It is part of the app, not a field the user fills in:
+/// the settings page asks for the account and its API token only. A bucket that is missing is
+/// created on the first connection and initialised with this app's manifest marker.
+pub const BUCKET: &str = "music";
 pub const DEFAULT_VOLUME: f32 = 0.85;
 
 /// Song rows and the bottom navigation are the two pieces of the phone layout that a user
@@ -98,10 +104,6 @@ fn default_nav_h() -> i32 {
     DEFAULT_NAV_H
 }
 
-fn default_bucket() -> String {
-    DEFAULT_BUCKET.into()
-}
-
 fn default_volume() -> f32 {
     DEFAULT_VOLUME
 }
@@ -112,16 +114,21 @@ pub struct Settings {
     /// (`https://abc123.r2.cloudflarestorage.com`), whichever the user pastes.
     #[serde(default)]
     pub account: String,
-    #[serde(default)]
+    /// The R2 access key id and secret access key, as typed on the settings page.
+    ///
+    /// They are read from this file but never written to it: `crate::vault` keeps the pair in
+    /// the operating system's vault. The fields stay on `Settings` so a sync, upload or edit job
+    /// carries the pair to its worker without touching the store again, and so a file written by
+    /// an older build still opens — the plaintext pair it holds is moved into the vault on the
+    /// first launch and the file is rewritten without it.
+    #[serde(default, skip_serializing)]
     pub access_key: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub secret_key: String,
     /// The chosen UI language: empty means "follow the system", otherwise a BCP 47 tag
     /// such as `en` or `zh-CN`.
     #[serde(default)]
     pub language: String,
-    #[serde(default = "default_bucket")]
-    pub bucket: String,
     #[serde(default = "default_volume")]
     pub volume: f32,
     /// The playback repeat mode; the library plays in order by default.
@@ -146,7 +153,6 @@ impl std::fmt::Debug for Settings {
             .field("access_key", &"<redacted>")
             .field("secret_key", &"<redacted>")
             .field("language", &self.language)
-            .field("bucket", &self.bucket)
             .field("volume", &self.volume)
             .field("repeat", &self.repeat)
             .field("appearance", &self.appearance)
@@ -165,7 +171,6 @@ impl Default for Settings {
             access_key: String::new(),
             secret_key: String::new(),
             language: String::new(),
-            bucket: default_bucket(),
             volume: default_volume(),
             repeat: RepeatMode::default(),
             appearance: Appearance::System,
@@ -183,10 +188,6 @@ impl Settings {
         self.access_key = self.access_key.trim().to_string();
         self.secret_key = self.secret_key.trim().to_string();
         self.language = self.language.trim().to_string();
-        self.bucket = self.bucket.trim().to_ascii_lowercase();
-        if self.bucket.is_empty() {
-            self.bucket = default_bucket();
-        }
         self.volume = if self.volume.is_finite() {
             self.volume.clamp(0.0, 1.0)
         } else {
@@ -203,10 +204,7 @@ impl Settings {
     }
 
     pub fn is_configured(&self) -> bool {
-        !self.account.is_empty()
-            && !self.access_key.is_empty()
-            && !self.secret_key.is_empty()
-            && self.bucket_error().is_none()
+        !self.account.is_empty() && !self.access_key.is_empty() && !self.secret_key.is_empty()
     }
 
     /// `http` only when the user pasted an explicit `http://` endpoint (a local S3
@@ -241,23 +239,6 @@ impl Settings {
         }
     }
 
-    pub fn bucket_error(&self) -> Option<&'static str> {
-        let b = self.bucket.trim();
-        if b.len() < 3 || b.len() > 63 {
-            return Some(crate::t!("error.bucket_len"));
-        }
-        if b.starts_with('-') || b.ends_with('-') {
-            return Some(crate::t!("error.bucket_dash"));
-        }
-        if !b
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-        {
-            return Some(crate::t!("error.bucket_chars"));
-        }
-        None
-    }
-
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.account.trim().is_empty() {
             return Err(crate::t!("error.need_account"));
@@ -267,9 +248,6 @@ impl Settings {
         }
         if self.secret_key.trim().is_empty() {
             return Err(crate::t!("error.need_secret"));
-        }
-        if let Some(error) = self.bucket_error() {
-            return Err(error);
         }
         Ok(())
     }
@@ -284,7 +262,8 @@ pub fn load(path: &Path) -> Settings {
     settings
 }
 
-/// Write-then-rename so a crash cannot leave half a credential file behind.
+/// Write-then-rename so a crash cannot leave half a settings file behind. The write never
+/// includes the credential: `access_key` and `secret_key` are skip-serialized.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     let parent = path
         .parent()
@@ -315,6 +294,33 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_file_never_carries_the_r2_pair() {
+        let mut s = Settings {
+            account: "abc123".into(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            ..Settings::default()
+        };
+        s.normalize();
+        let file = serde_json::to_string(&s).unwrap();
+        assert!(
+            !file.contains("access_key") && !file.contains("secret_key"),
+            "the pair belongs to the vault, not the file: {file}"
+        );
+        assert!(
+            file.contains("abc123"),
+            "the account is not a secret: {file}"
+        );
+        // A file an older build wrote still opens with its pair, so a launch moves it into the
+        // vault instead of making the user type it again.
+        let legacy = r#"{"account":"abc123","access_key":"access","secret_key":"secret"}"#;
+        let loaded: Settings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(loaded.account, "abc123");
+        assert_eq!(loaded.access_key, "access");
+        assert_eq!(loaded.secret_key, "secret");
+    }
 
     #[test]
     fn endpoint_accepts_id_or_url() {
@@ -370,19 +376,22 @@ mod tests {
         assert_eq!(RepeatMode::One.next(), RepeatMode::Off);
         assert_eq!(RepeatMode::Off.next(), RepeatMode::All);
 
+        // A file an older build wrote still opened a bucket by name; the name is the app's
+        // now, so that field is simply ignored.
         let legacy: Settings = serde_json::from_str(r#"{"bucket":"rune-music"}"#).unwrap();
         assert_eq!(legacy.repeat, RepeatMode::All);
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains(r#""repeat":"all""#), "{json}");
+        assert!(!json.contains("bucket"), "the bucket is not a setting: {json}");
     }
 
     #[test]
-    fn bucket_names_are_checked() {
-        let mut s = Settings::default();
-        assert!(s.bucket_error().is_none());
-        s.bucket = "Bad Name".into();
-        assert!(s.bucket_error().is_some());
-        s.bucket = "ab".into();
-        assert!(s.bucket_error().is_some());
+    fn the_bucket_is_the_apps_own() {
+        assert_eq!(BUCKET, "music");
+        // A pasted bucket never reaches a saved file: the field is gone, not just hidden.
+        let loaded: Settings =
+            serde_json::from_str(r#"{"account":"abc123","bucket":"someone-else"}"#).unwrap();
+        let json = serde_json::to_string(&loaded).unwrap();
+        assert!(!json.contains("someone-else"), "{json}");
     }
 }

@@ -1450,6 +1450,14 @@ fn tapping_the_failed_rounds_banner_closes_it() {
 
 #[test]
 fn a_connected_cloud_hides_the_form_behind_one_delete_button() {
+    // The store is process-wide, as the platform's is; this test owns it while it runs.
+    let _vault = crate::vault::lock();
+    crate::vault::forget();
+    crate::vault::save(&crate::vault::Credential {
+        access_key: "access".into(),
+        secret_key: "secret".into(),
+    })
+    .unwrap();
     let (mut state, dir) = fixture();
     state.settings.account = "abc123".into();
     state.settings.access_key = "access".into();
@@ -1489,6 +1497,131 @@ fn a_connected_cloud_hides_the_form_behind_one_delete_button() {
     let saved: model::settings::Settings =
         serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
     assert!(saved.account.is_empty() && saved.secret_key.is_empty());
+    // The pair is gone from the vault too, not just from the page: a record the store still
+    // held would come back on the next launch.
+    assert_eq!(crate::vault::load().unwrap(), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The vault is the only place the pair is kept, so the page waits for its answer instead of
+/// drawing a form a saved credential makes unnecessary.
+#[test]
+fn the_settings_page_waits_for_the_saved_credential() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    state.settings.account = "abc123".into();
+    state.conn = model::ConnState::Checking;
+    state.credential_pending = true;
+    let r = rt(state);
+
+    assert!(
+        r.find("settings/status").is_some(),
+        "the state is what the page shows while the store is read"
+    );
+    assert!(
+        r.find("settings/access").is_none(),
+        "no form while the pair may still arrive"
+    );
+    assert!(r.find("settings/save").is_none());
+    assert!(
+        r.find("settings/library").is_none(),
+        "the library acts wait for a connection"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A settings file an older build wrote carries the R2 pair in the clear. The first launch
+/// moves it into the vault, rewrites the file without it and connects as before.
+#[test]
+fn a_plaintext_credential_moves_into_the_vault_on_the_first_launch() {
+    let _vault = crate::vault::lock();
+    crate::vault::forget();
+    let (_, dir) = fixture();
+    let settings_path = dir.join("settings.json");
+    std::fs::write(
+        &settings_path,
+        r#"{"account":"abc123","bucket":"rune-music","access_key":"access","secret_key":"secret"}"#,
+    )
+    .unwrap();
+
+    let mut state = State::with_disk_at(
+        settings_path.clone(),
+        dir.join("library.json"),
+        dir.join("cache"),
+    );
+    assert!(state.credential_pending, "the launch asks the store first");
+    assert!(matches!(state.conn, model::ConnState::Checking));
+    // Hold the cloud round so the frames below read the move, not a network attempt.
+    state.sync = model::SyncState::Syncing;
+    state.screen = Screen::Settings;
+    let mut r = rt(state);
+
+    // The store runs off the frame's thread; the answer lands through the app's poll.
+    for _ in 0..200 {
+        if !r.state.credential_pending {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        r.frame(1.0 / 60.0);
+    }
+    assert!(!r.state.credential_pending, "the store answered");
+    assert_eq!(
+        crate::vault::load().unwrap(),
+        Some(crate::vault::Credential {
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+        })
+    );
+    assert!(r.state.settings.is_configured());
+    assert!(matches!(r.state.conn, model::ConnState::Configured));
+
+    // The file keeps the account and drops the pair.
+    let saved = std::fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("abc123"), "the account stays: {saved}");
+    assert!(
+        !saved.contains("secret_key") && !saved.contains("access_key"),
+        "the plaintext pair left the file: {saved}"
+    );
+    // And the page is the one a saved credential draws: the state card, no form.
+    assert!(r.find("settings/access").is_none());
+    assert!(r.find("settings/status").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Saving the form puts the pair in the vault and only the non-secret half in the file.
+#[test]
+fn saving_the_form_keeps_the_pair_in_the_vault() {
+    let _vault = crate::vault::lock();
+    crate::vault::forget();
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    state.form.account = rune::TextEdit::new("abc123");
+    state.form.access = rune::TextEdit::new("access");
+    state.form.secret = rune::TextEdit::new("secret");
+    state.form.bucket = rune::TextEdit::new("rune-music");
+    // A tall enough window to hold the whole settings page, so the save button is on screen.
+    let mut r = rt_sized(state, PHONE_W, 2_400.0);
+
+    tap(&mut r, "settings/save");
+    assert!(
+        !matches!(r.state.conn, model::ConnState::Unset),
+        "the tap must reach Save and connect"
+    );
+
+    assert_eq!(
+        crate::vault::load().unwrap(),
+        Some(crate::vault::Credential {
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+        })
+    );
+    assert!(r.state.settings.is_configured());
+    let file = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+    assert!(
+        !file.contains("access_key") && !file.contains("secret_key"),
+        "the secret never reaches the file: {file}"
+    );
+    assert!(file.contains("abc123"), "the account is kept: {file}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

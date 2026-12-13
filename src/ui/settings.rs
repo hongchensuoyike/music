@@ -56,12 +56,15 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     items.push(status_card(s, t, k));
     // A saved credential collapses the form: the status card carries the whole story and
     // its delete button is the way back to typing one in. A failed round reopens the form
-    // so a wrong key can be corrected in place instead of retyped from scratch.
-    if !s.settings.is_configured() || matches!(s.conn, ConnState::Error(_)) {
+    // so a wrong key can be corrected in place instead of retyped from scratch. While the
+    // launch read is still out, the page waits for it rather than drawing a form the pair may
+    // make unnecessary.
+    let configured = s.settings.is_configured();
+    if (!configured && !s.credential_pending) || matches!(s.conn, ConnState::Error(_)) {
         items.push(cloud_form(s, t, k));
     }
 
-    if s.settings.is_configured() {
+    if configured {
         items.push(section(t, crate::t!("settings.library")));
         items.push(
             card(t)
@@ -261,6 +264,9 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
     let (color, label) = match &s.conn {
         ConnState::Unset => (t.faint, crate::t!("settings.unset").to_string()),
         ConnState::Configured => (t.warn, crate::t!("settings.configured").to_string()),
+        ConnState::Checking if s.credential_pending => {
+            (t.warn, crate::t!("settings.vault_loading").to_string())
+        }
         ConnState::Checking => (t.warn, crate::t!("settings.checking").to_string()),
         ConnState::Ready {
             created_bucket,
