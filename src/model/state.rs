@@ -160,6 +160,10 @@ pub struct CoverThumb {
 
 pub struct State {
     pub screen: Screen,
+    /// Set when another page hands the view back to the list. The list consumes it as it
+    /// mounts and centres the song playing now, so a reader who comes back from the song page
+    /// or the settings lands on the row the music is on instead of wherever the list was left.
+    pub land_on_playing: bool,
     pub songs: Vec<Song>,
     pub selected: Option<String>,
     pub search: TextEdit,
@@ -361,6 +365,7 @@ impl State {
         };
         Self {
             screen: Screen::Music,
+            land_on_playing: false,
             songs,
             selected: None,
             search: TextEdit::new(""),
@@ -485,6 +490,16 @@ impl State {
             self.reorder = false;
             self.sortable = rune_kit::SortableState::new();
         }
+        self.enter(screen);
+    }
+
+    /// Shows `screen`. A page that hands the view back to the list marks it, so the list
+    /// centres the song playing now as it mounts; every other switch leaves the list's own
+    /// viewport alone.
+    fn enter(&mut self, screen: Screen) {
+        if screen == Screen::Music && self.screen != Screen::Music {
+            self.land_on_playing = true;
+        }
         self.screen = screen;
     }
 
@@ -499,18 +514,19 @@ impl State {
 
     pub fn back(&mut self) {
         self.volume_popover = false;
-        match self.screen {
+        let target = match self.screen {
             // The lyrics page returns to whichever page opened it: the song page's preview, or
             // the list when the mini player's 词 led there.
-            Screen::Lyrics => self.screen = self.lyrics_back,
+            Screen::Lyrics => self.lyrics_back,
             // The lyrics editor can be opened from the edit page or from the lyrics page, so
             // its back arrow returns to whichever one opened it.
-            Screen::EditLyrics => self.screen = self.lyrics_edit_back,
+            Screen::EditLyrics => self.lyrics_edit_back,
             // An edit is opened from the song page, so its back arrow returns there.
-            Screen::Edit => self.screen = Screen::Song,
-            Screen::Song | Screen::Add | Screen::Settings => self.screen = Screen::Music,
-            Screen::Music => {}
-        }
+            Screen::Edit => Screen::Song,
+            Screen::Song | Screen::Add | Screen::Settings => Screen::Music,
+            Screen::Music => return,
+        };
+        self.enter(target);
     }
 
     pub fn current_song(&self) -> Option<&Song> {
@@ -548,14 +564,14 @@ impl State {
 
     pub fn open_song(&mut self, id: &str, tx: &mut Tx) {
         if self.current_song().is_some_and(|s| s.id == id) && self.player.is_some() {
-            self.screen = Screen::Song;
+            self.enter(Screen::Song);
             return;
         }
         let Some(song) = self.songs.iter().find(|s| s.id == id).cloned() else {
             return;
         };
         self.stop_audio();
-        self.screen = Screen::Song;
+        self.enter(Screen::Song);
         self.selected = Some(song.id.clone());
         self.playing_id = Some(song.id.clone());
         self.audio_loading = true;
@@ -1459,7 +1475,7 @@ impl State {
             error: None,
             saving: false,
         };
-        self.screen = Screen::Edit;
+        self.enter(Screen::Edit);
         tx.instant();
     }
 
@@ -1514,7 +1530,7 @@ impl State {
             saving: false,
         };
         self.lyrics_edit_back = self.screen;
-        self.screen = Screen::EditLyrics;
+        self.enter(Screen::EditLyrics);
         tx.instant();
     }
 
@@ -1741,7 +1757,7 @@ impl State {
                     self.refresh_cache_stats();
                     self.save_library();
                     self.add.reset();
-                    self.screen = Screen::Music;
+                    self.enter(Screen::Music);
                     self.toast = Some(crate::t!("toast.uploaded").into());
                     self.toast_until = clock + 3.0;
                 }
@@ -1766,7 +1782,7 @@ impl State {
                     // The edit may have replaced the cover; the page shows it at once.
                     self.adopt_cover_image();
                     self.edit.reset();
-                    self.screen = Screen::Song;
+                    self.enter(Screen::Song);
                     self.toast = Some(crate::t!("toast.edited").into());
                     self.toast_until = clock + 3.0;
                 }
@@ -1792,11 +1808,12 @@ impl State {
                     self.lyrics_edit.reset();
                     // A save from the edit page lands on the song, where the cover and text it
                     // just wrote are visible; one from the lyrics page shows the new lyrics.
-                    self.screen = if back == Screen::Edit {
+                    let target = if back == Screen::Edit {
                         Screen::Song
                     } else {
                         back
                     };
+                    self.enter(target);
                     self.toast = Some(crate::t!("toast.lyrics_saved").into());
                     self.toast_until = clock + 3.0;
                 }
@@ -1855,7 +1872,7 @@ impl State {
                     }
                     self.refresh_cache_stats();
                     self.save_library();
-                    self.screen = Screen::Music;
+                    self.enter(Screen::Music);
                     self.toast = Some(crate::t!("toast.deleted").into());
                     self.toast_until = clock + 3.0;
                 }

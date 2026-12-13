@@ -45,12 +45,18 @@ fn fixture() -> (State, PathBuf) {
     (state, dir)
 }
 
-/// A detail page with a real (silent) player, so seeking has somewhere to land.
-fn playable(mut state: State) -> State {
+/// A silent two-minute clip, so a test can hold a player without decoding anything.
+fn silent_player() -> rune::AudioClipPlayer {
     let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000 * 120])
         .expect("a two-minute silent clip");
     let player = rune::AudioClipPlayer::open_silent(clip).expect("a silent player");
     player.set_volume(0.0);
+    player
+}
+
+/// A detail page with a real (silent) player, so seeking has somewhere to land.
+fn playable(mut state: State) -> State {
+    let player = silent_player();
     state.screen = Screen::Song;
     state.playing_id = state.songs.first().map(|s| s.id.clone());
     state.selected = state.playing_id.clone();
@@ -124,6 +130,93 @@ fn music_lists_songs_and_opens_the_detail_page() {
 
     tap(&mut r, "song/back");
     assert!(r.find("screen/music").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A library longer than the page, one song loaded and playing near its top.
+fn crowded_playing() -> (State, PathBuf, String) {
+    let (mut state, dir) = fixture();
+    let template = state.songs[0].clone();
+    let now = model::now_ms();
+    state.songs = (0..14)
+        .map(|i| model::song::Song {
+            id: format!("track-{i:02}"),
+            title: format!("Track {i:02}"),
+            // Newest first, so track-00 heads the list and track-03 sits near its top.
+            added_ms: now - i * 1_000,
+            ..template.clone()
+        })
+        .collect();
+    let playing = "track-06".to_string();
+    state.selected = Some(playing.clone());
+    state.playing_id = Some(playing.clone());
+    state.player = Some(silent_player());
+    state.screen = Screen::Music;
+    (state, dir, playing)
+}
+
+/// Another page hands the list back on the song playing now: the row is centred in the page
+/// instead of the viewport staying wherever it was left. Sorting the list is not a page
+/// switch, so leaving reorder mode keeps the reader's place.
+#[test]
+fn coming_back_to_the_list_centres_the_playing_song() {
+    let (state, dir, playing) = crowded_playing();
+    let mut r = rt(state);
+    let row = format!("song/{playing}");
+    // How far the playing row's middle sits from the middle of the page, in points.
+    let off_centre = |r: &Runtime<State>| {
+        let middle = |key: &str| {
+            let [_, y, _, h] = r
+                .presented(key)
+                .unwrap_or_else(|| panic!("no element {key}"))
+                .0;
+            y + h / 2.0
+        };
+        (middle(&row) - middle("body")).abs()
+    };
+
+    // The first frame leaves the list at its top, exactly as it was left.
+    let start = off_centre(&r);
+    assert!(
+        start > 30.0,
+        "the list opens at its top, not on the playing row ({start} pt off centre)"
+    );
+
+    // Settings and back: the page arrives on the playing row.
+    tap(&mut r, "nav/settings");
+    assert!(r.find("screen/settings").is_some());
+    tap(&mut r, "nav/music");
+    assert!(r.find("screen/music").is_some());
+    let landed = off_centre(&r);
+    assert!(
+        landed < 2.0,
+        "the playing row is centred when the list comes back ({landed} pt off centre)"
+    );
+
+    // The song page's back arrow is the same hand-back: the row that was playing comes to the
+    // middle of the page it returns to, instead of the list opening where it was left.
+    tap(&mut r, &row);
+    assert!(r.find("screen/detail").is_some());
+    tap(&mut r, "song/back");
+    assert!(r.find("screen/music").is_some());
+    let from_song = off_centre(&r);
+    assert!(
+        from_song < 2.0,
+        "the song page's back arrow centres the row it played ({from_song} pt off centre)"
+    );
+
+    // Reorder mode is the same page, so ending it puts no request on the list.
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 0.0));
+    r.frame(1.0);
+    r.settle_all();
+    assert!(off_centre(&r) > 30.0, "the viewport sits at the top again");
+    tap(&mut r, "music/reorder");
+    tap(&mut r, "music/reorder");
+    let after_sort = off_centre(&r);
+    assert!(
+        after_sort > 30.0,
+        "leaving reorder keeps the viewport ({after_sort} pt off centre)"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

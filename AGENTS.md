@@ -67,6 +67,13 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   the middle gap, so it never shifts the rhythm.
 - **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
   header; the detail page owns its playback bar and has no bottom nav.
+- **Coming back to the list lands on the song playing now.** Every page switch goes through
+  `State::enter`, which marks the list when another page hands the view back; the list consumes
+  the mark as it mounts and centres the row of `playing_id` with `tx.scroll_center_in_instant`
+  (clamped by the list's own ends), so the reader arrives where the music is instead of wherever
+  the viewport was left. Only a page switch marks it: ending reorder mode, filtering the list or a
+  refresh arriving leaves the viewport where it was, and a list with nothing playing — or a filter
+  that hides the playing song — stays put.
 - **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
   the bar (`SWIPE_LEFT_PT`), mounts a `music/search-box` that travels in from the button
   (`Transition::offset` on X, right to left) while the add button leaves the row: while searching

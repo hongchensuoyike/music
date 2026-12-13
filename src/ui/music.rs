@@ -224,11 +224,19 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .build(k),
         );
     } else {
-        blocks.push(col().key(LIST_KEY).w_full().gap(metrics::n(4)).children(
-            visible.into_iter().map(|(song, lyric)| {
-                song_row(s, t, song, lyric.map(|hit| hit.text.as_str()), true)
-            }),
-        ));
+        // The mount is the moment another page hands the list back: the row playing now is
+        // brought to the middle of the page before this frame draws, so the reader arrives on
+        // the music instead of on wherever the viewport was left.
+        blocks.push(
+            col()
+                .key(LIST_KEY)
+                .w_full()
+                .gap(metrics::n(4))
+                .on_mount(land_on_playing)
+                .children(visible.into_iter().map(|(song, lyric)| {
+                    song_row(s, t, song, lyric.map(|hit| hit.text.as_str()), true)
+                })),
+        );
     }
 
     let mut footer = col().key("music/footer").w_full();
@@ -247,6 +255,25 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         page
     };
     screen(s, "music", Some(header), page, Some(footer))
+}
+
+/// A list that comes back from another page lands on the song playing now: its row is
+/// centred in the page instead of leaving the viewport where it was left. Only a page switch
+/// asks for this (`State::land_on_playing`), so ending reorder mode or filtering the list
+/// leaves the viewport alone.
+fn land_on_playing(s: &mut State, tx: &mut Tx) {
+    if !std::mem::take(&mut s.land_on_playing) {
+        return;
+    }
+    let Some(id) = s.playing_id.clone().filter(|_| s.player.is_some()) else {
+        return;
+    };
+    if !s.visible_rows().iter().any(|(song, _)| song.id == id) {
+        return;
+    }
+    // A jump, not a glide: the page's first frame already shows the row where the reader
+    // stands, with no list sliding under them as it appears.
+    tx.scroll_center_in_instant("body", format!("song/{id}"));
 }
 
 /// The accessible name of a row: the lyric line it matched when the hit came from the
