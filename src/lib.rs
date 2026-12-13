@@ -48,6 +48,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Text(text) if text == "/" && s.screen == Screen::Music && !s.reorder => {
             s.search_open = true;
+            s.music_chrome.show();
             tx.focus("music/search-input", true);
             true
         }

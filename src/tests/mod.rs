@@ -220,6 +220,230 @@ fn coming_back_to_the_list_centres_the_playing_song() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The end of the list is where a collapsing bar would shake it: the bar's own height is
+/// room to scroll, so at the end the offset clamps backwards under the reader's finger, and
+/// the mini player floats over the rows so tucking it away never resizes the viewport. The
+/// rows must hold their place (and the bar must not flick back in) as the list lands.
+#[test]
+fn the_rows_hold_their_place_when_the_list_hits_its_end() {
+    let (state, dir, _playing) = crowded_playing();
+    let mut r = rt(state);
+    let hand = |r: &mut Runtime<State>, target: f32| {
+        r.update(move |_, tx| {
+            tx.scroll_to_with_hand("body", 0.0, target, rune::Spring::new(0.2, 0.0))
+        });
+    };
+
+    // Down to the end: the bars are away by the time the list lands.
+    hand(&mut r, 6000.0);
+    for _ in 0..150 {
+        r.frame(1.0 / 60.0);
+    }
+    assert_eq!(r.state.music_chrome.bar_h.get(), 0.0, "the bar is away");
+
+    // Pull back up a strip: the bars come home.
+    let up = r.state.music_chrome.offset() - 80.0;
+    hand(&mut r, up);
+    for _ in 0..150 {
+        r.frame(1.0 / 60.0);
+    }
+    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!((bar_h - 58.0).abs() < 0.5, "the bar is back ({bar_h} pt)");
+
+    // Down again into the last strip of the list: the bar tucks away, and the offset clamps
+    // as the room shrinks. No frame may carry a row back up the page.
+    hand(&mut r, 6000.0);
+    let mut previous = r.presented("song/track-13").unwrap().0[1];
+    let mut back = Vec::new();
+    for frame in 0..180 {
+        r.frame(1.0 / 60.0);
+        let y = r.presented("song/track-13").unwrap().0[1];
+        if y > previous + 0.2 {
+            back.push(format!("frame {frame}: {previous:.1} -> {y:.1}"));
+        }
+        previous = y;
+    }
+    assert!(
+        back.is_empty(),
+        "the rows travel back up as the bar tucks away: {back:?}"
+    );
+    assert_eq!(
+        r.state.music_chrome.bar_h.get(),
+        0.0,
+        "the end of the list keeps the bar away instead of flicking it back in"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+/// The bar and the mini player are the list's collapsed chrome: the reader scrolling on down
+/// tucks both away so the rows own the page, and pulling back up brings them home. A
+/// programmatic landing (the playing row centred on arrival) never moves them, and a landing
+/// keeps the navigation on the window's bottom edge.
+#[test]
+fn the_bars_tuck_away_while_the_list_moves_on() {
+    let (state, dir, _playing) = crowded_playing();
+    let mut r = rt(state);
+    let [_, bar_y, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!((bar_h - 58.0).abs() < 0.5, "the bar is {bar_h} pt");
+    // The bar carries the page's 12 pt inset below the controls, so the body starts under
+    // the bar and its first block has no second top inset of its own.
+    let [_, body_y, _, _] = r.presented("body").unwrap().0;
+    assert!(
+        (body_y - (bar_y + bar_h)).abs() < 0.5,
+        "the body starts under the bar ({body_y} pt)"
+    );
+    let [_, block_y, _, _] = r.presented("music/connect").unwrap().0;
+    assert!(
+        (block_y - body_y).abs() < 0.5,
+        "the first block starts at the body's top, with no extra gap ({block_y} pt)"
+    );
+    let [_, nav_y, _, nav_h] = r.presented("bottom-nav").unwrap().0;
+
+    // Rolling on down the list: the bar and the mini player leave, and the navigation stays.
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 160.0));
+    r.frame(1.0 / 60.0);
+    // The instant scroll above already told the observer where the list is; a pull further on
+    // is the reader's own motion and tucks the bars away.
+    r.state
+        .music_chrome
+        .follow(amount(220.0, rune::ScrollSource::Direct));
+    for _ in 0..40 {
+        r.frame(1.0 / 60.0);
+    }
+    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!(bar_h < 0.5, "the bar is tucked away ({bar_h} pt)");
+    let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
+    assert!(mini_h < 0.5, "the mini player is tucked away ({mini_h} pt)");
+    let [_, now_y, _, now_h] = r.presented("bottom-nav").unwrap().0;
+    assert!(
+        ((now_y + now_h) - (nav_y + nav_h)).abs() < 0.5,
+        "the navigation keeps the window's bottom edge"
+    );
+
+    // Pulling back up the list brings them home.
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 80.0));
+    r.frame(1.0 / 60.0);
+    r.state
+        .music_chrome
+        .follow(amount(40.0, rune::ScrollSource::Momentum));
+    for _ in 0..40 {
+        r.frame(1.0 / 60.0);
+    }
+    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!((bar_h - 58.0).abs() < 0.5, "the bar is back ({bar_h} pt)");
+    let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
+    assert!(
+        (mini_h - 58.0).abs() < 0.5,
+        "the mini player is back ({mini_h} pt)"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The direction the observer reports is what moves the bars: programmatic motion (the
+/// playing row centred on arrival, a glide) and a layout pass leave them as they are, while
+/// any pull back up, and the very top, brings them out.
+#[test]
+fn the_scroll_direction_decides_when_the_bars_are_out() {
+    let (state, dir) = fixture();
+    let chrome = state.music_chrome.clone();
+    assert_eq!(chrome.bar_h.get(), 58.0, "the list opens with its bar out");
+
+    chrome.follow(amount(60.0, rune::ScrollSource::Direct));
+    assert_eq!(chrome.bar_h.get(), 0.0, "scrolling on hides the bar");
+    assert_eq!(chrome.mini_h.get(), 0.0, "and the mini player with it");
+
+    // A page landing centres the playing row; that is not the reader's own motion.
+    chrome.follow(amount(400.0, rune::ScrollSource::Programmatic));
+    assert_eq!(
+        chrome.bar_h.get(),
+        0.0,
+        "a programmatic landing leaves them"
+    );
+
+    chrome.follow(amount(399.0, rune::ScrollSource::None));
+    assert_eq!(chrome.bar_h.get(), 0.0, "a layout pass leaves them too");
+
+    chrome.follow(amount(360.0, rune::ScrollSource::Momentum));
+    assert_eq!(chrome.bar_h.get(), 58.0, "pulling back brings the bar in");
+
+    chrome.follow(amount(600.0, rune::ScrollSource::Direct));
+    assert_eq!(chrome.bar_h.get(), 0.0, "and moving on hides it again");
+    chrome.follow(amount(0.0, rune::ScrollSource::Direct));
+    assert_eq!(chrome.bar_h.get(), 58.0, "the top always shows the bar");
+
+    // A collapse at the end of the list clamps the offset backwards under the reader's
+    // finger; that is not a pull back up and must not bring the bar out and in again.
+    chrome.follow(at_end(371.0, rune::ScrollSource::Direct));
+    assert_eq!(
+        chrome.bar_h.get(),
+        0.0,
+        "the end of the list keeps the bar away"
+    );
+    chrome.follow(at_end(368.0, rune::ScrollSource::Direct));
+    assert_eq!(
+        chrome.bar_h.get(),
+        0.0,
+        "a collapse's own clamp is not a pull back"
+    );
+    // Pulling up from the end is, though.
+    chrome.follow(with_max(360.0, 371.0, rune::ScrollSource::Direct));
+    assert_eq!(
+        chrome.bar_h.get(),
+        58.0,
+        "pulling up at the end brings it in"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The music tab is a way home: tapped while the list is already up, it drops the viewport
+/// straight back to the first row instead of doing nothing.
+#[test]
+fn the_music_tab_returns_the_list_to_its_start() {
+    let (state, dir, _playing) = crowded_playing();
+    let mut r = rt(state);
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 240.0));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(
+        r.state.music_chrome.offset() > 200.0,
+        "the list is scrolled ({})",
+        r.state.music_chrome.offset()
+    );
+
+    tap(&mut r, "nav/music");
+    // The tab glides rather than jumps, so let the glide land.
+    for _ in 0..90 {
+        r.frame(1.0 / 60.0);
+    }
+    assert!(
+        r.state.music_chrome.offset() < 0.5,
+        "the tab returns the list to its start ({})",
+        r.state.music_chrome.offset()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A `ScrollPos` reader for the chrome tests: the list's own offset and what moved it, on a
+/// list long enough that the offset is nowhere near its end.
+fn amount(y: f32, source: rune::ScrollSource) -> rune::ScrollPos {
+    let mut at = rune::ScrollPos::default();
+    at.offset = [0.0, y];
+    at.max = [0.0, 10_000.0];
+    at.source = source;
+    at
+}
+
+/// [`amount`] on a list whose end is `max` points in.
+fn with_max(y: f32, max: f32, source: rune::ScrollSource) -> rune::ScrollPos {
+    let mut at = amount(y, source);
+    at.max = [0.0, max];
+    at
+}
+
+/// [`amount`] at the list's very end, where a collapse's own clamp moves the offset backwards.
+fn at_end(y: f32, source: rune::ScrollSource) -> rune::ScrollPos {
+    with_max(y, y, source)
+}
+
 /// The mini player's trailing controls are the speaker, the lyrics word and play: the word
 /// jumps straight to the lyrics page, the bar itself opens the song page (no second page
 /// word), and the play target keeps its full 38 pt circle instead of shrinking to its glyph.

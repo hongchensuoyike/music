@@ -1,5 +1,5 @@
 use super::*;
-use rune::{col, el, row, text, Drag, Phase, TextEdit, Transition, Tx};
+use rune::{col, el, row, text, Drag, Phase, Spring, TextEdit, Transition, Tx};
 use rune_kit::{
     watch_scroll_viewport, Kit, SortableItem, SortableKeyboardMode, SortableLabel, SortableList,
     SortableMove, TextInput,
@@ -18,9 +18,18 @@ const SWIPE_LEFT_PT: f32 = 48.0;
 /// How far the box travels as it slides out of the search button.
 const SEARCH_SLIDE_PT: f32 = 96.0;
 
+/// The bar's block: one 34 pt control row with the page's 12 pt rhythm above and below it.
+/// The text under the bar starts right below the block, and the scroll observer shrinks it to
+/// nothing while the reader moves on down the list.
+pub const BAR_H: f32 = metrics::GAP + BAR_BTN + metrics::GAP;
+
 /// The mini player's height. The volume card reads it to float above the bar instead of over
 /// it, the same way the song page's transport reports its own height.
 pub const MINI_H: f32 = 58.0;
+
+/// The spring both collapsing bars travel on: the same settle spring the rest of the page uses
+/// for a block closing its slot.
+const CHROME_SPRING: Spring = rune::tok::motion::SETTLE;
 
 /// The page's list. Reorder mode swaps the rows for a kit `SortableList` under the same key,
 /// and the page body watches it as the drag's scroll viewport.
@@ -40,6 +49,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             }
             s.search_open = !s.search_open;
             if s.search_open {
+                s.music_chrome.show();
                 tx.focus("music/search-input", true);
             } else {
                 s.search = TextEdit::new("");
@@ -73,23 +83,42 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         s.reorder,
     );
 
-    // The bar's own height is the 12 pt rhythm plus one icon button: the buttons keep 12 pt to
-    // the window top, and the page body's 12 pt top inset spaces them from the first block.
-    //
     // Opening the search box clears the bar for it: the add button hides and the box takes its
     // row, leaving only the box and the search button, which now closes it. A right-to-left
     // pull anywhere on the bar does the same, so the button never has to be hit exactly.
-    let mut header = row()
-        .key("music/header")
+    let mut bar = row()
+        .key("music/bar")
         .w_full()
-        .h(metrics::GAP + BAR_BTN)
+        .h(BAR_BTN)
         .px(metrics::PAD)
         .gap(metrics::GAP)
-        .items_end()
+        .items_center()
         // The box travels in from under the search button, so it must not paint past the bar
         // while it moves. Only the horizontal overflow is cut: the buttons' focus rings still
         // draw below the bar's bottom edge.
-        .clip_x()
+        .clip_x();
+    if s.search_open {
+        bar = bar.child(search_box(s, t, k)).child(search);
+    } else {
+        bar = bar.child(add).child(el().grow(1.0));
+        // One song has no order to change, so the way in only appears once there are two.
+        if s.songs.len() > 1 {
+            bar = bar.child(reorder);
+        }
+        bar = bar.child(search);
+    }
+
+    // The bar's block is the 12 pt rhythm above the control row and the 12 pt rhythm below it,
+    // so the list's first row starts right under the buttons instead of under a second gap.
+    // It is also the page's collapsible chrome: the scroll observer lowers its height to 0 and
+    // fades it, the list takes the room back, and a pull back up the list springs it home.
+    let header = col()
+        .key("music/header")
+        .w_full()
+        .h(BAR_H)
+        .live_height(s.music_chrome.bar_h.smooth(CHROME_SPRING))
+        .live_opacity(s.music_chrome.opacity.smooth(CHROME_SPRING))
+        .justify_end()
         .claims_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
             if s.search_open
@@ -105,18 +134,12 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             // the rest at once, as a drag's does.
             tx.animated();
             s.search_open = true;
+            s.music_chrome.show();
             tx.focus("music/search-input", true);
-        });
-    if s.search_open {
-        header = header.child(search_box(s, t, k)).child(search);
-    } else {
-        header = header.child(add).child(el().grow(1.0));
-        // One song has no order to change, so the way in only appears once there are two.
-        if s.songs.len() > 1 {
-            header = header.child(reorder);
-        }
-        header = header.child(search);
-    }
+        })
+        .child(bar)
+        // The bar's own 12 pt below the controls, inside the block so it leaves with them.
+        .child(el().h(metrics::GAP).a11y_hidden());
 
     let mut blocks: Vec<El> = Vec::new();
 
@@ -239,13 +262,26 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     }
 
+    // The mini player floats over the foot of the list instead of taking its own row: the
+    // footer's height must not change while it tucks away, or the viewport would resize, the
+    // scroll would clamp and the rows would jerk backwards at the list's end.
+    let mini = s.current_song().filter(|_| s.player.is_some());
     let mut footer = col().key("music/footer").w_full();
-    if let Some(song) = s.current_song().filter(|_| s.player.is_some()) {
-        footer = footer.child(mini_player(s, t, song));
+    if let Some(song) = mini {
+        footer = footer.child(mini_player(s, t, song).absolute(0.0, -MINI_H));
     }
     footer = footer.child(nav(s, t));
 
-    let page = body(blocks);
+    // The bar carries the page's top inset now, so the first row starts right below it. The
+    // mini player's height is the page's bottom padding, which keeps the last row clear of
+    // the bar that floats over it.
+    let mut page = body_insets(blocks, 0.0, if mini.is_some() { MINI_H } else { 0.0 });
+    // The bars travel with the list, except where the page owns the bar: a search box waits
+    // for typing and reorder mode's drag needs its controls still.
+    if !s.search_open && !s.reorder {
+        let chrome = s.music_chrome.clone();
+        page = page.on_scroll_offset(move |at| chrome.follow(at));
+    }
     // The sortable list lives inside the page's own scroll viewport, so reorder mode hands
     // that viewport to the kit: the drag can then auto-scroll it at the edges and measure
     // the rows in the same frame they move.
@@ -633,19 +669,13 @@ fn availability(song: &crate::model::song::Song, t: &AppTheme) -> El {
 fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let id = song.id.clone();
     let playing = s.playing;
-    row()
-        .key("music/mini")
-        .role("button")
-        .label(crate::tf!("music.mini_playing", &[("title", &song.title)]))
-        .focusable(true)
+    let bar = row()
+        .key("music/mini/bar")
         .w_full()
         .h(MINI_H)
         .px(metrics::PAD)
         .gap(metrics::GAP)
         .center_y()
-        .fill(t.surface_2)
-        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
         .child(cover_image(song, s.cover_thumb(&song.id), 38.0, t))
         .child(
             col()
@@ -700,7 +730,26 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                             icons::play(16.0, t.on_brand)
                         }),
                 ),
-        )
+        );
+    // The page's second collapsible piece: the scroll observer lowers this block's height to
+    // 0 and fades it while the list takes the room back, and the navigation keeps the window's
+    // bottom edge. The bar hangs from the block's bottom, so it slides under the navigation
+    // instead of being squashed as the block closes.
+    col()
+        .key("music/mini")
+        .role("button")
+        .label(crate::tf!("music.mini_playing", &[("title", &song.title)]))
+        .focusable(true)
+        .w_full()
+        .h(MINI_H)
+        .live_height(s.music_chrome.mini_h.smooth(CHROME_SPRING))
+        .live_opacity(s.music_chrome.opacity.smooth(CHROME_SPRING))
+        .justify_end()
+        .clip_y()
+        .fill(t.surface_2)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
+        .child(bar)
 }
 
 /// The chip every mini-player control wears: one 34 pt surface pill, so the speaker and the
@@ -769,6 +818,8 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                 .offset(0.0, s.settings.nav_content_y as f32)
                 // Icon-only tabs, both on the app's badge: the music tab wears the app icon,
                 // the settings tab its sliders tile, each dimmed when it is not current.
+                // The music tab is always a way home: from another page it shows the list,
+                // and tapped again with the list up it scrolls straight back to the top.
                 .child(nav_item(
                     "nav/music",
                     crate::t!("nav.music"),
@@ -777,7 +828,7 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                         if music_on { t.logo_bg } else { t.faint },
                         if music_on { t.logo_fg } else { t.surface },
                     ),
-                    |s: &mut State| s.go(Screen::Music),
+                    |s: &mut State, tx: &mut Tx| s.go_music(tx),
                 ))
                 .child(nav_item(
                     "nav/settings",
@@ -787,14 +838,14 @@ pub fn nav(s: &State, t: &AppTheme) -> El {
                         if settings_on { t.brand } else { t.faint },
                         if settings_on { t.on_brand } else { t.surface },
                     ),
-                    |s: &mut State| s.go(Screen::Settings),
+                    |s: &mut State, _tx: &mut Tx| s.go(Screen::Settings),
                 )),
         )
 }
 
 fn nav_item<F>(key: &str, label: &str, icon: El, on: F) -> El
 where
-    F: Fn(&mut State) + 'static,
+    F: Fn(&mut State, &mut Tx) + 'static,
 {
     col()
         .key(key)

@@ -15,6 +15,9 @@ use super::{
 };
 use crate::cache;
 use crate::cloud;
+// The music page's two collapsible bars are laid out there, but the observer needs their full
+// heights to bring them back after the user has tucked them away.
+use crate::ui::music::{BAR_H as MUSIC_BAR_H, MINI_H as MUSIC_MINI_H};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -158,6 +161,84 @@ pub struct CoverThumb {
     pub image: Image,
 }
 
+/// The music list's collapsing chrome: the add/search bar above the rows and the mini player
+/// below them tuck away while the list is scrolled on and come back when it is pulled back.
+/// The view binds these values to the bars' heights and opacity with a spring and the list's
+/// scroll observer writes them, so scrolling moves the bars without ever running the view.
+#[derive(Clone)]
+pub struct MusicChrome {
+    /// The top bar's laid-out height: `MUSIC_BAR_H` while it is out, `0.0` once it is away.
+    pub bar_h: Live<f32>,
+    /// The mini player's laid-out height: `MUSIC_MINI_H` while it is out, `0.0` once away.
+    pub mini_h: Live<f32>,
+    /// `1.0` while the bars are out, `0.0` once they are away; both fade as they travel.
+    pub opacity: Live<f32>,
+    /// Where the list was in the last observer frame, so the observer can read a direction.
+    last_y: Live<f32>,
+}
+
+impl MusicChrome {
+    fn new() -> Self {
+        Self {
+            bar_h: Live::new(MUSIC_BAR_H),
+            mini_h: Live::new(MUSIC_MINI_H),
+            opacity: Live::new(1.0),
+            last_y: Live::new(0.0),
+        }
+    }
+
+    /// Brings both bars back. A pull back up the list asks for this, and so do the page's own
+    /// actions that need the bar (opening the search box or reorder mode, landing on the list).
+    pub fn show(&self) {
+        self.bar_h.set(MUSIC_BAR_H);
+        self.mini_h.set(MUSIC_MINI_H);
+        self.opacity.set(1.0);
+    }
+
+    /// Tucks both bars away while the reader moves on down the list.
+    fn hide(&self) {
+        self.bar_h.set(0.0);
+        self.mini_h.set(0.0);
+        self.opacity.set(0.0);
+    }
+
+    /// The list body's `on_scroll_offset`: the bars travel with the finger, the wheel and their
+    /// momentum. A programmatic landing (the playing row centred on arrival, a glide back to the
+    /// top) is someone else's motion, so it leaves the bars as it finds them; a layout pass that
+    /// reports the same offset changes nothing.
+    pub fn follow(&self, at: rune::ScrollPos) {
+        let y = at.offset[1];
+        let previous = self.last_y.get();
+        self.last_y.set(y);
+        if !matches!(
+            at.source,
+            rune::ScrollSource::Direct | rune::ScrollSource::Momentum
+        ) {
+            return;
+        }
+        // At the top the bar is always out; otherwise the direction of travel decides. Two
+        // points of hysteresis keeps a resting hand's jitter from flicking the bars in and out
+        // while a real reversal still turns them at once.
+        //
+        // A bar's own collapse shrinks the list's room to scroll, so at the end of the list the
+        // offset clamps backwards while the finger still moves on. That clamp is not the reader
+        // pulling back, so a decrease only turns the bars out when there is room left below it.
+        const TURN: f32 = 2.0;
+        let at_end = y >= at.max[1] - 0.5;
+        if y <= 0.5 || (y < previous - TURN && !at_end) {
+            self.show();
+        } else if y > previous + TURN {
+            self.hide();
+        }
+    }
+
+    /// The list's offset as the observer last read it, for the tests that drive a drag.
+    #[cfg(test)]
+    pub fn offset(&self) -> f32 {
+        self.last_y.get()
+    }
+}
+
 pub struct State {
     pub screen: Screen,
     /// Set when another page hands the view back to the list. The list consumes it as it
@@ -175,6 +256,8 @@ pub struct State {
     /// The sortable list's own state, driven by the kit's state machine. Reset whenever the mode
     /// opens or closes so a half-finished drag never leaks into the next one.
     pub sortable: rune_kit::SortableState,
+    /// The music list's collapsing chrome: the bar above it and the mini player below it.
+    pub music_chrome: MusicChrome,
     /// Folded lyrics of everything cached, so a query can reach the words and not just the
     /// title. Rebuilt from the cache whenever it changes; never persisted.
     pub index: SearchIndex,
@@ -372,6 +455,7 @@ impl State {
             search_open: false,
             reorder: false,
             sortable: rune_kit::SortableState::new(),
+            music_chrome: MusicChrome::new(),
             index: SearchIndex::default(),
             index_dirty: true,
             prefetch_active: false,
@@ -499,8 +583,23 @@ impl State {
     fn enter(&mut self, screen: Screen) {
         if screen == Screen::Music && self.screen != Screen::Music {
             self.land_on_playing = true;
+            // The list is arriving as a page again, so its bar and mini player come with it
+            // instead of staying where the reader's last scroll left them.
+            self.music_chrome.show();
         }
         self.screen = screen;
+    }
+
+    /// The music tab. From another page it shows the list, landing on the playing row as every
+    /// page switch does; tapped again with the list already up, it drops the list back to its
+    /// start and brings the bars out on the way, so the tab is always a way home.
+    pub fn go_music(&mut self, tx: &mut Tx) {
+        if self.screen == Screen::Music {
+            self.music_chrome.show();
+            tx.scroll_to("body", 0.0, 0.0);
+        } else {
+            self.go(Screen::Music);
+        }
     }
 
     /// Opens the full lyrics from the page that leads to them, remembering that page for the
@@ -850,6 +949,7 @@ impl State {
         self.reorder = !self.reorder;
         self.sortable = rune_kit::SortableState::new();
         if self.reorder {
+            self.music_chrome.show();
             self.search_open = false;
             self.search = TextEdit::new("");
             self.toast = None;

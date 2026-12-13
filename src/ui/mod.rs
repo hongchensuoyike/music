@@ -96,6 +96,13 @@ pub fn swiped_back(d: &Drag) -> bool {
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
+    body_insets(children, metrics::PAD, 0.0)
+}
+
+/// [`body`] with its own vertical insets. The music list adds the mini player's height at the
+/// bottom: the bar floats over the last strip of the list (so it can tuck away without
+/// resizing the viewport and jerking the rows), and this padding keeps the last row clear of it.
+pub fn body_insets(children: impl IntoIterator<Item = El>, top: f32, bottom: f32) -> El {
     let mut children: Vec<El> = children.into_iter().collect();
     children.push(
         el().key("body/bottom-space")
@@ -111,8 +118,8 @@ pub fn body(children: impl IntoIterator<Item = El>) -> El {
         .scroll(Default::default())
         .gap(BODY_GAP)
         .px(metrics::PAD)
-        .pt(metrics::PAD)
-        .pb(0.0)
+        .pt(top)
+        .pb(bottom)
         .children(children)
 }
 

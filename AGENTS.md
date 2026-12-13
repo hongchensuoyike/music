@@ -88,6 +88,20 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   fades while its slot closes and the rows travel up instead of jumping; a tap (or Space/Enter,
   it is a button) closes it at once with `dismiss_notice`. `conn` keeps the failure for the
   settings card either way.
+- **The list owns the page while it scrolls.** The music bar is one block: the page's 12 pt
+  rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). The page body has
+  no top inset of its own, so the first row starts right below the bar and, when the list is
+  scrolled, its rows run under the bar's bottom edge instead of into the buttons. The bar and
+  the mini player are the list's collapsible chrome, driven from the body's `on_scroll_offset`
+  through two `Live` heights and a shared opacity (springs, no view run): moving on down the
+  list tucks both away, and pulling back up, or reaching the top, brings them home. Search and
+  reorder modes keep the bar, a programmatic landing (the playing row centred on arrival) never
+  moves them, and every page switch arrives with the bars out. The mini player floats above the
+  list (`.absolute(0, -MINI_H)` in the footer) and the body carries its height as bottom
+  padding, so tucking it away reveals rows instead of resizing the viewport; a bar collapsing
+  at the end of the list clamps the offset backwards under the reader's finger, and
+  `MusicChrome::follow` ignores that clamp instead of flicking the bar back in. Tapping the
+  music tab with the list already up glides the list back to its first row (`State::go_music`).
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
   that returns to the list (a downward swipe anywhere on the page does the same, while the
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
