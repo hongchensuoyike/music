@@ -109,6 +109,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("music.reorder", ["Reorder", "排序"]),
     ("music.reorder_done", ["Done reordering", "完成排序"]),
     ("music.list_label", ["Song list", "歌曲列表"]),
+    ("music.pin_top", ["Pin to top", "置顶"]),
     ("sort.move_up", ["Move up", "上移"]),
     ("sort.move_down", ["Move down", "下移"]),
     ("sort.drop_here", ["Drop items here", "拖到这里"]),
@@ -406,6 +407,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("toast.deleted", ["Song deleted", "歌曲已删除"]),
     ("toast.edited", ["Song updated", "歌曲信息已更新"]),
     ("toast.lyrics_saved", ["Lyrics saved", "歌词已保存"]),
+    ("toast.pinned", ["{{title}} pinned to top", "已将 {{title}} 置顶"]),
     (
         "toast.recovered",
         ["Recovered {{count}} songs from the bucket", "已从存储桶恢复 {{count}} 首歌"],

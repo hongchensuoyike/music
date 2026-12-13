@@ -192,6 +192,11 @@ pub fn grip(size: f32, c: Color) -> El {
     glyph(&GRIP, size, c)
 }
 
+/// The pin at a reorder row's end: lift this song to the top of the list.
+pub fn pin(size: f32, c: Color) -> El {
+    glyph(&PIN, size, c)
+}
+
 static PENCIL: Icon = Icon {
     name: "music-pencil",
     view: 24.0,
@@ -202,6 +207,12 @@ static SORT: Icon = Icon {
     name: "music-sort",
     view: 24.0,
     body: r#"<path d="M3.6 7.2h8.8M3.6 12h8.8M3.6 16.8h8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M17.6 4.6v14.8M14.8 7.4l2.8-2.8 2.8 2.8M14.8 16.6l2.8 2.8 2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+static PIN: Icon = Icon {
+    name: "music-pin",
+    view: 24.0,
+    body: r#"<path d="M9.2 3.8h5.6M10.6 3.8v4.5l-2.2 2.4v1.6h7.2v-1.6l-2.2-2.4V3.8M12 12.3v7.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 static GRIP: Icon = Icon {

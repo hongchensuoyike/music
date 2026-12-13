@@ -211,8 +211,12 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   announcements, which go through `sort_labels`. The list binds `State::sortable` to the page
   body as its external scroll viewport (`scroll_viewport_key("body") +
   watch_scroll_viewport`), and a committed `SortableMove` calls `State::move_song` with its
-  post-removal `to_index`. In the mode a row tap never opens a song and the trailing column shows
-  the grip instead of the duration; the connect and sync banners stay out of the way.
+  post-removal `to_index`. In the mode a row tap never opens a song and the trailing end shows
+  the grip and the pin (`song/<id>/pin`) instead of the duration; a pin lifts that song to the
+  top through `pin_song`, the same whole-list renumber and manifest write a drag makes, and the
+  toast names what moved. The pin keeps its own label in the accessibility tree while the painted
+  row leaves it, so the slot still reads as one list item with one control. The connect and sync
+  banners stay out of the way.
 - **The list order is a number, not an index.** `Song.position` decides the order; a list where
   no song has one stays newest-first, and a half-numbered list is numbered once on sort. A move
   removes and re-inserts the row, renumbers the whole list by `POSITION_STEP`, and writes the

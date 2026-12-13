@@ -2802,6 +2802,74 @@ fn dragging_a_row_in_reorder_mode_reorders_the_list() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The pin at a reorder row's end lifts that song to the top: the same whole-list renumber
+/// and manifest write a drag makes, with the mode left open and a toast naming what moved.
+#[test]
+fn the_pin_at_a_reorder_row_moves_the_song_to_the_top() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    assert!(
+        r.find("song/paper-moon/pin").is_none(),
+        "the pin belongs to reorder mode"
+    );
+
+    tap(&mut r, "music/reorder");
+    assert!(
+        r.find("song/paper-moon/pin").is_some(),
+        "every row carries the pin while the order changes"
+    );
+
+    tap(&mut r, "song/paper-moon/pin");
+    assert_eq!(
+        r.state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"],
+        "the pinned song comes first"
+    );
+    assert_eq!(
+        r.state.songs.iter().map(|s| s.position).collect::<Vec<_>>(),
+        [Some(1024), Some(2048), Some(3072)],
+        "a pin numbers the whole list like a drag"
+    );
+    assert!(r.state.reorder, "the mode stays open for the next pin");
+    assert!(r.find("screen/music").is_some(), "a pin never opens a song");
+    assert!(
+        r.state
+            .toast
+            .as_deref()
+            .is_some_and(|toast| toast.contains("Paper Moon")),
+        "the toast names the song that moved: {:?}",
+        r.state.toast
+    );
+
+    // Pinning the song already first changes nothing and still confirms.
+    tap(&mut r, "song/paper-moon/pin");
+    assert_eq!(
+        r.state
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"]
+    );
+
+    let saved: model::song::Library =
+        serde_json::from_slice(&std::fs::read(dir.join("library.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved
+            .songs
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paper-moon", "aurora", "harbor"],
+        "the pinned order is written to the library"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The phone gesture: the kit's sortable item owns the press, so a finger starts moving the
 /// row as soon as it clears the slop instead of panning the page.
 #[test]

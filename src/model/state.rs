@@ -1000,6 +1000,27 @@ impl State {
         tx.instant();
     }
 
+    /// Lifts one song to the top of the list, from the pin at a reorder row's end. It is the
+    /// same write a drag makes — the whole list numbered again and one manifest update — so a
+    /// pin and a drag can never disagree about who is first. The toast names what moved; a song
+    /// already first stays put and still says so.
+    pub fn pin_song(&mut self, id: &str, tx: &mut Tx) {
+        // Only reorder mode reorders, and a filtered list is not the list.
+        if !self.reorder || !self.search.text.trim().is_empty() {
+            return;
+        }
+        let Some(from) = self.songs.iter().position(|song| song.id == id) else {
+            return;
+        };
+        if from > 0 {
+            self.move_song(from, 0, tx);
+        }
+        let title = self.songs[0].title.clone();
+        self.toast = Some(crate::tf!("toast.pinned", &[("title", &title)]).into());
+        self.toast_until = tx.clock() + 3.0;
+        tx.instant();
+    }
+
     /// Puts a written song back into the list, keeping the list's order.
     fn replace_song(&mut self, song: Song) {
         match self.songs.iter_mut().find(|s| s.id == song.id) {

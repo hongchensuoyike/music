@@ -526,14 +526,48 @@ fn song_row(
     // The query the list was filtered with: a row paints the words it matched, so the reason
     // for its place in the list is on screen.
     let query = s.search.text.trim();
-    // In reorder mode the trailing column is the grip that says the row can be picked up; the
-    // duration and cache state come back the moment the mode ends.
+    // In reorder mode the trailing end carries the grip that says the row can be picked up and
+    // the pin that lifts the song to the top; the duration and cache state come back the moment
+    // the mode ends.
     let trailing = if s.reorder {
-        col()
+        let pin_id = song.id.clone();
+        let key_id = song.id.clone();
+        row()
             .items_end()
             .min_h(cover)
-            .justify_center()
+            .gap(metrics::n(2))
+            .center_y()
             .child(icons::grip(15.0, t.muted))
+            .child(
+                row()
+                    .key(key("pin"))
+                    .role("button")
+                    .label(crate::t!("music.pin_top"))
+                    .focusable(true)
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .center()
+                    .fill(t.surface)
+                    .border(1.0, t.line)
+                    .hover(t.surface_2)
+                    .press(t.line)
+                    .motion(rune::tok::motion::SNAPPY)
+                    .on_press(move |s: &mut State, tx: &mut Tx| s.pin_song(&pin_id, tx))
+                    // The row's keyboard lift is on the slot above, so the pin takes Return and
+                    // Space itself: focused here, the button pins instead of picking the row up.
+                    .on_key(move |s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
+                        if ev.key != rune::Key::Enter
+                            && !matches!(&ev.key, rune::Key::Text(t) if t == " ")
+                        {
+                            return false;
+                        }
+                        if !tx.key_repeat() {
+                            s.pin_song(&key_id, tx);
+                        }
+                        true
+                    })
+                    .child(icons::pin(15.0, t.muted)),
+            )
     } else {
         col()
             .items_end()
@@ -547,9 +581,67 @@ fn song_row(
             )
             .child(availability(song, t).key(key("state")))
     };
+    // The painted cover and words are the row's content. In reorder mode the sortable slot
+    // already names the row, so they leave the accessibility tree and only the pin at the end
+    // stays in it: it is a control of its own, not a second copy of the row.
+    let mut artwork = cover_image(song, s.cover_thumb(&song.id), cover, t).key(key("cover"));
+    let mut words = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(cover)
+        .justify_between()
+        .child(marked(
+            text(song.title.clone())
+                .key(key("title"))
+                .font(HEADING)
+                .color(if playing { t.brand } else { t.text })
+                .truncate(),
+            &song.title,
+            query,
+            t,
+            &key("hit/title"),
+        ))
+        .child(match lyric {
+            Some(line) => row()
+                .key(key("lyric"))
+                .gap(metrics::n(4))
+                .center_y()
+                .w_full()
+                .min_w(0.0)
+                .child(icons::lyrics(11.0, t.faint))
+                .child(marked(
+                    text(line.to_string())
+                        .font(CAPTION)
+                        .color(t.muted)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                    line,
+                    query,
+                    t,
+                    &key("hit/lyric"),
+                )),
+            None => {
+                let subtitle = song.subtitle();
+                marked(
+                    text(subtitle.clone())
+                        .key(key("artist"))
+                        .font(CAPTION)
+                        .color(t.muted)
+                        .truncate(),
+                    &subtitle,
+                    query,
+                    t,
+                    &key("hit/subtitle"),
+                )
+            }
+        });
+    if !interactive {
+        artwork = artwork.a11y_hidden();
+        words = words.a11y_hidden();
+    }
     let mut item = row()
         .key(format!("song/{}", song.id))
-        .label(row_label(song, lyric))
         .w_full()
         .min_h(row_h)
         .items_end()
@@ -561,70 +653,15 @@ fn song_row(
         .hover(t.surface_2)
         .press(t.line)
         .motion(rune::tok::motion::SNAPPY)
-        .child(cover_image(song, s.cover_thumb(&song.id), cover, t).key(key("cover")))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(cover)
-                .justify_between()
-                .child(marked(
-                    text(song.title.clone())
-                        .key(key("title"))
-                        .font(HEADING)
-                        .color(if playing { t.brand } else { t.text })
-                        .truncate(),
-                    &song.title,
-                    query,
-                    t,
-                    &key("hit/title"),
-                ))
-                .child(match lyric {
-                    Some(line) => row()
-                        .key(key("lyric"))
-                        .gap(metrics::n(4))
-                        .center_y()
-                        .w_full()
-                        .min_w(0.0)
-                        .child(icons::lyrics(11.0, t.faint))
-                        .child(marked(
-                            text(line.to_string())
-                                .font(CAPTION)
-                                .color(t.muted)
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .truncate(),
-                            line,
-                            query,
-                            t,
-                            &key("hit/lyric"),
-                        )),
-                    None => {
-                        let subtitle = song.subtitle();
-                        marked(
-                            text(subtitle.clone())
-                                .key(key("artist"))
-                                .font(CAPTION)
-                                .color(t.muted)
-                                .truncate(),
-                            &subtitle,
-                            query,
-                            t,
-                            &key("hit/subtitle"),
-                        )
-                    }
-                }),
-        )
+        .child(artwork)
+        .child(words)
         .child(trailing);
     if interactive {
         item = item
+            .label(row_label(song, lyric))
             .role("button")
             .focusable(true)
             .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx));
-    } else {
-        // The sortable slot carries the row's name; the painted content is not a second
-        // control, so a screen reader hears one list item rather than a button inside it.
-        item = item.a11y_hidden();
     }
     item
 }
