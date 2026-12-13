@@ -75,7 +75,10 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   box inside the bar. Closing it (the button, Escape on an empty box) brings the add button back.
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
-  way back to the form. A failed round reopens the form so a wrong key is fixed in place.
+  way back to the form. A failed round reopens the form so a wrong key is fixed in place, and
+  announces itself in a banner over the song list. That banner is a notice, not a state: it
+  clears itself after `NOTICE_SECS` so the list gets the room back, while `conn` keeps the
+  failure for the settings card.
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
   that returns to the list (a downward swipe anywhere on the page does the same, while the
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl

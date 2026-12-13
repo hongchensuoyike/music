@@ -1046,6 +1046,59 @@ fn settings_refreshes_the_library_without_a_manual_sync_button() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A failed round is a notice, not a state: the banner over the list clears itself once the
+/// reader has had time to read it, and the rows move back up without a refresh having run.
+#[test]
+fn a_failed_rounds_banner_clears_itself() {
+    let (mut state, dir) = fixture();
+    state.settings.account = "abc123".into();
+    state.settings.access_key = "access".into();
+    state.settings.secret_key = "secret".into();
+    state.conn = model::ConnState::Ready {
+        created_bucket: false,
+        created_library: false,
+    };
+    // What poll does when a round comes back with an error: the banner is armed, and the
+    // settings card takes the failure.
+    state.conn = model::ConnState::Error("网络连接失败".to_string());
+    state.notice("网络连接失败".to_string(), 100.0);
+    let mut r = rt(state);
+
+    let pushed = r
+        .presented("song/aurora")
+        .expect("the list is drawn under the banner")
+        .0[1];
+    r.frame(108.9);
+    assert!(
+        r.find("music/sync-error").is_some(),
+        "the notice holds while it is read"
+    );
+    assert!(r.state.sync_message.is_some());
+    assert_eq!(
+        r.presented("song/aurora").unwrap().0[1],
+        pushed,
+        "nothing moves while the banner is up"
+    );
+
+    r.frame(1.0);
+    assert!(
+        r.state.sync_message.is_none(),
+        "the banner must clear itself"
+    );
+    assert_eq!(r.state.sync_message_until, 0.0);
+    assert!(r.find("music/sync-error").is_none());
+    assert!(
+        r.presented("song/aurora").unwrap().0[1] < pushed,
+        "and the rows take the room back"
+    );
+    // The failure itself is not forgotten: the settings card still reports it in red.
+    assert!(matches!(
+        &r.state.conn,
+        model::ConnState::Error(message) if message == "网络连接失败"
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_connected_cloud_hides_the_form_behind_one_delete_button() {
     let (mut state, dir) = fixture();

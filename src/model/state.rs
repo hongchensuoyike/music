@@ -10,7 +10,9 @@ use super::search::{self, LyricHit, SearchIndex};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::{CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_TURN_SECS};
+use super::{
+    CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, NOTICE_SECS, RECORD_TURN_SECS,
+};
 use crate::cache;
 use crate::cloud;
 
@@ -200,6 +202,9 @@ pub struct State {
     pub sync: SyncState,
     pub conn: ConnState,
     pub sync_message: Option<String>,
+    /// The app-clock deadline of the banner above the list. A failed round is a notice, so it
+    /// clears itself instead of owning the page; `0.0` leaves a fixture's banner standing.
+    pub sync_message_until: f64,
     pub last_sync_ms: i64,
     pub sync_latest: Latest<Result<SyncReport, String>>,
     pub upload_latest: Latest<Result<Song, String>>,
@@ -381,6 +386,7 @@ impl State {
             sync: SyncState::Idle,
             conn,
             sync_message: None,
+            sync_message_until: 0.0,
             last_sync_ms: 0,
             sync_latest: Latest::default(),
             upload_latest: Latest::default(),
@@ -1279,16 +1285,29 @@ impl State {
         let _ = settings::save(&self.settings_path, &self.settings);
         self.conn = ConnState::Unset;
         self.sync = SyncState::Idle;
-        self.sync_message = None;
+        self.clear_notice();
         self.remove_creds_confirm = false;
         self.toast = Some(crate::t!("toast.creds_cleared").into());
         self.toast_until = tx.clock() + 3.0;
         tx.instant();
     }
+
+    /// A failed round is a notice, not a state: the banner above the list clears itself after
+    /// [`NOTICE_SECS`], while `conn` keeps the failure for the settings card.
+    pub(crate) fn notice(&mut self, message: String, clock: f64) {
+        self.sync_message = Some(message);
+        self.sync_message_until = clock + NOTICE_SECS;
+    }
+
+    fn clear_notice(&mut self) {
+        self.sync_message = None;
+        self.sync_message_until = 0.0;
+    }
+
     pub fn start_sync(&mut self, tx: &mut Tx) {
         if !self.settings.is_configured() {
             self.conn = ConnState::Unset;
-            self.sync_message = Some(crate::t!("error.need_creds").into());
+            self.notice(crate::t!("error.need_creds").into(), tx.clock());
             tx.instant();
             return;
         }
@@ -1296,7 +1315,7 @@ impl State {
             return;
         }
         self.sync = SyncState::Syncing;
-        self.sync_message = None;
+        self.clear_notice();
         let job = cloud::SyncJob {
             settings: self.settings.clone(),
             local: Library {
@@ -1674,7 +1693,7 @@ impl State {
                         self.save_library();
                     }
                     self.sync = SyncState::Idle;
-                    self.sync_message = None;
+                    self.clear_notice();
                     self.conn = ConnState::Ready {
                         created_bucket: report.created_bucket,
                         created_library: report.created_library,
@@ -1693,7 +1712,7 @@ impl State {
                 Err(error) => {
                     self.sync = SyncState::Error;
                     self.conn = ConnState::Error(error.clone());
-                    self.sync_message = Some(error);
+                    self.notice(error, clock);
                 }
             }
             tx.instant();
@@ -2027,6 +2046,15 @@ impl State {
         } else if self.toast.is_some() && self.toast_until > clock {
             // A toast is the only timer that does not belong to playback or a worker.
             tx.wake_at(self.toast_until);
+        }
+
+        // The banner over the list is a notice too: it hands the room back once the reader has
+        // had time to read it, and the failure stays in the settings card.
+        if self.sync_message_until > 0.0 && clock >= self.sync_message_until {
+            self.clear_notice();
+            changed = true;
+        } else if self.sync_message.is_some() && self.sync_message_until > clock {
+            tx.wake_at(self.sync_message_until);
         }
 
         changed
