@@ -14,7 +14,7 @@
     with include_bytes!, and build.rs compiles assets\app-icon.ico into the exe's resource
     table, so Explorer shows the app's mark on the staged copy itself.
 
-    A running window locks target\<profile>\rune-music.exe, so this script closes the app
+    A running window locks target\<profile>\music.exe, so this script closes the app
     before it builds; nothing else is touched.
 #>
 $ErrorActionPreference = 'Stop'
@@ -49,7 +49,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 $profileName = if ($debug) { 'debug' } else { 'release' }
-$exe = Join-Path $root "target\$profileName\rune-music.exe"
+$exe = Join-Path $root "target\$profileName\music.exe"
 $stage = Join-Path $root 'dist\Music'
 
 # The package version names the zip: the first version = "..." line in Cargo.toml is the
@@ -81,14 +81,14 @@ if (-not $quick) {
     }
 
     # Windows keeps a running exe locked, so a build cannot replace it.
-    $running = Get-Process -Name rune-music -ErrorAction SilentlyContinue
+    $running = Get-Process -Name music -ErrorAction SilentlyContinue
     if ($running) {
         Write-Host 'closing the running Music window so the exe can be replaced.' -ForegroundColor Yellow
         $running | Stop-Process -Force
         Start-Sleep -Milliseconds 400
     }
 
-    $cargoArgs = @('build', '--bin', 'rune-music')
+    $cargoArgs = @('build', '--bin', 'music')
     if (-not $debug) { $cargoArgs += '--release' }
 
     Write-Host "Music  build ($profileName)" -ForegroundColor Cyan
@@ -115,9 +115,9 @@ if (-not (Test-Path $exe)) {
 # Stage a clean folder: a stale file next to the new exe would be a lie about what shipped.
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'rune-music.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'music.exe')
 
-$mb = [math]::Round((Get-Item (Join-Path $stage 'rune-music.exe')).Length / 1MB, 1)
+$mb = [math]::Round((Get-Item (Join-Path $stage 'music.exe')).Length / 1MB, 1)
 Write-Host "staged $stage ($mb MB, $profileName)" -ForegroundColor Cyan
 
 if ($zip) {

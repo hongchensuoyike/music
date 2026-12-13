@@ -1,17 +1,17 @@
 [package]
-name = "rune-music"
+name = "music"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "Offline-first personal music player on Cloudflare R2, built with Rune"
 
 [lib]
-name = "rune_music"
+name = "music"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "rune-music"
+name = "music"
 path = "src/main.rs"
 
 [dependencies]

@@ -34,7 +34,7 @@ fn main() {
 
     let Some(rc) = find_rc() else {
         println!(
-            "cargo:warning=rc.exe (Windows SDK) not found - rune-music.exe keeps the default blank \
+            "cargo:warning=rc.exe (Windows SDK) not found - music.exe keeps the default blank \
              file icon; set RC to override"
         );
         return;

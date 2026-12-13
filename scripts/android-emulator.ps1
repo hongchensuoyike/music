@@ -28,8 +28,8 @@ $ErrorActionPreference = 'Continue'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repoRoot
 $manifestPath = Join-Path $repoRoot 'android\AndroidManifest.xml'
-$libStem = 'rune_music'
-$pkg = 'rune-music'
+$libStem = 'music'
+$pkg = 'music'
 
 function Say([string]$Text) { Write-Host $Text -ForegroundColor Cyan }
 function Step([string]$Text) { Write-Host ''; Write-Host "==> $Text" -ForegroundColor Cyan }
@@ -288,7 +288,7 @@ function Build-Apk {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $keystore) | Out-Null
         & $keytool -genkeypair -noprompt -keystore $keystore -storepass android -keypass android `
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 `
-            -dname 'CN=Rune Music Debug,O=Rune Music,C=CN'
+            -dname 'CN=Music Debug,O=Music,C=CN'
         if ($LASTEXITCODE -ne 0) { Die 'keytool could not create the debug keystore' }
     }
 

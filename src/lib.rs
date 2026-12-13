@@ -1,4 +1,4 @@
-//! Rune Music: a phone-shaped personal music player with an R2-backed library and a
+//! Music: a phone-shaped personal music player with an R2-backed library and a
 //! complete local cache.
 #![deny(unsafe_code)]
 
@@ -75,7 +75,7 @@ pub fn start() {
     rune::set_app_icon(include_bytes!("../assets/app-icon-512.png"))
         .expect("the bundled app icon is a valid PNG");
 
-    rune::set_app_id("rune-music");
+    rune::set_app_id("music");
     let app = app();
     app.run();
 }

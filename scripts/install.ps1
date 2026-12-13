@@ -45,7 +45,7 @@ if ($help) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root "target\$profileName\rune-music.exe"
+$exe = Join-Path $root "target\$profileName\music.exe"
 $icon = Join-Path $root 'assets\app-icon.ico'
 
 $desktop = [Environment]::GetFolderPath('Desktop')
@@ -81,7 +81,7 @@ if (-not $quick -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 
 if (-not $quick -and -not (Test-Path $exe)) {
     Write-Host "building ($profileName): the first release build compiles the whole Rune stack." -ForegroundColor Cyan
-    $cargoArgs = @('build', '--bin', 'rune-music')
+    $cargoArgs = @('build', '--bin', 'music')
     if ($profileName -eq 'release') { $cargoArgs += '--release' }
     & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) {

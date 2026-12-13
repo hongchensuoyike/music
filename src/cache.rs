@@ -29,20 +29,34 @@ pub fn app_dir() -> PathBuf {
                 .map(|name| String::from_utf8_lossy(name).into_owned())
         })
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "rune-music".to_string());
-    let dir = PathBuf::from(format!("/data/user/0/{package}/files/Rune Music"));
+        .unwrap_or_else(|| "music".to_string());
+    let dir = PathBuf::from(format!("/data/user/0/{package}/files/Music"));
     if std::fs::create_dir_all(&dir).is_ok() {
         return dir;
     }
-    std::env::temp_dir().join("Rune Music")
+    std::env::temp_dir().join("Music")
 }
 
 #[cfg(not(target_os = "android"))]
 pub fn app_dir() -> PathBuf {
-    dirs::data_dir()
+    let base = dirs::data_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Rune Music")
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("Music");
+    adopt_previous_dir(&base.join("Rune Music"), &dir);
+    dir
+}
+
+/// The app wrote under "Rune Music" before it was simply Music. Adopt that folder once, before
+/// anything creates the new one, so a rename never costs a device its settings, library or
+/// cache. A move that fails (a locked file, a read-only profile) leaves the old folder in place
+/// and is retried on the next start; nothing is ever deleted.
+#[cfg(not(target_os = "android"))]
+fn adopt_previous_dir(previous: &Path, dir: &Path) {
+    if dir.exists() || !previous.is_dir() {
+        return;
+    }
+    let _ = std::fs::rename(previous, dir);
 }
 
 pub fn settings_path() -> PathBuf {
@@ -248,4 +262,45 @@ pub fn file_stem(name: &str) -> String {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| name.to_string())
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+
+    fn temp_root(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("music-cache-{label}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn a_renamed_app_adopts_its_previous_folder_once() {
+        let root = temp_root("adopt");
+        let previous = root.join("Rune Music");
+        let dir = root.join("Music");
+        std::fs::create_dir_all(previous.join("cache")).unwrap();
+        std::fs::write(previous.join("library.json"), b"{}").unwrap();
+
+        adopt_previous_dir(&previous, &dir);
+        assert!(
+            dir.join("library.json").is_file(),
+            "the library moved with the folder"
+        );
+        assert!(!previous.exists());
+
+        // A later start keeps whatever the renamed app has written since.
+        std::fs::write(dir.join("library.json"), b"{\"kept\":true}").unwrap();
+        adopt_previous_dir(&previous, &dir);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("library.json")).unwrap(),
+            "{\"kept\":true}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

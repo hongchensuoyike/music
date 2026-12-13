@@ -9,7 +9,7 @@
         .\run.ps1 -Release                               # release build (slow first time)
         .\run.ps1 --snap snapshots\shot.png --scene music --settle   # args go to the binary
 
-    Everything that is not -Release / --release is passed straight to rune-music.
+    Everything that is not -Release / --release is passed straight to music.
     There is deliberately no param() block: PowerShell would turn --snap into a
     named parameter and refuse it.
 #>
@@ -30,7 +30,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 $profileName = if ($release) { 'release' } else { 'debug' }
-$exe = Join-Path $root "target\$profileName\rune-music.exe"
+$exe = Join-Path $root "target\$profileName\music.exe"
 
 # rustup installs to %USERPROFILE%\.cargo\bin, which a fresh shell or a desktop
 # shortcut does not always have on PATH.
@@ -54,7 +54,7 @@ if (-not $cargo) {
     exit 1
 }
 
-$cargoArgs = @('run', '--bin', 'rune-music')
+$cargoArgs = @('run', '--bin', 'music')
 if ($release) { $cargoArgs += '--release' }
 if ($pass.Count -gt 0) {
     $cargoArgs += '--'

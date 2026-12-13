@@ -1,5 +1,5 @@
 @echo off
-rem Windows entry point for the Rune Music Android emulator launcher.
+rem Windows entry point for the Music Android emulator launcher.
 rem Starts/reuses an emulator, builds the APK and installs it; see android-emulator.ps1.
 rem The content stays ASCII-only so cmd decodes it the same on every system locale;
 rem the Chinese description lives in README.md.

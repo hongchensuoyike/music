@@ -1,4 +1,4 @@
-package dev.runemusic.app
+package dev.music.app
 
 import android.content.res.Configuration
 import android.os.Build
@@ -54,7 +54,7 @@ class MusicActivity : RuneActivity() {
         super.onDestroy()
     }
 
-    private fun settingsFile(): File = File(filesDir, "Rune Music/settings.json")
+    private fun settingsFile(): File = File(filesDir, "Music/settings.json")
 
     /** The saved appearance choice; anything unreadable falls back to the system. */
     private fun savedAppearance(): String {

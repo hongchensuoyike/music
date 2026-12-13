@@ -1,4 +1,4 @@
-# Rune Music — agent rules
+# Music — agent rules
 
 A phone-shaped Rune app (Rust + sibling `../rune` checkout) for a personal music library on
 Cloudflare R2. Read `README.md` first for the user-facing story; this file is the working contract.
@@ -8,14 +8,14 @@ Cloudflare R2. Read `README.md` first for the user-facing story; this file is th
 ```sh
 cargo run
 cargo test
-cargo fmt -p rune-music
+cargo fmt -p music
 cargo run -- --snap snapshots/music.png --scene music --settle --scale 2
 cargo run -- --snap snapshots/detail.png --scene detail --settle --scale 2 --theme light
 ```
 
 **A running window never blocks a build, a test or a snapshot.** While the app is open,
-Windows locks `target\\debug\\rune-music.exe`, so `cargo run`, `cargo test` and `--snap` fail to
-replace it. Close it first — `Stop-Process -Name rune-music -Force` — without asking, then rebuild;
+Windows locks `target\\debug\\music.exe`, so `cargo run`, `cargo test` and `--snap` fail to
+replace it. Close it first — `Stop-Process -Name music -Force` — without asking, then rebuild;
 never rename the exe or reach for a second `CARGO_TARGET_DIR` to work around the lock.
 
 `--scene` names live in `src/scenes.rs`. `scripts\run.cmd` (double-click) and `scripts\run.ps1`
@@ -26,7 +26,7 @@ icon comes from `assets\app-icon.ico`; the window/taskbar icon is `assets\app-ic
 `rune::set_app_icon`. Both are rendered from `assets\app-icon.svg` — edit the SVG, re-render, and
 keep the three in step.
 `scripts\build-windows.cmd` (and `.ps1`) compiles the release app and stages a copy in
-`dist\Music\rune-music.exe`; `-Zip` adds `dist\Music-<version>-win-x64.zip`, `-Debug`,
+`dist\Music\music.exe`; `-Zip` adds `dist\Music-<version>-win-x64.zip`, `-Debug`,
 `-Quick` (no build) and `-Help` mirror the other launchers. The exe is one self-contained
 file — every font and the window icon go in with `include_bytes!`, and `build.rs` compiles
 `assets\app-icon.ico` into its resource table so Explorer shows the app's mark — so the staged
@@ -134,6 +134,8 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   cover with the same file name is decoded from its new bytes, and a finished edit adopts the
   cover into the song page at once instead of showing the old label until a relaunch.
 - **R2 is remote truth.** Bucket default `rune-music`; `library.json` carries `"app": "rune-music"`.
+  Both name the remote store, not the app, and they stay `rune-music` across the rename to Music:
+  every existing library carries that marker, so a new tag would refuse to open it.
   Missing bucket → create; missing marker → the caller writes it (so a failed first adoption is
   retried, not silently accepted as an empty library). Do not write a manifest entry before its
   objects exist.
@@ -192,7 +194,10 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   meanwhile keeps its place). A filtered list never reorders: its hits are not the list. A new
   upload takes `lowest - POSITION_STEP`, so it lands on top of a numbered list.
 - **Fail safe on cache.** Never delete cache directories because a remote manifest is empty; an
-  offline user's library must survive a bad round. Clear-cache and delete-song are explicit.
+  offline user's library must survive a bad round. Clear-cache and delete-song are explicit. The app
+  folder is `Music` (it was `Rune Music`); `cache::adopt_previous_dir` moves the old one once,
+  before anything creates the new one, so the rename never costs a device its settings, library or
+  cache — and a move that fails is retried, never forced.
 - **Theme tokens only.** No raw colours/durations in views; use `theme::theme`, `theme::kit`,
   `metrics::n`. Structural spacing is one 12 pt rhythm — `metrics::GAP` (also `PAD` and
   `CARD_PAD`) for page insets, block gaps, card padding and the rows inside a card. `metrics::n`
@@ -208,7 +213,7 @@ android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicAc
   `Runtime::new(...)`, `rt.poll = Some(poll)`, `rt.on_key = Some(on_key)`; `tap` helper in
   `src/tests/mod.rs`.
 - **Android packaging lives in `android/`.** `src/lib.rs` exports `rune::android_main!(start)`;
-  `android/AndroidManifest.xml` declares `dev.runemusic.app` with `lib_name = rune_music`, and
+  `android/AndroidManifest.xml` declares `dev.music.app` with `lib_name = music`, and
   `android/src/.../MusicActivity.kt` only recolours the system bars from `settings.json`. A new
   permission, resource or activity goes there, not in a Gradle project, and the APK is rebuilt
   only through `scripts\android-emulator.cmd`.
