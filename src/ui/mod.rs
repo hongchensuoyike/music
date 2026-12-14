@@ -70,29 +70,47 @@ pub fn screen(
 /// also run clearly right — further than it travelled vertically — so a short drag that
 /// wobbles on a control never leaves the page.
 pub fn swipe_back(root: El) -> El {
+    swipe_back_when(root, swiped_back)
+}
+
+/// The lyrics page also leaves on a right-to-left pull: it has no horizontal gesture of its
+/// own, so both sideways swipes are the same trip as its back arrow.
+pub fn swipe_back_both_ways(root: El) -> El {
+    swipe_back_when(root, |d| swiped_back(d) || swiped_back_left(d))
+}
+
+fn swipe_back_when<F>(root: El, leave: F) -> El
+where
+    F: Fn(&Drag) -> bool + 'static,
+{
     col()
         .key("swipe/back")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .claims_drag_axis(true)
-        .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
-            if swiped_back(d) {
+        .on_drag(move |s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
+            if leave(d) {
                 s.back();
             }
         })
         .child(root)
 }
 
-/// How far right (points, of the 390 pt phone) a drag must travel to count as a page pull.
-const SWIPE_RIGHT_PT: f32 = 64.0;
+/// How far sideways (points, of the 390 pt phone) a drag must travel to count as a page pull.
+const SWIPE_SIDE_PT: f32 = 64.0;
 
 /// Whether a finished drag is the left-to-right pull that leaves a page: it ran clearly right,
 /// clearly further than it travelled vertically, and far enough to be a swipe rather than a
 /// wobble on a control. A page whose own gesture claims the drag (the song page's downward
 /// collapse) answers with this too, so both directions work from the same press.
 pub fn swiped_back(d: &Drag) -> bool {
-    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_RIGHT_PT && d.dx > d.dy.abs() * 1.2
+    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_SIDE_PT && d.dx > d.dy.abs() * 1.2
+}
+
+/// Whether a finished drag is the right-to-left pull that leaves the lyrics page.
+pub fn swiped_back_left(d: &Drag) -> bool {
+    d.phase == Phase::Up && !d.cancelled() && d.dx <= -SWIPE_SIDE_PT && -d.dx > d.dy.abs() * 1.2
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {

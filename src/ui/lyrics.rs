@@ -11,7 +11,7 @@ use crate::model::{Screen, State};
 
 pub fn lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let Some(song) = s.current_song() else {
-        return swipe_back(screen(
+        return swipe_back_both_ways(screen(
             s,
             "lyrics",
             Some(header_leading(
@@ -32,9 +32,10 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     };
 
     // The header names the track and the artist on one line, in the slot the page title used
-    // to hold; the list below owns the rest of the page. A rightward pull is the same trip as
-    // the header's back arrow: back to the page this one was opened from.
-    swipe_back(screen(
+    // to hold; the list below owns the rest of the page. A sideways pull in either direction —
+    // right to left or left to right — is the same trip as the header's back arrow: back to
+    // the page this one was opened from.
+    swipe_back_both_ways(screen(
         s,
         "lyrics",
         Some(header_leading(

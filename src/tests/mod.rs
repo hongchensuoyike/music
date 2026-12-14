@@ -1247,6 +1247,42 @@ fn swiping_right_on_the_lyrics_page_returns_to_the_song_page() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The other sideways pull on the lyrics page: a right-to-left swipe also leaves, back to
+/// whichever page opened the lyrics.
+fn swipe_left(r: &mut Runtime<State>, at: (f32, f32)) {
+    let (px, py) = at;
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px - 40.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px - 170.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px - 170.0, py, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+}
+
+#[test]
+fn swiping_left_on_the_lyrics_page_returns_to_the_song_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.screen = Screen::Song;
+    state.selected = state.songs.first().map(|song| song.id.clone());
+    let mut r = rt(state);
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+
+    let [lx, ly, _, lh] = r.presented("song/lyric/1").unwrap().0;
+    swipe_left(&mut r, (lx + 240.0, ly + lh / 2.0));
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a right-to-left swipe closes the lyrics page"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn dragging_right_with_the_mouse_closes_the_lyrics_page() {
     let (mut state, dir) = fixture();
