@@ -7,7 +7,7 @@ use rune_kit::{Kit, TextInput};
 use crate::cache;
 use crate::model::{Screen, State};
 
-pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
 
     let audio_name = s.add.audio.as_ref().map(|h| h.name().to_string());
@@ -151,9 +151,15 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
     } else {
         crate::t!("add.upload")
     };
-    let mut footer_items = vec![primary(t, label, "add/upload", ready, |s: &mut State| {
-        s.begin_upload();
-    })];
+    let mut footer_items = vec![primary_on_surface(
+        t,
+        label,
+        "add/upload",
+        ready,
+        |s: &mut State| {
+            s.begin_upload();
+        },
+    )];
     if s.add.uploading {
         footer_items.insert(
             0,
@@ -171,9 +177,8 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit) -> El {
         .gap(metrics::GAP)
         .px(metrics::PAD)
         .pt(metrics::GAP)
-        .pb(metrics::GAP)
-        .fill(t.surface)
-        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+        .pb(metrics::GAP + safe_bottom)
+        .fill(t.bg)
         .children(footer_items);
 
     screen(

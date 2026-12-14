@@ -186,7 +186,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             ),
     );
 
-    screen(s, "settings", None, body(items), Some(nav(s, t)))
+    screen_under_status("settings", t, status_body(s, items), Some(nav(s, t)))
 }
 
 /// The credential form. It is only on screen while there is nothing saved (or while a
@@ -504,6 +504,7 @@ fn step_button<F>(
 where
     F: Fn(&mut State) + 'static,
 {
+    let key: String = key.into();
     row()
         .key(key)
         .role("button")

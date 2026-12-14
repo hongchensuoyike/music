@@ -220,38 +220,112 @@ fn coming_back_to_the_list_centres_the_playing_song() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The end of the list is where a collapsing bar would shake it: the bar's own height is
-/// room to scroll, so at the end the offset clamps backwards under the reader's finger, and
-/// the mini player floats over the rows so tucking it away never resizes the viewport. The
-/// rows must hold their place (and the bar must not flick back in) as the list lands.
+/// A library longer than a few screens is windowed: only the rows around the viewport are
+/// mounted, scrolling reaches the far end, and a page landing still centres the playing row
+/// even though that row was never built until the landing mounted it.
+#[test]
+fn a_long_library_is_windowed_and_lands_on_the_playing_row() {
+    let (mut state, dir) = fixture();
+    let template = state.songs[0].clone();
+    let now = model::now_ms();
+    state.songs = (0..120)
+        .map(|i| model::song::Song {
+            id: format!("track-{i:03}"),
+            title: format!("Track {i:03}"),
+            added_ms: now - i * 1_000,
+            ..template.clone()
+        })
+        .collect();
+    let playing = "track-090".to_string();
+    state.selected = Some(playing.clone());
+    state.playing_id = Some(playing.clone());
+    state.player = Some(silent_player());
+    state.screen = Screen::Music;
+    let mut r = rt(state);
+    assert!(
+        r.stats.layout_nodes < 900,
+        "a 120-song list mounts only its window ({} nodes)",
+        r.stats.layout_nodes
+    );
+    assert!(
+        r.find("song/track-090").is_none(),
+        "the far playing row is outside the first window"
+    );
+
+    tap(&mut r, "nav/settings");
+    tap(&mut r, "nav/music");
+    assert!(r.find("screen/music").is_some());
+    let middle = |r: &Runtime<State>, key: &str| {
+        let [_, y, _, h] = r
+            .presented(key)
+            .unwrap_or_else(|| panic!("no element {key}"))
+            .0;
+        y + h / 2.0
+    };
+    assert!(
+        (middle(&r, "song/track-090") - middle(&r, "body")).abs() < 3.0,
+        "the playing row is centred when the virtual list lands on it"
+    );
+    assert!(
+        r.stats.layout_nodes < 900,
+        "landing on the far row keeps the window bounded ({} nodes)",
+        r.stats.layout_nodes
+    );
+
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 20_000.0));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(
+        r.find("song/track-119").is_some(),
+        "the last row mounts when the list reaches its end"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The top bar is fixed at the top and the mini player floats over the rows: tucking the mini
+/// player away at the end of the list must never resize the viewport or move the rows.
 #[test]
 fn the_rows_hold_their_place_when_the_list_hits_its_end() {
     let (state, dir, _playing) = crowded_playing();
     let mut r = rt(state);
+    let [_, header_y, _, header_h] = r.presented("music/header").unwrap().0;
     let hand = |r: &mut Runtime<State>, target: f32| {
         r.update(move |_, tx| {
             tx.scroll_to_with_hand("body", 0.0, target, rune::Spring::new(0.2, 0.0))
         });
     };
 
-    // Down to the end: the bars are away by the time the list lands.
+    // Down to the end: the mini player is away by the time the list lands, and the top bar
+    // stays exactly where it was.
     hand(&mut r, 6000.0);
     for _ in 0..150 {
         r.frame(1.0 / 60.0);
     }
-    assert_eq!(r.state.music_chrome.bar_h.get(), 0.0, "the bar is away");
+    assert_eq!(
+        r.state.music_chrome.mini_h.get(),
+        0.0,
+        "the mini player is away"
+    );
+    let [_, after_y, _, after_h] = r.presented("music/header").unwrap().0;
+    assert!(
+        (after_y - header_y).abs() < 0.5 && (after_h - header_h).abs() < 0.5,
+        "the top bar stays fixed"
+    );
 
-    // Pull back up a strip: the bars come home.
+    // Pull back up a strip: the mini player comes home.
     let up = r.state.music_chrome.offset() - 80.0;
     hand(&mut r, up);
     for _ in 0..150 {
         r.frame(1.0 / 60.0);
     }
-    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
-    assert!((bar_h - 58.0).abs() < 0.5, "the bar is back ({bar_h} pt)");
+    let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
+    assert!(
+        (mini_h - 58.0).abs() < 0.5,
+        "the mini player is back ({mini_h} pt)"
+    );
 
-    // Down again into the last strip of the list: the bar tucks away, and the offset clamps
-    // as the room shrinks. No frame may carry a row back up the page.
+    // Down again into the last strip of the list: the mini player tucks away, and no frame
+    // may carry a row back up the page.
     hand(&mut r, 6000.0);
     let mut previous = r.presented("song/track-13").unwrap().0[1];
     let mut back = Vec::new();
@@ -265,52 +339,60 @@ fn the_rows_hold_their_place_when_the_list_hits_its_end() {
     }
     assert!(
         back.is_empty(),
-        "the rows travel back up as the bar tucks away: {back:?}"
+        "the rows travel back up as the mini player tucks away: {back:?}"
     );
     assert_eq!(
-        r.state.music_chrome.bar_h.get(),
+        r.state.music_chrome.mini_h.get(),
         0.0,
-        "the end of the list keeps the bar away instead of flicking it back in"
+        "the end of the list keeps the mini player away instead of flicking it back in"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
-/// The bar and the mini player are the list's collapsed chrome: the reader scrolling on down
-/// tucks both away so the rows own the page, and pulling back up brings them home. A
-/// programmatic landing (the playing row centred on arrival) never moves them, and a landing
-/// keeps the navigation on the window's bottom edge.
+
+/// The top bar and its page-coloured block stay fixed at the top while the list scrolls; only
+/// the mini player below the rows tucks away and comes back on a pull up. A programmatic
+/// landing never moves it, and the navigation stays on the window's bottom edge.
 #[test]
-fn the_bars_tuck_away_while_the_list_moves_on() {
+fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
     let (state, dir, _playing) = crowded_playing();
     let mut r = rt(state);
     let [_, bar_y, _, bar_h] = r.presented("music/header").unwrap().0;
     assert!((bar_h - 58.0).abs() < 0.5, "the bar is {bar_h} pt");
-    // The bar carries the page's 12 pt inset below the controls, so the body starts under
-    // the bar and its first block has no second top inset of its own.
+    // The bar keeps its block above the body, so the first block starts right under it with
+    // no second top inset.
     let [_, body_y, _, _] = r.presented("body").unwrap().0;
     assert!(
         (body_y - (bar_y + bar_h)).abs() < 0.5,
-        "the body starts under the bar ({body_y} pt)"
+        "the body starts under the fixed bar ({body_y} pt)"
     );
     let [_, block_y, _, _] = r.presented("music/connect").unwrap().0;
     assert!(
         (block_y - body_y).abs() < 0.5,
-        "the first block starts at the body's top, with no extra gap ({block_y} pt)"
+        "the first block starts at the body's top ({block_y} pt)"
     );
     let [_, nav_y, _, nav_h] = r.presented("bottom-nav").unwrap().0;
 
-    // Rolling on down the list: the bar and the mini player leave, and the navigation stays.
+    // Rolling on down the list: the mini player leaves, the top bar and navigation stay.
     r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 160.0));
     r.frame(1.0 / 60.0);
     // The instant scroll above already told the observer where the list is; a pull further on
-    // is the reader's own motion and tucks the bars away.
+    // is the reader's own motion and tucks the mini player away.
     r.state
         .music_chrome
         .follow(amount(220.0, rune::ScrollSource::Direct));
     for _ in 0..40 {
         r.frame(1.0 / 60.0);
     }
-    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
-    assert!(bar_h < 0.5, "the bar is tucked away ({bar_h} pt)");
+    let [_, now_bar_y, _, now_bar_h] = r.presented("music/header").unwrap().0;
+    assert!(
+        (now_bar_y - bar_y).abs() < 0.5 && (now_bar_h - bar_h).abs() < 0.5,
+        "the top bar stays fixed ({now_bar_y}, {now_bar_h} pt)"
+    );
+    let [_, now_body_y, _, _] = r.presented("body").unwrap().0;
+    assert!(
+        (now_body_y - body_y).abs() < 0.5,
+        "the body stays under the fixed bar ({now_body_y} pt)"
+    );
     let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
     assert!(mini_h < 0.5, "the mini player is tucked away ({mini_h} pt)");
     let [_, now_y, _, now_h] = r.presented("bottom-nav").unwrap().0;
@@ -319,7 +401,7 @@ fn the_bars_tuck_away_while_the_list_moves_on() {
         "the navigation keeps the window's bottom edge"
     );
 
-    // Pulling back up the list brings them home.
+    // Pulling back up the list brings the mini player home.
     r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 80.0));
     r.frame(1.0 / 60.0);
     r.state
@@ -328,8 +410,11 @@ fn the_bars_tuck_away_while_the_list_moves_on() {
     for _ in 0..40 {
         r.frame(1.0 / 60.0);
     }
-    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
-    assert!((bar_h - 58.0).abs() < 0.5, "the bar is back ({bar_h} pt)");
+    let [_, _, _, now_bar_h] = r.presented("music/header").unwrap().0;
+    assert!(
+        (now_bar_h - 58.0).abs() < 0.5,
+        "the top bar is still {now_bar_h} pt"
+    );
     let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
     assert!(
         (mini_h - 58.0).abs() < 0.5,
@@ -338,56 +423,68 @@ fn the_bars_tuck_away_while_the_list_moves_on() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The direction the observer reports is what moves the bars: programmatic motion (the
-/// playing row centred on arrival, a glide) and a layout pass leave them as they are, while
-/// any pull back up, and the very top, brings them out.
+/// The direction the observer reports is what moves the mini player: programmatic motion (the
+/// playing row centred on arrival, a glide) and a layout pass leave it as it is, while any
+/// pull back up, and the very top, brings it out.
 #[test]
-fn the_scroll_direction_decides_when_the_bars_are_out() {
+fn the_scroll_direction_decides_when_the_mini_player_is_out() {
     let (state, dir) = fixture();
     let chrome = state.music_chrome.clone();
-    assert_eq!(chrome.bar_h.get(), 58.0, "the list opens with its bar out");
+    assert_eq!(
+        chrome.mini_h.get(),
+        58.0,
+        "the list opens with its mini player out"
+    );
 
     chrome.follow(amount(60.0, rune::ScrollSource::Direct));
-    assert_eq!(chrome.bar_h.get(), 0.0, "scrolling on hides the bar");
-    assert_eq!(chrome.mini_h.get(), 0.0, "and the mini player with it");
+    assert_eq!(
+        chrome.mini_h.get(),
+        0.0,
+        "scrolling on hides the mini player"
+    );
+    assert_eq!(chrome.opacity.get(), 0.0, "and fades it out");
 
     // A page landing centres the playing row; that is not the reader's own motion.
     chrome.follow(amount(400.0, rune::ScrollSource::Programmatic));
-    assert_eq!(
-        chrome.bar_h.get(),
-        0.0,
-        "a programmatic landing leaves them"
-    );
+    assert_eq!(chrome.mini_h.get(), 0.0, "a programmatic landing leaves it");
 
     chrome.follow(amount(399.0, rune::ScrollSource::None));
-    assert_eq!(chrome.bar_h.get(), 0.0, "a layout pass leaves them too");
+    assert_eq!(chrome.mini_h.get(), 0.0, "a layout pass leaves it too");
 
     chrome.follow(amount(360.0, rune::ScrollSource::Momentum));
-    assert_eq!(chrome.bar_h.get(), 58.0, "pulling back brings the bar in");
+    assert_eq!(
+        chrome.mini_h.get(),
+        58.0,
+        "pulling back brings the mini player in"
+    );
 
     chrome.follow(amount(600.0, rune::ScrollSource::Direct));
-    assert_eq!(chrome.bar_h.get(), 0.0, "and moving on hides it again");
+    assert_eq!(chrome.mini_h.get(), 0.0, "and moving on hides it again");
     chrome.follow(amount(0.0, rune::ScrollSource::Direct));
-    assert_eq!(chrome.bar_h.get(), 58.0, "the top always shows the bar");
+    assert_eq!(
+        chrome.mini_h.get(),
+        58.0,
+        "the top always shows the mini player"
+    );
 
-    // A collapse at the end of the list clamps the offset backwards under the reader's
-    // finger; that is not a pull back up and must not bring the bar out and in again.
+    // A bounce at the end of the list reports a small backward offset; that is not a pull
+    // back up and must not bring the mini player out and in again.
     chrome.follow(at_end(371.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.bar_h.get(),
+        chrome.mini_h.get(),
         0.0,
-        "the end of the list keeps the bar away"
+        "the end of the list keeps the mini player away"
     );
     chrome.follow(at_end(368.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.bar_h.get(),
+        chrome.mini_h.get(),
         0.0,
-        "a collapse's own clamp is not a pull back"
+        "a bounce at the end is not a pull back"
     );
     // Pulling up from the end is, though.
     chrome.follow(with_max(360.0, 371.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.bar_h.get(),
+        chrome.mini_h.get(),
         58.0,
         "pulling up at the end brings it in"
     );
@@ -886,6 +983,117 @@ fn the_disc_and_the_lyrics_keep_one_gap() {
         );
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// The playback bar, the add-music footer and the editors' pinned action bars still paint their
+/// surfaces to the window's bottom edge, but carry their controls a 12 pt rhythm plus the phone's
+/// bottom safe area above it so a home indicator never covers the transport, upload or save
+/// button.
+#[test]
+fn pinned_footers_clear_the_bottom_safe_area() {
+    const SAFE_BOTTOM: f32 = 34.0;
+    let gap = crate::theme::metrics::GAP;
+    let window_bottom = PHONE_H + TITLEBAR_H;
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.set_safe_area([59.0, 0.0, SAFE_BOTTOM, 0.0]);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    let rect = |r: &Runtime<State>, key: &str| {
+        r.presented(key)
+            .unwrap_or_else(|| panic!("no element {key}"))
+            .0
+    };
+    let footer_bottom = |r: &Runtime<State>, key: &str| {
+        let [_, y, _, h] = rect(r, key);
+        y + h
+    };
+    let clear_of_bottom = |r: &Runtime<State>, key: &str| {
+        let [_, y, _, h] = rect(r, key);
+        window_bottom - (y + h)
+    };
+
+    // The song page: the bar reaches the screen edge, its transport sits above the safe area,
+    // and the level card floats above the taller bar.
+    let [_, _, _, controls_h] = rect(&r, "song/controls");
+    assert!(
+        (controls_h - (crate::ui::detail::CONTROLS_H + SAFE_BOTTOM)).abs() < 0.5,
+        "the playback bar is {controls_h} pt tall"
+    );
+    assert!(
+        (footer_bottom(&r, "song/controls") - window_bottom).abs() < 0.5,
+        "the bar's surface still reaches the window's bottom edge"
+    );
+    assert!(
+        (clear_of_bottom(&r, "song/play") - (gap + SAFE_BOTTOM)).abs() < 0.5,
+        "the transport is {} pt from the bottom",
+        clear_of_bottom(&r, "song/play")
+    );
+    tap(&mut r, "song/volume");
+    let [_, card_y, _, card_h] = rect(&r, "volume/card");
+    let [_, controls_y, _, _] = rect(&r, "song/controls");
+    assert!(
+        card_y + card_h <= controls_y - gap + 0.5,
+        "the level card floats above the full bar"
+    );
+    tap(&mut r, "volume/layer");
+
+    // Edit song: the save button keeps the same bottom clearance.
+    tap(&mut r, "song/edit");
+    assert!(r.find("screen/edit").is_some());
+    assert!(
+        (footer_bottom(&r, "edit/footer") - window_bottom).abs() < 0.5,
+        "the editor's footer reaches the window's bottom edge"
+    );
+    assert!(
+        (clear_of_bottom(&r, "edit/save") - (gap + SAFE_BOTTOM)).abs() < 0.5,
+        "save is {} pt from the bottom",
+        clear_of_bottom(&r, "edit/save")
+    );
+
+    // Edit lyrics: its action row gets the same safe area.
+    tap(&mut r, "edit/lyrics");
+    assert!(r.find("screen/edit-lyrics").is_some());
+    assert!(
+        (footer_bottom(&r, "edit/footer") - window_bottom).abs() < 0.5,
+        "the lyrics editor's footer reaches the window's bottom edge"
+    );
+    assert!(
+        (clear_of_bottom(&r, "edit-lyrics/save") - (gap + SAFE_BOTTOM)).abs() < 0.5,
+        "the lyrics save is {} pt from the bottom",
+        clear_of_bottom(&r, "edit-lyrics/save")
+    );
+
+    // The full lyrics page shares the playback bar, so it carries the same safe area.
+    tap(&mut r, "header/back");
+    tap(&mut r, "header/back");
+    tap(&mut r, "song/lyrics-preview");
+    assert!(r.find("screen/lyrics").is_some());
+    assert!(
+        (footer_bottom(&r, "song/controls") - window_bottom).abs() < 0.5,
+        "the lyrics page's transport reaches the window's bottom edge"
+    );
+    assert!(
+        (clear_of_bottom(&r, "song/play") - (gap + SAFE_BOTTOM)).abs() < 0.5,
+        "the lyrics page's transport clears the safe area"
+    );
+
+    // Add music: its upload footer keeps the same clearance too.
+    tap(&mut r, "lyrics/back");
+    tap(&mut r, "song/back");
+    tap(&mut r, "music/add");
+    assert!(r.find("screen/add").is_some());
+    assert!(
+        (footer_bottom(&r, "add/footer") - window_bottom).abs() < 0.5,
+        "the add page's footer reaches the window's bottom edge"
+    );
+    assert!(
+        (clear_of_bottom(&r, "add/upload") - (gap + SAFE_BOTTOM)).abs() < 0.5,
+        "upload is {} pt from the bottom",
+        clear_of_bottom(&r, "add/upload")
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A window dragged down to its shortest stays honest: the preview gives rows back so the
@@ -1742,6 +1950,88 @@ fn interface_controls_step_and_persist_the_layout() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// On a phone a vertical swipe that starts on an interface slider belongs to the page's
+/// scroll: the slider must neither take the gesture nor flash, save or keep a value.
+#[test]
+fn vertical_scroll_from_an_interface_slider_scrolls_without_touching_the_setting() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    state.mobile = true;
+    state.phone_layout = true;
+    let row_h = state.settings.row_h;
+    let nav_h = state.settings.nav_h;
+    let mut r = rt(state);
+
+    let [x, y, w, h] = r
+        .presented("settings/row-h/slider")
+        .expect("the row-height slider")
+        .0;
+    let before = r.presented("settings/row-h").expect("the row-height row").0[1];
+    let px = x + w * 0.8;
+    let py = y + h * 0.5;
+
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    assert_eq!(
+        r.state.settings.row_h, row_h,
+        "touching the slider on the way into a scroll must not change it"
+    );
+    r.touch(1, rune::TouchPhase::Moved, px + 1.0, py - 40.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 1.0, py - 100.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 1.0, py - 100.0, 0.06);
+    for _ in 0..6 {
+        r.frame(1.0 / 60.0);
+    }
+
+    assert_eq!(
+        r.state.settings.row_h, row_h,
+        "vertical scroll must leave row height alone"
+    );
+    assert_eq!(
+        r.state.settings.nav_h, nav_h,
+        "vertical scroll must leave bar height alone"
+    );
+    assert!(
+        r.state.settings.top_pad.is_none(),
+        "scrolling over a slider must not store the top distance"
+    );
+    let after = r.presented("settings/row-h").expect("the row-height row").0[1];
+    assert!(
+        after < before - 20.0,
+        "vertical swipe over a slider must scroll the settings page ({before} -> {after})"
+    );
+    if let Ok(bytes) = std::fs::read(dir.join("settings.json")) {
+        let saved: model::settings::Settings = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            saved.row_h, row_h,
+            "the scroll must not persist a slider change"
+        );
+    }
+
+    // A sideways drag on the same slider still changes the setting.
+    let [x, y, w, h] = r
+        .presented("settings/row-h/slider")
+        .expect("the row-height slider")
+        .0;
+    let hx = x + w * 0.85;
+    let hy = y + h * 0.5;
+    r.touch(2, rune::TouchPhase::Started, hx, hy, 0.2);
+    r.frame(1.0 / 60.0);
+    r.touch(2, rune::TouchPhase::Moved, hx - w * 0.55, hy + 1.0, 0.22);
+    r.frame(1.0 / 60.0);
+    r.touch(2, rune::TouchPhase::Ended, hx - w * 0.55, hy + 1.0, 0.24);
+    for _ in 0..4 {
+        r.frame(1.0 / 60.0);
+    }
+    assert_ne!(
+        r.state.settings.row_h, row_h,
+        "a horizontal drag on the slider still adjusts the setting"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn language_choice_switches_and_persists() {
     let (mut state, dir) = fixture();
@@ -1823,6 +2113,15 @@ fn interface_defaults_follow_the_form_factor() {
 }
 
 #[test]
+fn ios_phones_start_with_the_fifty_point_top_default() {
+    use model::settings::default_top_pad;
+    assert_eq!(default_top_pad(true, true), 50);
+    assert_eq!(default_top_pad(true, false), 20);
+    assert_eq!(default_top_pad(false, true), 0);
+    assert_eq!(default_top_pad(false, false), 0);
+}
+
+#[test]
 fn a_phone_starts_with_the_twenty_point_top_default() {
     let (mut state, dir) = fixture();
     state.mobile = true;
@@ -1830,6 +2129,74 @@ fn a_phone_starts_with_the_twenty_point_top_default() {
     let r = rt(state);
     let [_, y, _, _] = r.presented("music/header").unwrap().0;
     assert!((y - 20.0).abs() < 0.5, "phone header starts at {y} pt");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// On a phone the list keeps its top bar and page-coloured block fixed under the status
+/// band: the body starts below it and scrolling never carries rows into the top band.
+#[test]
+fn phone_music_list_keeps_its_top_bar_fixed() {
+    let (mut state, dir, _playing) = crowded_playing();
+    state.mobile = true;
+    state.phone_layout = true;
+    let mut r = rt(state);
+    let top = r.state.top_pad() as f32;
+    assert!(top > 0.0, "a phone has a top distance");
+    let [_, bar_y, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!((bar_y - top).abs() < 0.5, "the bar starts at {bar_y} pt");
+    let [_, body_y, _, _] = r.presented("body").unwrap().0;
+    assert!(
+        (body_y - (bar_y + bar_h)).abs() < 0.5,
+        "the body starts under the fixed bar ({body_y} pt)"
+    );
+    let rest = r.presented("song/track-00").unwrap().0[1];
+
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 160.0));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    let [_, now_bar_y, _, now_bar_h] = r.presented("music/header").unwrap().0;
+    assert!(
+        (now_bar_y - bar_y).abs() < 0.5 && (now_bar_h - bar_h).abs() < 0.5,
+        "the top bar and its block stay fixed ({now_bar_y}, {now_bar_h} pt)"
+    );
+    let [_, now_body_y, _, _] = r.presented("body").unwrap().0;
+    assert!(
+        (now_body_y - body_y).abs() < 0.5,
+        "the body stays under the fixed bar ({now_body_y} pt)"
+    );
+    let scrolled = r.presented("song/track-00").unwrap().0[1];
+    assert!(
+        (rest - scrolled - 160.0).abs() < 1.0,
+        "the list itself scrolls ({rest} -> {scrolled})"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Settings has no fixed bar, so on a phone the top distance is not a solid band above the
+/// viewport: the first card scrolls through it under a transparent top and fades at the edge.
+#[test]
+fn phone_settings_scrolls_through_the_transparent_top_band() {
+    let (mut state, dir) = fixture();
+    state.mobile = true;
+    state.phone_layout = true;
+    state.screen = Screen::Settings;
+    let mut r = rt(state);
+    let top = r.state.top_pad() as f32;
+    assert!(top > 0.0, "a phone has a top distance");
+    let [_, body_y, _, _] = r.presented("body").unwrap().0;
+    assert!(
+        body_y.abs() < 0.5,
+        "the settings viewport reaches the window top ({body_y} pt)"
+    );
+    let rest = r.presented("settings/language").unwrap().0[1];
+    r.update(|_, tx| tx.scroll_to_instant("body", 0.0, rest + 40.0));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    let scrolled = r.presented("settings/language").unwrap().0[1];
+    assert!(
+        scrolled < top,
+        "the first card slides under the top band ({scrolled} vs {top})"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3031,5 +3398,64 @@ fn a_finger_drags_a_row_in_reorder_mode() {
         ["paper-moon", "aurora", "harbor"],
         "a finger lifts the row and drops it first"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A cover the background prefetch brought home refreshes both the row that was showing the
+/// generated tile and the song page that was open with the drawn label, without a relaunch.
+/// The audio is still not cached: only the list's artwork was prefetched.
+#[test]
+fn a_prefetched_cover_reaches_the_row_and_the_record_player() {
+    const PNG: &[u8] = include_bytes!("../../assets/app-icon-512.png");
+    let (mut state, dir) = fixture();
+    let root = dir.join("cache");
+    let idx = state
+        .songs
+        .iter()
+        .position(|s| s.id == "paper-moon")
+        .unwrap();
+    state.songs[idx].cover_ext = Some("png".into());
+    let song = state.songs[idx].clone();
+    state.screen = Screen::Song;
+    state.selected = Some(song.id.clone());
+    state.playing_id = Some(song.id.clone());
+    let mut r = rt(state);
+    assert!(r.state.cover_image.is_none(), "the label starts empty");
+    assert!(r.state.cover_thumb(&song.id).is_none());
+
+    // The prefetch worker writes the cover to the cache and reports the round home.
+    std::fs::create_dir_all(song.dir_in(&root)).unwrap();
+    std::fs::write(song.cover_path_in(&root).unwrap(), PNG).unwrap();
+    r.state.finish_prefetch(Ok(cloud::Prefetched {
+        fetched: 1,
+        failed_covers: Vec::new(),
+        failed_lyrics: Vec::new(),
+    }));
+    assert!(
+        r.state.cover_image.is_some(),
+        "the open song page adopts the cover the round wrote"
+    );
+    assert!(
+        !r.state.songs[idx].cached_audio,
+        "prefetching artwork never claims the audio is cached"
+    );
+    r.frame(0.1);
+    r.settle_all();
+    r.frame(0.2);
+    r.settle_all();
+    assert!(
+        r.state.cover_thumb(&song.id).is_some(),
+        "the poll batch decodes the new cover for the list"
+    );
+
+    r.state.back();
+    r.frame(0.3);
+    r.settle_all();
+    let el = r
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("song/paper-moon/cover"))
+        .expect("the row's cover cell");
+    assert_eq!(el.role, "img", "the row draws the song's own cover");
     let _ = std::fs::remove_dir_all(dir);
 }

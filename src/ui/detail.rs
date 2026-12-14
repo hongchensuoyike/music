@@ -41,7 +41,7 @@ const PAGE_GAP_MIN: f32 = metrics::GAP;
 /// What the status line needs when the song is downloading, decoding or unplayable.
 const NOTICE_H: f32 = 30.0;
 
-pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub fn detail(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let Some(song) = s.current_song() else {
         return screen(
             s,
@@ -81,7 +81,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
     // lyrics and the gap under the lyrics are the same number, solved from the window's height.
     // The disc is sized by that solve too, and the lyric run is as long as the gaps allow.
     let notice = playback_notice(s, t, k, song);
-    let plan = page_plan(s, notice.is_some());
+    let plan = page_plan(s, notice.is_some(), safe_bottom);
     let page = col()
         .key("song/page")
         .w_full()
@@ -127,7 +127,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit) -> El {
                 Some(back_button(t, |s| s.back())),
             )),
             page,
-            Some(controls(s, t, k)),
+            Some(controls(s, t, k, safe_bottom)),
         )
         .claims_drag_axis(false)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
@@ -693,13 +693,13 @@ fn notice_shown(s: &State, song: &crate::model::song::Song) -> bool {
 /// longest that still leaves `RECORD_MIN_H` for the disc; the disc then grows into whatever the
 /// gaps leave, up to `RECORD_MAX`; and when even one row and the smallest gaps cannot fit, the
 /// disc goes to zero rather than pushing the transport off the page.
-fn page_plan(s: &State, notice: bool) -> PagePlan {
+fn page_plan(s: &State, notice: bool, safe_bottom: f32) -> PagePlan {
     let window = if s.window_h > 0.0 {
         s.window_h
     } else {
         PHONE_H + TITLEBAR_H
     };
-    let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - CONTROLS_H;
+    let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - controls_h(safe_bottom);
     // Rows are read off the height, not capped: a tall desktop window shows as much of the song
     // as the disc leaves it. The run is the longest that still fits with the disc at `RECORD_MAX`
     // and the gaps at `PAGE_GAP_MIN`; twice that room, never fewer than `PREVIEW_MIN_ROWS`, and
@@ -725,9 +725,9 @@ fn page_plan(s: &State, notice: bool) -> PagePlan {
 
 /// The lyric rows the song page would draw in the window it has now. The root compares this on
 /// every resize, so a shorter window re-plans its run instead of squeezing the disc away.
-pub(crate) fn page_rows(s: &State) -> usize {
+pub(crate) fn page_rows(s: &State, safe_bottom: f32) -> usize {
     match s.current_song() {
-        Some(song) => page_plan(s, notice_shown(s, song)).rows,
+        Some(song) => page_plan(s, notice_shown(s, song), safe_bottom).rows,
         None => 0,
     }
 }
@@ -973,7 +973,14 @@ const TRANSPORT_H: f32 = 58.0;
 pub(crate) const CONTROLS_H: f32 =
     metrics::GAP + PROGRESS_H + metrics::GAP + TRANSPORT_H + metrics::GAP;
 
-pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
+/// The playback bar's height when the window's bottom safe area is `safe_bottom`: the
+/// surface still reaches the window's edge, with the controls carried clear of the home
+/// indicator.
+pub(crate) fn controls_h(safe_bottom: f32) -> f32 {
+    CONTROLS_H + safe_bottom
+}
+
+pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let duration = s.duration_ms.max(1) as f32;
     let fraction = (s.position_ms as f32 / duration).clamp(0.0, 1.0);
     let playing = s.playing && s.player.is_some();
@@ -1050,7 +1057,7 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit) -> El {
         .gap(metrics::GAP)
         .px(metrics::PAD)
         .pt(metrics::GAP)
-        .pb(metrics::GAP)
+        .pb(metrics::GAP + safe_bottom)
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .child(

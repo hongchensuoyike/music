@@ -123,6 +123,47 @@ pub fn body_insets(children: impl IntoIterator<Item = El>, top: f32, bottom: f32
         .children(children)
 }
 
+/// A page without a fixed header (Settings): its body carries the top inset as its first
+/// scrollable row and reaches the window's top edge, so scrolling glides sections through the
+/// transparent top band instead of clipping them below a solid strip. On desktop the inset is
+/// zero and the first section lands exactly where [`body`] puts it.
+pub fn screen_under_status(name: &'static str, t: &AppTheme, body: El, footer: Option<El>) -> El {
+    let mut root = col()
+        .key(format!("screen/{name}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(t.bg)
+        .child(body);
+    if let Some(footer) = footer {
+        root = root.child(footer);
+    }
+    root
+}
+
+/// The scroll body of a page with no fixed header: the viewport reaches the window top, the
+/// top distance lives inside the scroll content as a spacer, and the edge fades content only
+/// while it is hidden under the top band.
+pub fn status_body(s: &State, children: impl IntoIterator<Item = El>) -> El {
+    let inset = s.top_pad() as f32;
+    let mut children: Vec<El> = children.into_iter().collect();
+    children.insert(
+        0,
+        el().key("body/status-space")
+            .w_full()
+            .h((inset + metrics::PAD - BODY_GAP).max(0.0))
+            .a11y_hidden(),
+    );
+    let mut body = body_insets(children, 0.0, 0.0);
+    // On a phone (or a desktop page with a non-zero top distance) the content glides under
+    // the top band at full strength until the fade catches it; at rest nothing is hidden so
+    // no fade is drawn.
+    if s.mobile || inset > 0.0 {
+        body = body.scroll_edge_fade(inset.max(20.0));
+    }
+    body
+}
+
 pub fn header(
     s: &State,
     t: &AppTheme,
@@ -313,6 +354,48 @@ where
             .on_press(on)
     } else {
         base.fill(t.surface_2).border(1.0, t.line)
+    }
+}
+
+/// A primary action drawn on the page's surface instead of a filled brand pill: a white
+/// button with green ink in the light theme (the elevated surface with brand ink in the dark
+/// one), so it sits calmly on the page's own background.
+pub fn primary_on_surface<F>(
+    t: &AppTheme,
+    label: impl Into<String>,
+    key: &str,
+    enabled: bool,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let label = label.into();
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(enabled)
+        .w_full()
+        .h(50.0)
+        .radius(15.0)
+        .center()
+        .motion(motion::SNAPPY)
+        .child(
+            text(label)
+                .font(LABEL)
+                .color(if enabled { t.brand } else { t.faint })
+                .truncate(),
+        )
+        .fill(t.surface)
+        .border(1.0, t.line);
+    if enabled {
+        base.hover(t.surface_2)
+            .press(t.line)
+            .press_scale(0.985)
+            .on_press(on)
+    } else {
+        base.opacity(0.7)
     }
 }
 

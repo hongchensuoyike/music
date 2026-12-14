@@ -1,5 +1,5 @@
 use super::*;
-use rune::{col, el, row, text, Drag, Phase, Spring, TextEdit, Transition, Tx};
+use rune::{col, el, row, text, Drag, GrowthSpec, Phase, Spring, TextEdit, Transition, Tx};
 use rune_kit::{
     watch_scroll_viewport, Kit, SortableItem, SortableKeyboardMode, SortableLabel, SortableList,
     SortableMove, TextInput,
@@ -110,14 +110,12 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     // The bar's block is the 12 pt rhythm above the control row and the 12 pt rhythm below it,
     // so the list's first row starts right under the buttons instead of under a second gap.
-    // It is also the page's collapsible chrome: the scroll observer lowers its height to 0 and
-    // fades it, the list takes the room back, and a pull back up the list springs it home.
+    // The bar and its page-coloured block stay fixed at the top; only the mini player collapses.
     let header = col()
         .key("music/header")
         .w_full()
         .h(BAR_H)
-        .live_height(s.music_chrome.bar_h.smooth(CHROME_SPRING))
-        .live_opacity(s.music_chrome.opacity.smooth(CHROME_SPRING))
+        .fill(t.bg)
         .justify_end()
         .claims_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
@@ -202,8 +200,10 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         );
     }
 
-    let visible = s.visible_rows();
-    if visible.is_empty() {
+    let row_indices = std::rc::Rc::new(s.visible_row_indices());
+    let row_h = s.settings.row_h as f32;
+    let rows_version = list_version(s, &row_indices);
+    if row_indices.is_empty() {
         blocks.push(if s.search.text.trim().is_empty() {
             empty(
                 t,
@@ -222,20 +222,42 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             .key("music/no-matches")
         });
     } else if s.reorder {
-        // Reorder mode: the kit's sortable list owns the rows. Its move (a pointer drop or a
+        // Reorder mode: the kit's sortable list owns the rows, windowed to the mounted
+        // viewport so a long library does not build every row. Its move (a pointer drop or a
         // keyboard lift) is the one place the order changes; the list keeps the page key so
         // the body below can watch it as the drag's scroll viewport.
+        let ids = row_indices.clone();
+        let items = row_indices.clone();
+        let theme = *t;
         blocks.push(
-            SortableList::new(LIST_KEY)
+            SortableList::<State>::new(LIST_KEY)
                 .label(crate::t!("music.list_label"))
-                .items(visible.into_iter().map(|(song, lyric)| {
-                    let line = lyric.map(|hit| hit.text.as_str());
-                    SortableItem::new(
-                        song.id.clone(),
-                        row_label(song, line),
-                        song_row(s, t, song, line, false),
-                    )
-                }))
+                .virtual_rows(
+                    row_indices.len(),
+                    row_h,
+                    move |s: &State, index| {
+                        let song_id = ids
+                            .get(index)
+                            .and_then(|&song| s.songs.get(song))
+                            .map_or("", |song| song.id.as_str());
+                        std::borrow::Cow::Owned(song_id.to_string())
+                    },
+                    move |s: &State, index| {
+                        let Some(&song_index) = items.get(index) else {
+                            return SortableItem::new(format!("missing-{index}"), "", el());
+                        };
+                        let Some(song) = s.songs.get(song_index) else {
+                            return SortableItem::new(format!("missing-{index}"), "", el());
+                        };
+                        let line = s.lyric_hit_for(song_index).map(|hit| hit.text.as_str());
+                        SortableItem::new(
+                            song.id.clone(),
+                            row_label(song, line),
+                            song_row(s, &theme, song, line, false),
+                        )
+                    },
+                )
+                .virtual_rows_version(rows_version)
                 .gap(metrics::n(4))
                 .scroll_viewport_key("body")
                 .keyboard_mode(SortableKeyboardMode::Standard)
@@ -250,15 +272,46 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         // The mount is the moment another page hands the list back: the row playing now is
         // brought to the middle of the page before this frame draws, so the reader arrives on
         // the music instead of on wherever the viewport was left.
+        //
+        // The rows are a virtual window: only the rows in and around the viewport become
+        // layout, text and scene nodes, so scrolling a large library costs the same few rows
+        // as scrolling a shelf of three.
+        // The plain wrapper stays the scroll body's direct child: a notice leaving above the
+        // list shifts that child as its slot closes, and the virtual window rides along with it.
+        let ids = row_indices.clone();
+        let rows = row_indices.clone();
+        let theme = *t;
         blocks.push(
-            col()
-                .key(LIST_KEY)
-                .w_full()
-                .gap(metrics::n(4))
-                .on_mount(land_on_playing)
-                .children(visible.into_iter().map(|(song, lyric)| {
-                    song_row(s, t, song, lyric.map(|hit| hit.text.as_str()), true)
-                })),
+            col().key(LIST_KEY).w_full().child(
+                col()
+                    .key("music/rows")
+                    .w_full()
+                    .gap(metrics::n(4))
+                    .growth(GrowthSpec::default())
+                    .virtual_rows(
+                        row_indices.len(),
+                        row_h,
+                        move |s: &State, index| {
+                            let song_id = ids
+                                .get(index)
+                                .and_then(|&song| s.songs.get(song))
+                                .map_or("", |song| song.id.as_str());
+                            format!("song/{song_id}").into()
+                        },
+                        move |s: &State, index| {
+                            let Some(&song_index) = rows.get(index) else {
+                                return el();
+                            };
+                            let Some(song) = s.songs.get(song_index) else {
+                                return el();
+                            };
+                            let line = s.lyric_hit_for(song_index).map(|hit| hit.text.as_str());
+                            song_row(s, &theme, song, line, true)
+                        },
+                    )
+                    .virtual_rows_version(rows_version)
+                    .on_mount(land_on_playing),
+            ),
         );
     }
 
@@ -272,12 +325,13 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     }
     footer = footer.child(nav(s, t));
 
-    // The bar carries the page's top inset now, so the first row starts right below it. The
-    // mini player's height is the page's bottom padding, which keeps the last row clear of
-    // the bar that floats over it.
+    // The bar carries the page's top inset above it and its own block below the controls, so the
+    // first row starts right below the bar and the body scrolls beneath the fixed header. The
+    // mini player's height is the page's bottom padding, which keeps the last row clear of the
+    // bar that floats over it.
     let mut page = body_insets(blocks, 0.0, if mini.is_some() { MINI_H } else { 0.0 });
-    // The bars travel with the list, except where the page owns the bar: a search box waits
-    // for typing and reorder mode's drag needs its controls still.
+    // Only the mini player travels with the list; the top bar stays fixed, and the page's own
+    // modes (search, reorder) leave the mini player where it is.
     if !s.search_open && !s.reorder {
         let chrome = s.music_chrome.clone();
         page = page.on_scroll_offset(move |at| chrome.follow(at));
@@ -291,6 +345,20 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         page
     };
     screen(s, "music", Some(header), page, Some(footer))
+}
+
+/// A hash of the visible row ids in order, so the virtual list only re-keys when the list's
+/// content or order changes instead of asking for every row's key on every view commit.
+fn list_version(s: &State, row_indices: &[usize]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    row_indices.len().hash(&mut hasher);
+    for &index in row_indices {
+        if let Some(song) = s.songs.get(index) {
+            song.id.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// A list that comes back from another page lands on the song playing now: its row is
@@ -768,10 +836,10 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
                         }),
                 ),
         );
-    // The page's second collapsible piece: the scroll observer lowers this block's height to
-    // 0 and fades it while the list takes the room back, and the navigation keeps the window's
-    // bottom edge. The bar hangs from the block's bottom, so it slides under the navigation
-    // instead of being squashed as the block closes.
+    // The page's collapsible piece: the scroll observer lowers this block's height to 0 and
+    // fades it out while the list scrolls on, and the navigation keeps the window's bottom
+    // edge. The bar hangs from the block's bottom, so it slides under the navigation instead
+    // of being squashed as the block closes.
     col()
         .key("music/mini")
         .role("button")

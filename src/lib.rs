@@ -131,6 +131,11 @@ fn app() -> App<State> {
                 .max_size((PHONE_W, WINDOW_H_MAX)),
         );
 
+    let remote_handle = app.handle();
+    rune::set_remote_command_handler(Some(Box::new(move |command| {
+        let handle = remote_handle.clone();
+        handle.update(move |s, tx| s.handle_remote_command(command, tx));
+    })));
     let handle = app.handle();
     let app = app.on_ready(move |_window| {
         let handle = handle.clone();

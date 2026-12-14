@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use rune::{AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, TextEdit, Tx, Waker};
+use rune::{
+    AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, NowPlayingInfo, RemoteCommand,
+    TextEdit, Tx, Waker,
+};
 
 use super::lyrics::{self, Lyrics};
 use super::search::{self, LyricHit, SearchIndex};
@@ -16,9 +19,9 @@ use super::{
 use crate::cache;
 use crate::cloud;
 use crate::vault;
-// The music page's two collapsible bars are laid out there, but the observer needs their full
-// heights to bring them back after the user has tucked them away.
-use crate::ui::music::{BAR_H as MUSIC_BAR_H, MINI_H as MUSIC_MINI_H};
+// The music page's collapsible mini player is laid out there, but the observer needs its full
+// height to bring it back after the user has tucked it away.
+use crate::ui::music::MINI_H as MUSIC_MINI_H;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -168,17 +171,15 @@ pub struct CoverThumb {
     pub image: Image,
 }
 
-/// The music list's collapsing chrome: the add/search bar above the rows and the mini player
-/// below them tuck away while the list is scrolled on and come back when it is pulled back.
-/// The view binds these values to the bars' heights and opacity with a spring and the list's
-/// scroll observer writes them, so scrolling moves the bars without ever running the view.
+/// The music list's collapsing chrome: the mini player below the rows tucks away while the
+/// list is scrolled on and comes back when it is pulled back. The top bar never moves. The
+/// view binds these values to the mini player's height and opacity with a spring and the list's
+/// scroll observer writes them, so scrolling moves it without ever running the view.
 #[derive(Clone)]
 pub struct MusicChrome {
-    /// The top bar's laid-out height: `MUSIC_BAR_H` while it is out, `0.0` once it is away.
-    pub bar_h: Live<f32>,
     /// The mini player's laid-out height: `MUSIC_MINI_H` while it is out, `0.0` once away.
     pub mini_h: Live<f32>,
-    /// `1.0` while the bars are out, `0.0` once they are away; both fade as they travel.
+    /// `1.0` while the mini player is out, `0.0` once it is away; it fades as it travels.
     pub opacity: Live<f32>,
     /// Where the list was in the last observer frame, so the observer can read a direction.
     last_y: Live<f32>,
@@ -187,32 +188,29 @@ pub struct MusicChrome {
 impl MusicChrome {
     fn new() -> Self {
         Self {
-            bar_h: Live::new(MUSIC_BAR_H),
             mini_h: Live::new(MUSIC_MINI_H),
             opacity: Live::new(1.0),
             last_y: Live::new(0.0),
         }
     }
 
-    /// Brings both bars back. A pull back up the list asks for this, and so do the page's own
-    /// actions that need the bar (opening the search box or reorder mode, landing on the list).
+    /// Brings the mini player back. A pull back up the list asks for this, and so do the page's
+    /// own actions that lead back to the list (opening the search box or reorder mode, landing).
     pub fn show(&self) {
-        self.bar_h.set(MUSIC_BAR_H);
         self.mini_h.set(MUSIC_MINI_H);
         self.opacity.set(1.0);
     }
 
-    /// Tucks both bars away while the reader moves on down the list.
+    /// Tucks the mini player away while the reader moves on down the list.
     fn hide(&self) {
-        self.bar_h.set(0.0);
         self.mini_h.set(0.0);
         self.opacity.set(0.0);
     }
 
-    /// The list body's `on_scroll_offset`: the bars travel with the finger, the wheel and their
-    /// momentum. A programmatic landing (the playing row centred on arrival, a glide back to the
-    /// top) is someone else's motion, so it leaves the bars as it finds them; a layout pass that
-    /// reports the same offset changes nothing.
+    /// The list body's `on_scroll_offset`: the mini player travels with the finger, the wheel
+    /// and its momentum. A programmatic landing (the playing row centred on arrival, a glide
+    /// back to the top) is someone else's motion, so it leaves the mini player as it finds it;
+    /// a layout pass that reports the same offset changes nothing.
     pub fn follow(&self, at: rune::ScrollPos) {
         let y = at.offset[1];
         let previous = self.last_y.get();
@@ -223,13 +221,10 @@ impl MusicChrome {
         ) {
             return;
         }
-        // At the top the bar is always out; otherwise the direction of travel decides. Two
-        // points of hysteresis keeps a resting hand's jitter from flicking the bars in and out
-        // while a real reversal still turns them at once.
-        //
-        // A bar's own collapse shrinks the list's room to scroll, so at the end of the list the
-        // offset clamps backwards while the finger still moves on. That clamp is not the reader
-        // pulling back, so a decrease only turns the bars out when there is room left below it.
+        // At the top the mini player is always out; otherwise the direction of travel decides.
+        // Two points of hysteresis keeps a resting hand's jitter from flicking it in and out
+        // while a real reversal still turns it at once. At the end of the list a bounce can
+        // report a small backward offset; only a real pull with room left brings it back.
         const TURN: f32 = 2.0;
         let at_end = y >= at.max[1] - 0.5;
         if y <= 0.5 || (y < previous - TURN && !at_end) {
@@ -269,10 +264,11 @@ pub struct State {
     /// title. Rebuilt from the cache whenever it changes; never persisted.
     pub index: SearchIndex,
     pub index_dirty: bool,
-    /// The lyrics prefetch round in flight, and the songs whose object is missing from R2
-    /// (they are not asked for again this session).
+    /// The cover/lyrics prefetch round in flight, and the songs whose objects are missing from
+    /// R2 (they are not asked for again this session).
     pub prefetch_active: bool,
-    pub prefetch_failed: std::collections::HashSet<String>,
+    pub prefetch_failed_covers: std::collections::HashSet<String>,
+    pub prefetch_failed_lyrics: std::collections::HashSet<String>,
     pub prefetch_latest: Latest<Result<cloud::Prefetched, String>>,
     pub add: AddDraft,
     pub edit: EditDraft,
@@ -497,7 +493,8 @@ impl State {
             index: SearchIndex::default(),
             index_dirty: true,
             prefetch_active: false,
-            prefetch_failed: Default::default(),
+            prefetch_failed_covers: Default::default(),
+            prefetch_failed_lyrics: Default::default(),
             prefetch_latest: Latest::default(),
             add: AddDraft::default(),
             edit: EditDraft::default(),
@@ -716,6 +713,35 @@ impl State {
             .collect()
     }
 
+    /// The song indices of the rows the list is showing, in order. The list is virtualized, so
+    /// its view captures this index list once and the mounted rows read their songs and lyric
+    /// hits from it as they enter the window.
+    pub fn visible_row_indices(&self) -> Vec<usize> {
+        let query = search::fold(self.search.text.trim());
+        if query.is_empty() {
+            return (0..self.songs.len()).collect();
+        }
+        self.songs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, song)| {
+                (search::fields_match(song, &query) || self.index.lyric(&song.id, &query).is_some())
+                    .then_some(index)
+            })
+            .collect()
+    }
+
+    /// The lyric hit the row for song `song_index` shows under the current query, for a row
+    /// built without rebuilding the whole visible list.
+    pub fn lyric_hit_for(&self, song_index: usize) -> Option<&LyricHit> {
+        let song = self.songs.get(song_index)?;
+        let query = search::fold(self.search.text.trim());
+        if query.is_empty() || search::fields_match(song, &query) {
+            return None;
+        }
+        self.index.lyric(&song.id, &query)
+    }
+
     pub fn open_song(&mut self, id: &str, tx: &mut Tx) {
         if self.current_song().is_some_and(|s| s.id == id) && self.player.is_some() {
             self.enter(Screen::Song);
@@ -757,6 +783,7 @@ impl State {
             cache_root: self.cache_root.clone(),
             volume: self.settings.volume,
         };
+        self.publish_now_playing();
         self.load_latest.request(job, cloud::load_song);
         tx.instant();
     }
@@ -792,6 +819,11 @@ impl State {
                 self.player = Some(loaded.player);
                 self.audio_error = None;
                 self.refresh_cache_stats();
+                // The audio may have brought the cover file home without bytes in the answer;
+                // the label follows the cache rather than waiting for a relaunch.
+                if self.cover_image.is_none() {
+                    self.adopt_cover_image();
+                }
             }
             Err(error) => {
                 self.audio_error = Some(error);
@@ -799,6 +831,7 @@ impl State {
                 self.playing = false;
             }
         }
+        self.publish_now_playing();
     }
 
     /// Decodes the cover this device has for the song on screen. An edit that replaced the
@@ -895,7 +928,92 @@ impl State {
         if self.playing {
             self.follow_lyric(tx);
         }
+        self.publish_now_playing();
         tx.instant();
+    }
+
+    /// Seeks to an absolute position without changing whether playback is running. Used by the
+    /// system Now Playing scrubber, where scrubbing a paused song must leave it paused.
+    pub fn seek_to_ms(&mut self, ms: u64, tx: &mut Tx) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        let position = if self.duration_ms > 0 {
+            ms.min(self.duration_ms)
+        } else {
+            ms
+        };
+        player.seek(std::time::Duration::from_millis(position));
+        self.position_ms = position;
+        self.lyric_index = self.lyrics.index_at(position);
+        self.lyric_hold_until = 0.0;
+        self.follow_lyric(tx);
+        self.publish_now_playing();
+        tx.instant();
+    }
+
+    /// Routes a transport command from the system Now Playing UI or a headset into the player.
+    pub fn handle_remote_command(&mut self, command: RemoteCommand, tx: &mut Tx) {
+        match command {
+            RemoteCommand::Play => {
+                if self.audio_loading {
+                    return;
+                }
+                if let Some(player) = &self.player {
+                    if !player.is_playing() {
+                        player.play();
+                        self.playing = true;
+                        self.lyric_hold_until = 0.0;
+                        self.follow_lyric(tx);
+                        self.publish_now_playing();
+                    }
+                } else if let Some(id) = self
+                    .playing_id
+                    .clone()
+                    .or_else(|| self.selected.clone())
+                    .or_else(|| self.songs.first().map(|song| song.id.clone()))
+                {
+                    self.open_song(&id, tx);
+                }
+            }
+            RemoteCommand::Pause => {
+                if let Some(player) = &self.player {
+                    player.pause();
+                }
+                if self.playing {
+                    self.playing = false;
+                    self.publish_now_playing();
+                }
+            }
+            RemoteCommand::TogglePlayPause => self.toggle_play(tx),
+            RemoteCommand::NextTrack => self.next_song(tx),
+            RemoteCommand::PreviousTrack => self.prev_song(tx),
+            RemoteCommand::SeekMs(ms) => self.seek_to_ms(ms, tx),
+        }
+        tx.instant();
+    }
+
+    /// Publishes the song and transport state to the system Now Playing surface. Called when a
+    /// song opens, playback starts, pauses, seeks, or advances, never per animation frame.
+    pub fn publish_now_playing(&self) {
+        let active = self.player.is_some() || self.audio_loading;
+        let Some(song) = self.current_song().filter(|_| active) else {
+            rune::set_now_playing(None);
+            return;
+        };
+        let artwork = song
+            .cover_path_in(&self.cache_root)
+            .and_then(|path| std::fs::read(path).ok())
+            .map(std::sync::Arc::<[u8]>::from);
+        rune::set_now_playing(Some(&NowPlayingInfo {
+            title: song.title.clone(),
+            artist: song.artist.clone(),
+            album: song.album.clone(),
+            duration_ms: self.duration_ms.max(song.duration_ms),
+            elapsed_ms: self.position_ms,
+            playing: self.playing && self.player.is_some(),
+            artwork,
+        }));
     }
 
     pub fn next_song(&mut self, tx: &mut Tx) {
@@ -965,6 +1083,7 @@ impl State {
                 }
             }
         }
+        self.publish_now_playing();
     }
 
     /// The song after this one inside the list, without wrapping.
@@ -991,7 +1110,8 @@ impl State {
         self.order_latest.cancel();
         self.prefetch_latest.cancel();
         self.prefetch_active = false;
-        self.prefetch_failed.clear();
+        self.prefetch_failed_covers.clear();
+        self.prefetch_failed_lyrics.clear();
         self.add.uploading = false;
         self.edit.saving = false;
         self.lyrics_edit.saving = false;
@@ -1136,6 +1256,7 @@ impl State {
         self.lyric_index = self.lyrics.index_at(self.position_ms);
         self.lyric_hold_until = 0.0;
         self.follow_lyric(tx);
+        self.publish_now_playing();
         tx.instant();
     }
 
@@ -1162,6 +1283,7 @@ impl State {
         self.lyric_index = self.lyrics.index_at(at_ms).or(Some(index));
         self.lyric_hold_until = 0.0;
         self.follow_lyric(tx);
+        self.publish_now_playing();
         tx.instant();
     }
 
@@ -1342,6 +1464,7 @@ impl State {
         self.playing = false;
         self.audio_loading = false;
         self.cover_image = None;
+        rune::set_now_playing(None);
     }
 
     pub fn save_and_connect(&mut self, tx: &mut Tx) {
@@ -1447,13 +1570,12 @@ impl State {
         self.persist_ui_settings();
     }
 
-    /// The effective top distance: the saved value, or the form factor's default while the
-    /// slider has never been touched (20 pt on a phone, 0 on a desktop window or tablet).
+    /// The effective top distance: the saved value, or the platform's default while the
+    /// slider has never been touched (20 pt on Android phones, 50 pt on iPhones, 0 on a
+    /// desktop window or tablet).
     pub fn top_pad(&self) -> i32 {
-        self.settings.top_pad.unwrap_or(if self.phone_layout {
-            settings::DEFAULT_TOP_PAD_PHONE
-        } else {
-            0
+        self.settings.top_pad.unwrap_or_else(|| {
+            settings::default_top_pad(self.phone_layout, cfg!(target_os = "ios"))
         })
     }
 
@@ -1634,7 +1756,8 @@ impl State {
         self.covers_stale = true;
     }
 
-    /// Starts a lyrics prefetch round when some song still has no text on this device.
+    /// Starts a prefetch round when some song still lacks its cover or lyrics on this device:
+    /// the list needs the covers before anything is played, and the song page needs the words.
     fn start_prefetch(&mut self) {
         if self.prefetch_active || !self.settings.is_configured() {
             return;
@@ -1644,7 +1767,13 @@ impl State {
             .songs
             .iter()
             .filter(|song| {
-                song.has_lyrics() && !song.cached_lyrics && !self.prefetch_failed.contains(&song.id)
+                let cover = song.has_cover()
+                    && !song.cached_cover
+                    && !self.prefetch_failed_covers.contains(&song.id);
+                let lyrics = song.has_lyrics()
+                    && !song.cached_lyrics
+                    && !self.prefetch_failed_lyrics.contains(&song.id);
+                cover || lyrics
             })
             .take(BATCH)
             .cloned()
@@ -1657,8 +1786,30 @@ impl State {
             songs: pending,
             settings: self.settings.clone(),
             cache_root: self.cache_root.clone(),
+            skip_covers: self.prefetch_failed_covers.clone(),
+            skip_lyrics: self.prefetch_failed_lyrics.clone(),
         };
-        self.prefetch_latest.request(job, cloud::prefetch_lyrics);
+        self.prefetch_latest.request(job, cloud::prefetch_assets);
+    }
+
+    /// Takes a finished prefetch round: a cover that just landed refreshes the list's rows and,
+    /// when the song on screen is the one that gained it, the record player's label too.
+    pub(crate) fn finish_prefetch(&mut self, result: Result<cloud::Prefetched, String>) {
+        self.prefetch_active = false;
+        if let Ok(prefetched) = result {
+            let fetched = prefetched.fetched;
+            // A song whose object is missing from R2 is not asked for again this run.
+            self.prefetch_failed_covers.extend(prefetched.failed_covers);
+            self.prefetch_failed_lyrics.extend(prefetched.failed_lyrics);
+            self.refresh_cache_stats();
+            self.adopt_cover_image();
+            self.publish_now_playing();
+            // Only another round when this one brought something home; otherwise the
+            // remaining entries are the ones the bucket does not have.
+            if fetched > 0 {
+                self.start_prefetch();
+            }
+        }
     }
 
     pub fn clear_cache(&mut self, tx: &mut Tx) {
@@ -1911,6 +2062,12 @@ impl State {
 
         // An upload lands part by part; while the add page waits it reads how far the round
         // has come, so poll on a slow tick and redraw when another part is home.
+        // A song that is still downloading or decoding keeps a slow poll alive so the iOS host
+        // can keep its background execution window renewed while the screen is locked.
+        if self.audio_loading {
+            tx.wake_at(clock + 0.5);
+        }
+
         if self.add.uploading && self.screen == Screen::Add {
             let sent = self.upload_sent.load(Ordering::Relaxed);
             if sent != self.upload_shown {
@@ -1960,18 +2117,7 @@ impl State {
 
         if let Some(result) = self.prefetch_latest.take() {
             changed = true;
-            self.prefetch_active = false;
-            if let Ok(prefetched) = result {
-                let fetched = prefetched.fetched;
-                // A song whose object is missing from R2 is not asked for again this run.
-                self.prefetch_failed.extend(prefetched.failed);
-                self.refresh_cache_stats();
-                // Only another round when this one brought something home; otherwise the
-                // remaining entries are the ones the bucket does not have.
-                if fetched > 0 {
-                    self.start_prefetch();
-                }
-            }
+            self.finish_prefetch(result);
         }
 
         if let Some(result) = self.sync_latest.take() {
@@ -1992,8 +2138,9 @@ impl State {
                         created_library: report.created_library,
                     };
                     self.last_sync_ms = super::now_ms();
-                    // A fresh manifest may name lyrics that were missing before.
-                    self.prefetch_failed.clear();
+                    // A fresh manifest may name covers or lyrics that were missing before.
+                    self.prefetch_failed_covers.clear();
+                    self.prefetch_failed_lyrics.clear();
                     self.start_prefetch();
                     if let Some(id) = &self.playing_id {
                         if !self.songs.iter().any(|s| &s.id == id) {
@@ -2046,6 +2193,7 @@ impl State {
                     self.refresh_cache_stats();
                     // The edit may have replaced the cover; the page shows it at once.
                     self.adopt_cover_image();
+                    self.publish_now_playing();
                     self.edit.reset();
                     self.enter(Screen::Song);
                     self.toast = Some(crate::t!("toast.edited").into());
@@ -2173,25 +2321,32 @@ impl State {
                 self.advance_after_end(tx);
                 changed = true;
             } else if let Some(position) = snapshot {
+                // Only the playback pages draw the progress and lyrics. While the list is up
+                // the position and line still advance, but a new position must not rebuild and
+                // lay out the list ten times a second beside the reader's scrolling.
+                let playback_page = matches!(self.screen, Screen::Song | Screen::Lyrics);
                 if position != self.position_ms {
                     self.position_ms = position;
-                    changed = true;
+                    changed |= playback_page;
                 }
                 let index = self.lyrics.index_at(position);
                 if index != self.lyric_index {
                     self.lyric_index = index;
-                    // While the user is reading elsewhere the highlight still moves, but the
-                    // viewport stays where they put it.
-                    if self.lyric_hold_until <= clock {
-                        self.follow_lyric(tx);
+                    if playback_page {
+                        // While the user is reading elsewhere the highlight still moves, but the
+                        // viewport stays where they put it.
+                        if self.lyric_hold_until <= clock {
+                            self.follow_lyric(tx);
+                        }
+                        changed = true;
                     }
-                    changed = true;
                 }
                 if still != self.playing {
                     self.playing = still;
+                    self.publish_now_playing();
                     changed = true;
                 }
-                if still {
+                if still && playback_page {
                     tx.wake_at(clock + 0.10);
                 }
             }
@@ -2322,6 +2477,7 @@ impl State {
                     player.pause();
                 }
                 self.playing = false;
+                self.publish_now_playing();
                 self.sleep.clear();
                 self.sleep_sheet_open = false;
                 tx.instant();

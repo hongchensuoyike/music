@@ -9,7 +9,7 @@ use rune_kit::Kit;
 
 use crate::model::{Screen, State};
 
-pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub fn lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let Some(song) = s.current_song() else {
         return swipe_back(screen(
             s,
@@ -56,7 +56,7 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
             .grow(1.0)
             .min_h(0.0)
             .child(detail::lyrics_block(s, t)),
-        Some(detail::controls(s, t, k)),
+        Some(detail::controls(s, t, k, safe_bottom)),
     ))
 }
 

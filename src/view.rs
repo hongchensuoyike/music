@@ -8,18 +8,21 @@ use crate::ui;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.is_dark(cx.system_dark());
+    // The bottom safe area (the home indicator on a phone) lifts the content of pinned
+    // footers while their surfaces still paint to the window's bottom edge.
+    let safe_bottom = cx.safe_area()[2].max(0.0);
     let t = theme::theme(dark);
     let k = theme::kit(dark);
     cx.caption_color(t.text);
 
     let screen = match s.screen {
         Screen::Music => ui::music::music(s, &t, &k),
-        Screen::Song => ui::detail::detail(s, &t, &k),
-        Screen::Lyrics => ui::lyrics::lyrics(s, &t, &k),
-        Screen::Add => ui::add::add(s, &t, &k),
+        Screen::Song => ui::detail::detail(s, &t, &k, safe_bottom),
+        Screen::Lyrics => ui::lyrics::lyrics(s, &t, &k, safe_bottom),
+        Screen::Add => ui::add::add(s, &t, &k, safe_bottom),
         Screen::Settings => ui::settings::settings(s, &t, &k),
-        Screen::Edit => ui::edit::edit(s, &t, &k),
-        Screen::EditLyrics => ui::edit::edit_lyrics(s, &t, &k),
+        Screen::Edit => ui::edit::edit(s, &t, &k, safe_bottom),
+        Screen::EditLyrics => ui::edit::edit_lyrics(s, &t, &k, safe_bottom),
     };
 
     // The page plans the song page's lyric window from the window's height, so the root
@@ -35,10 +38,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // can hold; the height alone must not force an instant commit, or a transition
             // landing in the same frame would snap.
             if h > 0.0 && ((s.window_h - h).abs() > 0.5 || (s.chrome_h - chrome_h).abs() > 0.5) {
-                let was = crate::ui::detail::page_rows(s);
+                let was = crate::ui::detail::page_rows(s, safe_bottom);
                 s.window_h = h;
                 s.chrome_h = chrome_h;
-                if crate::ui::detail::page_rows(s) != was {
+                if crate::ui::detail::page_rows(s, safe_bottom) != was {
                     tx.instant();
                 }
             }
@@ -192,7 +195,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The level card floats above whichever bar holds the speaker: the song page's transport,
     // or the list's mini player, which sits on top of the bottom navigation.
     let level_bottom = match s.screen {
-        Screen::Song | Screen::Lyrics => Some(ui::detail::CONTROLS_H + metrics::GAP),
+        Screen::Song | Screen::Lyrics => Some(ui::detail::controls_h(safe_bottom) + metrics::GAP),
         Screen::Music if s.current_song().is_some() && s.player.is_some() => {
             Some(ui::music::MINI_H + s.settings.nav_h as f32 + metrics::GAP)
         }

@@ -10,7 +10,7 @@ use rune_kit::{Kit, TextArea, TextInput};
 
 use crate::model::State;
 
-pub fn edit(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
     let cover_name = s.edit.cover.as_ref().map(|h| h.name().to_string());
 
@@ -109,11 +109,11 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit) -> El {
         "edit",
         Some(header(s, t, crate::t!("edit.header"), None, true)),
         body(items),
-        Some(footer(t, footer_items)),
+        Some(footer(t, footer_items, safe_bottom)),
     )
 }
 
-pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
+pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
     let file_name = s
         .lyrics_edit
@@ -219,7 +219,7 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit) -> El {
         "edit-lyrics",
         Some(header(s, t, crate::t!("edit.lyrics_header"), None, true)),
         body(items),
-        Some(footer(t, footer_items)),
+        Some(footer(t, footer_items, safe_bottom)),
     )
 }
 
@@ -277,14 +277,17 @@ fn busy(t: &AppTheme, k: &Kit, label: &'static str) -> El {
         .child(text(label).font(CAPTION).color(t.brand))
 }
 
-fn footer(t: &AppTheme, items: Vec<El>) -> El {
+/// The pinned action bar. Its surface reaches the window's bottom edge while the actions
+/// sit one 12 pt rhythm plus the platform's bottom safe area above it, clear of a home
+/// indicator.
+fn footer(t: &AppTheme, items: Vec<El>, safe_bottom: f32) -> El {
     col()
         .key("edit/footer")
         .w_full()
         .gap(metrics::GAP)
         .px(metrics::PAD)
         .pt(metrics::GAP)
-        .pb(metrics::GAP)
+        .pb(metrics::GAP + safe_bottom)
         .fill(t.surface)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .children(items)

@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 rune = { path = "../rune/crates/rune", features = ["audio-decode", "native-file-dialog", "segmenter-dictionaries"] }
-rune-kit = { path = "../rune/crates/rune-kit", default-features = false }
+rune-kit = { path = "../rune/crates/rune-kit", default-features = false, features = ["sortable"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 hmac = "0.13.0"

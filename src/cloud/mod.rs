@@ -93,18 +93,24 @@ pub struct Recovered {
     pub added: usize,
 }
 
-/// Pulls lyrics for songs whose text is not on this device yet. Only `.lrc` objects are
-/// fetched: the audio and cover still download on play.
+/// Pulls the small per-song assets a list can show without playing it: a missing cover image
+/// and lyrics. Audio still downloads on play; prefetch never fetches it.
 pub struct PrefetchJob {
     pub songs: Vec<Song>,
     pub settings: Settings,
     pub cache_root: PathBuf,
+    /// Objects the bucket already answered missing for this run, so a later round does not ask
+    /// for them again.
+    pub skip_covers: std::collections::HashSet<String>,
+    pub skip_lyrics: std::collections::HashSet<String>,
 }
 
 pub struct Prefetched {
     pub fetched: usize,
+    /// Songs whose cover object is gone from R2; the caller stops asking for them.
+    pub failed_covers: Vec<String>,
     /// Songs whose lyrics object is gone from R2; the caller stops asking for them.
-    pub failed: Vec<String>,
+    pub failed_lyrics: Vec<String>,
 }
 
 pub struct LoadJob {
@@ -645,39 +651,61 @@ pub fn move_songs(job: MoveJob) -> Result<Library, String> {
     Ok(library)
 }
 
-/// Downloads the lyrics for songs that do not have them locally, one object at a time.
+/// Downloads missing covers and lyrics, one object at a time, so the list can show every
+/// song's own artwork without playing it first. Audio is never fetched here.
 ///
-/// The text is a few KB a song, so covering a whole library costs less than one cover image.
-/// A failure is reported per song so a manifest entry pointing at a missing object cannot
-/// keep a prefetch round retrying forever.
-pub fn prefetch_lyrics(job: PrefetchJob) -> Result<Prefetched, String> {
+/// A missing object is reported per asset so a manifest entry pointing at an object the
+/// bucket does not have cannot keep a prefetch round retrying forever.
+pub fn prefetch_assets(job: PrefetchJob) -> Result<Prefetched, String> {
     let settings = normalize(job.settings)?;
     let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
     let mut fetched = 0;
-    let mut failed = Vec::new();
+    let mut failed_covers = Vec::new();
+    let mut failed_lyrics = Vec::new();
     for song in &job.songs {
-        if !song.has_lyrics() {
-            continue;
-        }
-        let path = song.lyrics_path_in(&job.cache_root);
-        if path.is_file() {
-            continue;
-        }
-        match client.get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES) {
-            Ok(Some(bytes)) => {
-                let dir = song.dir_in(&job.cache_root);
-                std::fs::create_dir_all(&dir)
-                    .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
-                cache::write_atomic(&path, &bytes)?;
-                fetched += 1;
+        let dir = song.dir_in(&job.cache_root);
+        if song.has_cover() && !job.skip_covers.contains(&song.id) {
+            if let Some(path) = song.cover_path_in(&job.cache_root) {
+                if !path.is_file() {
+                    match client.get_object(
+                        &song.cover_key().expect("cover_ext was present"),
+                        cache::MAX_COVER_BYTES,
+                    ) {
+                        Ok(Some(bytes)) => {
+                            std::fs::create_dir_all(&dir)
+                                .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
+                            cache::write_atomic(&path, &bytes)?;
+                            fetched += 1;
+                        }
+                        Ok(None) => failed_covers.push(song.id.clone()),
+                        // A network or credential failure is not this song's fault: end the
+                        // round and leave the rest for the next one.
+                        Err(error) => return Err(err(error)),
+                    }
+                }
             }
-            Ok(None) => failed.push(song.id.clone()),
-            // A network or credential failure is not this song's fault: end the round and
-            // leave the rest for the next one.
-            Err(error) => return Err(err(error)),
+        }
+        if song.has_lyrics() && !job.skip_lyrics.contains(&song.id) {
+            let path = song.lyrics_path_in(&job.cache_root);
+            if !path.is_file() {
+                match client.get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES) {
+                    Ok(Some(bytes)) => {
+                        std::fs::create_dir_all(&dir)
+                            .map_err(|e| crate::tf!("error.create_dir", &[("error", &e)]))?;
+                        cache::write_atomic(&path, &bytes)?;
+                        fetched += 1;
+                    }
+                    Ok(None) => failed_lyrics.push(song.id.clone()),
+                    Err(error) => return Err(err(error)),
+                }
+            }
         }
     }
-    Ok(Prefetched { fetched, failed })
+    Ok(Prefetched {
+        fetched,
+        failed_covers,
+        failed_lyrics,
+    })
 }
 
 /// Adds a manifest entry for every song object in the bucket that the manifest lost. The
@@ -1346,6 +1374,84 @@ mod tests {
         );
         assert_eq!(lost.title, "lost", "the id is the only name a bucket has");
         assert_eq!(remote_library(&shim).songs.len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A prefetch round pulls a missing cover and its lyrics (never the audio), and reports a
+    /// missing object per asset so a later round can skip it.
+    #[test]
+    fn prefetch_downloads_missing_covers_and_lyrics_without_audio() {
+        let shim = Shim::start();
+        let song = Song {
+            id: "tone".into(),
+            title: "Tone".into(),
+            artist: "Test".into(),
+            duration_ms: 500,
+            audio_ext: "wav".into(),
+            cover_ext: Some("png".into()),
+            lyrics_lines: 1,
+            assets_rev: 7,
+            ..Song::default()
+        };
+        let gone = Song {
+            id: "gone".into(),
+            title: "Gone".into(),
+            audio_ext: "wav".into(),
+            cover_ext: Some("png".into()),
+            lyrics_lines: 1,
+            assets_rev: 7,
+            ..Song::default()
+        };
+        shim.put("music/songs/tone/audio.wav", b"audio");
+        shim.put("music/songs/tone/cover.png", b"cover");
+        shim.put("music/songs/tone/lyrics.lrc", b"[00:01.00]one");
+        let dir = std::env::temp_dir().join(format!(
+            "music-prefetch-{}-{}",
+            std::process::id(),
+            crate::model::now_ms()
+        ));
+        let cache_root = dir.join("cache");
+        let settings = Settings {
+            account: shim.addr.clone(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            ..Default::default()
+        };
+
+        let fetched = prefetch_assets(PrefetchJob {
+            songs: vec![song.clone(), gone.clone()],
+            settings: settings.clone(),
+            cache_root: cache_root.clone(),
+            skip_covers: Default::default(),
+            skip_lyrics: Default::default(),
+        })
+        .unwrap();
+
+        assert_eq!(fetched.fetched, 2, "the cover and the lyrics came home");
+        assert_eq!(fetched.failed_covers, vec!["gone".to_string()]);
+        assert_eq!(fetched.failed_lyrics, vec!["gone".to_string()]);
+        assert_eq!(
+            std::fs::read(song.cover_path_in(&cache_root).unwrap()).unwrap(),
+            b"cover"
+        );
+        assert_eq!(
+            std::fs::read(song.lyrics_path_in(&cache_root)).unwrap(),
+            b"[00:01.00]one"
+        );
+        assert_eq!(shim.audio_gets(), 0, "prefetch must not download audio");
+
+        // A later round skips the objects the bucket already answered missing for.
+        let before = shim.gets.lock().unwrap().len();
+        let skipped = prefetch_assets(PrefetchJob {
+            songs: vec![gone],
+            settings,
+            cache_root,
+            skip_covers: ["gone".to_string()].into_iter().collect(),
+            skip_lyrics: ["gone".to_string()].into_iter().collect(),
+        })
+        .unwrap();
+        assert_eq!(skipped.fetched, 0);
+        assert_eq!(shim.gets.lock().unwrap().len(), before);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -34,6 +34,13 @@ file can be moved anywhere.
 `scripts\android-emulator.cmd` (and `.ps1`) starts or reuses an emulator, builds the APK without
 Gradle and installs it; `-NoBuild`, `-NoStart`, `-Release`, `--abi arm64-v8a` and `--build-only`
 mirror the wallet/market launchers. `MUSIC_ANDROID_DRY_RUN=1` prints the resolved plan only.
+`scripts/install-ios.command` builds `aarch64-apple-ios`, assembles `dist/ios/Music.app`, signs
+it and installs + launches it on the paired iPhone (iOS bundle `com.xduncle.music`; Android
+keeps `dev.music.app`; Team `359Z5X8WKY`); `--debug`, `--simulator`, `--build-only`,
+`--no-launch` and `--device <UDID>` mirror the diary script. The free personal-team profile lasts 7 days: when `target/ios-sign/profile.mobileprovision`
+is missing, expired or for another bundle id, the script asks Xcode (`ios/Provision.xcodeproj`,
+`-allowProvisioningUpdates`) to mint a fresh one before signing. Running it weekly renews and
+reinstalls in one step.
 
 ## Shape
 
@@ -52,6 +59,9 @@ src/ui/           music list, detail/player, add, settings, shared widgets
 src/scenes.rs     headless fixtures
 src/tests/        Runtime interaction tests
 android/          AndroidManifest.xml, res/ (adaptive launcher icon) and MusicActivity.kt
+ios/              Info.plist (scene lifecycle, portrait, ProMotion), AppIcon.appiconset, privacy
+                  manifest, and the Provision.xcodeproj stub for automatic profile renewal
+scripts/install-ios.command  build + sign + install on the iPhone (standalone Rune iOS host)
 src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the JavaVM and the
                   Application the Keystore needs, then hands both to Rune's host
 ```
@@ -69,6 +79,12 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   the disc giving way to `RECORD_MIN_H` allows), so a tall desktop window shows more of the song
   and a short one gives rows back instead of squeezing the disc away. The status line sits inside
   the middle gap, so it never shifts the rhythm.
+- **Pinned footers leave room for the bottom safe area.** The song page's transport (shared with
+  the full lyrics page), the add-music footer, the edit-song footer and the edit-lyrics footer pad
+  their content by `metrics::GAP + cx.safe_area()[2]` while their surfaces still reach the window's
+  bottom edge.
+  `detail::controls_h` includes the inset so the song page's rhythm plan and the level card use
+  the taller bar; the bottom navigation and the other pages are unchanged.
 - **Two tabs only.** Bottom navigation has exactly `音乐` and `设置`. Add/search live in the music
   header; the detail page owns its playback bar and has no bottom nav.
 - **Coming back to the list lands on the song playing now.** Every page switch goes through
@@ -108,19 +124,18 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   it is a button) closes it at once with `dismiss_notice`. `conn` keeps the failure for the
   settings card either way.
 - **The list owns the page while it scrolls.** The music bar is one block: the page's 12 pt
-  rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). The page body has
-  no top inset of its own, so the first row starts right below the bar and, when the list is
-  scrolled, its rows run under the bar's bottom edge instead of into the buttons. The bar and
-  the mini player are the list's collapsible chrome, driven from the body's `on_scroll_offset`
-  through two `Live` heights and a shared opacity (springs, no view run): moving on down the
-  list tucks both away, and pulling back up, or reaching the top, brings them home. Search and
-  reorder modes keep the bar, a programmatic landing (the playing row centred on arrival) never
-  moves them, and every page switch arrives with the bars out. The mini player floats above the
-  list (`.absolute(0, -MINI_H)` in the footer) and the body carries its height as bottom
-  padding, so tucking it away reveals rows instead of resizing the viewport; a bar collapsing
-  at the end of the list clamps the offset backwards under the reader's finger, and
-  `MusicChrome::follow` ignores that clamp instead of flicking the bar back in. Tapping the
-  music tab with the list already up glides the list back to its first row (`State::go_music`).
+  rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). It stays fixed
+  at the top with its page-coloured block above the body, so rows scroll beneath the bar
+  instead of moving into the top band. The mini player is the list's collapsible chrome,
+  driven from the body's `on_scroll_offset` through a `Live` height and shared opacity
+  (springs, no view run): moving on down the list tucks it away, and pulling back up, or
+  reaching the top, brings it home. Search and reorder modes leave it be, a programmatic
+  landing (the playing row centred on arrival) never moves it, and every page switch arrives
+  with it out. The mini player floats above the list (`.absolute(0, -MINI_H)` in the footer)
+  and the body carries its height as bottom padding, so tucking it away reveals rows instead of
+  resizing the viewport. Settings has no fixed bar and scrolls through the phone's top band
+  under a transparent fade (`screen_under_status` + `status_body`). Tapping the music tab
+  with the list already up glides the list back to its first row (`State::go_music`).
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
   that returns to the list (a downward swipe anywhere on the page does the same, while the
   progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
@@ -170,14 +185,17 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   Media never goes in JSON. If scale ever demands it, add SQLite with a migration plan first.
 - **Download on play, cache forever.** Audio, cover and lyrics must exist locally before
   playback; upload writes the cache after the remote manifest succeeds. A manifest refresh reads
-  only `library.json` — never bulk-download assets. A song that is not cached downloads when it is
-  opened for playback (`load_song`) and stays cached afterwards.
-- **The list draws the song's own cover once this device has it.** `poll` decodes the cached
-  covers in small batches into `cover_thumbs` (a few a frame, content-addressed), so `view` never
-  reads or decodes a file; until a thumbnail lands, and for a song whose cover was never
-  downloaded, the row keeps the generated tile. The thumbnail is keyed by `assets_rev`, so a new
-  cover with the same file name is decoded from its new bytes, and a finished edit adopts the
-  cover into the song page at once instead of showing the old label until a relaunch.
+  only `library.json` — never bulk-download assets inside the refresh itself. A song's audio is
+  what downloads when it is opened for playback (`load_song`) and stays cached afterwards;
+  missing covers and lyrics ride the prefetch round beside it, never the audio.
+- **The list draws the song's own cover once this device has it.** The prefetch round pulls
+  missing covers from R2 so a synced list fills with real artwork without anyone playing each
+  song first. `poll` decodes the cached covers in small batches into `cover_thumbs` (a few a
+  frame, content-addressed), so `view` never reads or decodes a file; until a thumbnail lands,
+  and for a song whose cover is not in the bucket, the row keeps the generated tile. The
+  thumbnail is keyed by `assets_rev`, so a new cover with the same file name is decoded from its
+  new bytes; a finished edit or a prefetch round that brings the current song's cover home
+  adopts it into the song page at once instead of showing the old label until a relaunch.
 - **R2 is remote truth, and the bucket is the app's, not a setting.** `settings::BUCKET` is
   `music` — a constant, never a field on the page: the settings form asks for the account and its
   API token only. `library.json` carries `"app": "rune-music"`, and that marker stays
@@ -216,11 +234,13 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   hit always lands on the text's own bytes (a capital `İ` folds to two code points). Highlights
   only paint: they never reshape the text, so a title still truncates where it did, and every mark
   is keyed `song/<id>/hit/<field>/<n>` for tests to read its geometry.
-- **Lyrics prefetch covers the library, not the played songs.** After a successful refresh, a
-  `prefetch_lyrics` round pulls up to 64 missing `.lrc` objects (text only, never audio or cover) and
-  reports the ids whose object is gone from R2 so they are not asked for again. Other rounds only
-  follow a round that brought something home: a library whose lyrics are really missing must not
-  spin.
+- **Cover and lyrics prefetch cover the library, not the played songs.** After a successful
+  refresh, a `prefetch_assets` round pulls up to 64 missing cover images and `.lrc` objects (never
+  audio) so the list shows each song's artwork without playing it, and reports missing covers and
+  lyrics separately so an entry whose object is gone from R2 is not asked for again. Other rounds
+  only follow a round that brought something home: a library whose objects are really missing
+  must not spin. A finished round rescans the cache so the list's thumbnails and an open song
+  page's label refresh at once.
 - **Reorder mode leaves the bar alone, through the kit's sortable list.** The header's sort
   button (`music/reorder`) turns the music list into a `rune_kit::SortableList`; the bar keeps
   its add and search buttons exactly where they were and only the sort button lights up as
@@ -303,3 +323,13 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
 - Progress and lyric highlighting poll at 10 Hz only while playing; idle is zero work.
 - Lyrics are LRC: multiple `[mm:ss.xx]` stamps per line, `[offset:]` honoured; plain text remains
   untimed and is shown without a highlight.
+
+## Framework notes
+
+- **`rune-kit` gates sortable behind a feature now.** `SortableState` and the
+  `Sortable*` list types are `rune_kit_core::sortable` re-exports behind `sortable`, and
+  `rune-kit`'s default features are only `syntax`/`studio` — the dependency carries
+  `features = ["sortable"]`.
+- **`El::key` takes `IntoMemoKey`, not `Into<String>`.** A helper with an
+  `impl Into<String>` key parameter must bind `let key: String = key.into();` before
+  `.key(key)`. Verified at upstream `65c9bae`.

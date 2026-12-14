@@ -28,11 +28,24 @@ pub const DEFAULT_NAV_H: i32 = 65;
 /// content. The platform safe area is deliberately not added on top: this value is the one
 /// and only control, so what the slider says is exactly where the content starts.
 ///
-/// `None` means "use the form factor's default": 20 pt on a phone, 0 on a desktop window or
-/// a tablet. Touching the slider stores an explicit value and stops following the form factor.
+/// `None` means "use the platform's default": 20 pt on an Android phone, 50 pt on an iPhone
+/// (its status bar and Dynamic Island need the extra room), 0 on a desktop window or a tablet.
+/// Touching the slider stores an explicit value and stops following the form factor.
 pub const TOP_PAD_MIN: i32 = 0;
 pub const TOP_PAD_MAX: i32 = 200;
 pub const DEFAULT_TOP_PAD_PHONE: i32 = 20;
+pub const DEFAULT_TOP_PAD_IOS: i32 = 50;
+
+/// The top distance a device starts with before the slider is touched.
+pub fn default_top_pad(phone: bool, ios: bool) -> i32 {
+    if !phone {
+        0
+    } else if ios {
+        DEFAULT_TOP_PAD_IOS
+    } else {
+        DEFAULT_TOP_PAD_PHONE
+    }
+}
 /// Vertical shift of the bottom bar's icons; positive moves them down.
 pub const NAV_CONTENT_Y_MIN: i32 = -16;
 pub const NAV_CONTENT_Y_MAX: i32 = 16;
