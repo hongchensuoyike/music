@@ -1598,6 +1598,33 @@ fn repeat_mode_cycles_from_the_transport_and_persists() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// iOS parks the player when another app takes the audio session; when the reader comes back,
+/// the transport must show the play button rather than the pause it left behind.
+#[test]
+fn a_system_interruption_reaches_the_transport_as_paused() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    r.state.player.as_ref().expect("a player").play();
+    r.state.playing = true;
+    r.frame(1.0 / 60.0);
+    let label = |r: &Runtime<State>| {
+        r.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("song/play"))
+            .and_then(|e| e.label)
+    };
+    assert_eq!(label(&r).as_deref(), Some("暂停"));
+
+    // The audio sink parked the output (the app never called pause); the next poll adopts the
+    // player's state, so the button flips to play.
+    r.state.player.as_ref().expect("a player").pause();
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(!r.state.playing);
+    assert_eq!(label(&r).as_deref(), Some("播放"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn sleep_timer_sheet_arms_and_the_pill_counts_down() {
     let (state, dir) = fixture();
