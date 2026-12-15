@@ -103,12 +103,13 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         .child(lyric_preview(s, t, plan.rows))
         .child(spacer(plan.gap));
 
-    // A pull down folds the page into the list and a pull right leaves it the way its back
-    // arrow does. A child that drags for itself (the progress bar) keeps its gesture. A drag
-    // that lands on plain page (the record, the lyrics) is claimed here, so both directions
-    // are answered in this handler; one that starts on a control is caught by the
-    // `swipe_back` layer around the page.
-    swipe_back(
+    // A pull down folds the page into the list, a pull right leaves it the way its back
+    // arrow does, and a pull left opens the full lyrics page the way the preview does. A child
+    // that drags for itself (the progress bar) keeps its gesture. A drag that lands on plain
+    // page (the record, the lyrics) is claimed here, so all three directions are answered in
+    // this handler; one that starts on a control is caught by the `swipe_back` layer around
+    // the page.
+    swipe_back_or_forward(
         screen(
             s,
             "detail",
@@ -138,8 +139,11 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             if swiped_back(d) || down {
                 s.back();
                 tx.instant();
+            } else if swiped_back_left(d) {
+                s.open_lyrics(Screen::Song, tx);
             }
         }),
+        |s, tx| s.open_lyrics(Screen::Song, tx),
     )
 }
 

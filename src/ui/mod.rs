@@ -70,18 +70,41 @@ pub fn screen(
 /// also run clearly right — further than it travelled vertically — so a short drag that
 /// wobbles on a control never leaves the page.
 pub fn swipe_back(root: El) -> El {
-    swipe_back_when(root, swiped_back)
+    swipe_back_when(root, |s, _tx, d| {
+        if swiped_back(d) {
+            s.back();
+        }
+    })
 }
 
 /// The lyrics page also leaves on a right-to-left pull: it has no horizontal gesture of its
 /// own, so both sideways swipes are the same trip as its back arrow.
 pub fn swipe_back_both_ways(root: El) -> El {
-    swipe_back_when(root, |d| swiped_back(d) || swiped_back_left(d))
+    swipe_back_when(root, |s, _tx, d| {
+        if swiped_back(d) || swiped_back_left(d) {
+            s.back();
+        }
+    })
 }
 
-fn swipe_back_when<F>(root: El, leave: F) -> El
+/// A right-to-left pull on a page opens the page after it, the way the song page opens the
+/// full lyrics; a left-to-right pull still leaves through the page's back trip.
+pub fn swipe_back_or_forward<F>(root: El, forward: F) -> El
 where
-    F: Fn(&Drag) -> bool + 'static,
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    swipe_back_when(root, move |s, tx, d| {
+        if swiped_back(d) {
+            s.back();
+        } else if swiped_back_left(d) {
+            forward(s, tx);
+        }
+    })
+}
+
+fn swipe_back_when<F>(root: El, act: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx, &Drag) + 'static,
 {
     col()
         .key("swipe/back")
@@ -89,11 +112,7 @@ where
         .grow(1.0)
         .min_h(0.0)
         .claims_drag_axis(true)
-        .on_drag(move |s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
-            if leave(d) {
-                s.back();
-            }
-        })
+        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut rune::Tx| act(s, tx, d))
         .child(root)
 }
 

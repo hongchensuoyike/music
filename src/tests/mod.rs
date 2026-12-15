@@ -1263,6 +1263,106 @@ fn swipe_left(r: &mut Runtime<State>, at: (f32, f32)) {
 }
 
 #[test]
+fn swiping_left_on_the_song_page_opens_the_lyrics_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    assert!(r.find("screen/detail").is_some());
+
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    swipe_left(&mut r, (x + w / 2.0, y + h / 2.0));
+
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "a right-to-left swipe opens the lyrics page"
+    );
+    assert!(r.find("screen/detail").is_none());
+    tap(&mut r, "lyrics/back");
+    assert!(
+        r.find("screen/detail").is_some(),
+        "the lyrics back arrow returns to the song page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn swiping_left_from_a_control_on_the_song_page_opens_the_lyrics_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [x, y, w, h] = r.presented("song/play").unwrap().0;
+    swipe_left(&mut r, (x + w / 2.0, y + h / 2.0));
+
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "a right-to-left swipe that starts on a control opens the lyrics page"
+    );
+    assert!(
+        !r.state.playing,
+        "the drag opened the lyrics instead of pressing the control"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_short_left_pull_does_not_open_the_lyrics_page() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+
+    let [x, y, w, h] = r.presented("song/record").unwrap().0;
+    let (px, py) = (x + w / 2.0, y + h / 2.0);
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px - 40.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px - 40.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a pull short of the swipe threshold keeps the song page"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_left_on_the_progress_bar_seeks_without_opening_lyrics() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(playable(state));
+    let [x, y, w, h] = r.presented("song/progress").unwrap().0;
+    let mid = y + h / 2.0;
+
+    r.pointer_move(x + w * 0.8, mid);
+    r.pointer_down(x + w * 0.8, mid);
+    r.frame(1.0 / 60.0);
+    r.pointer_move(x + w * 0.4, mid);
+    r.frame(1.0 / 60.0);
+    r.pointer_up(x + w * 0.4, mid);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "the progress bar keeps a drag that starts on it"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+    assert!(
+        r.state.position_ms < 30_000,
+        "the leftward drag seeks to the finger (position {} ms)",
+        r.state.position_ms
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn swiping_left_on_the_lyrics_page_returns_to_the_song_page() {
     let (mut state, dir) = fixture();
     state.lyrics = model::lyrics::parse(&long_lyrics(40));

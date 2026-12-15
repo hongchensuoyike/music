@@ -137,8 +137,9 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   under a transparent fade (`screen_under_status` + `status_body`). Tapping the music tab
   with the list already up glides the list back to its first row (`State::go_music`).
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
-  that returns to the list (a downward swipe anywhere on the page does the same, while the
-  progress bar keeps its own drag). The record player shows the cover inside a drawn vinyl
+  that returns to the list (a downward swipe or a rightward swipe anywhere on the page does the
+  same, while a right-to-left swipe opens the full lyrics page and the progress bar keeps its
+  own drag). The record player shows the cover inside a drawn vinyl
   disc — the label is the disc's innermost circle, the cover clipped round at that groove's
   diameter (a square's short side spans the circle; never a stamp floating in the middle), and
   the drawn cassette label takes the same circle. The tonearm is a cue arm: a chrome bearing
