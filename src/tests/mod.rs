@@ -1625,6 +1625,51 @@ fn a_system_interruption_reaches_the_transport_as_paused() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// When the system takes the audio away while the app is asleep, the player keeps reporting
+/// `Playing` but the heard position stops moving. Returning to the app must show the paused
+/// transport instead of a pause button that cannot pause anything.
+#[test]
+fn a_frozen_playback_position_shows_the_paused_transport() {
+    let (state, dir) = fixture();
+    let mut r = rt(playable(state));
+    let player = r.state.player.clone().expect("a player");
+    player.play();
+    r.state.playing = true;
+    let mut tx = rune::Tx::default();
+    // The first playing poll anchors the watch; across the next nine seconds the position
+    // does not move because no audio was pulled.
+    r.state.poll(1.0, &mut tx);
+    r.state.poll(10.0, &mut tx);
+    assert!(
+        !r.state.playing,
+        "a frozen position across the sleep is not playback"
+    );
+    assert!(!player.is_playing(), "the stale player is parked too");
+
+    let label = |r: &Runtime<State>| {
+        r.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("song/play"))
+            .and_then(|e| e.label)
+    };
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert_eq!(label(&r).as_deref(), Some("播放"));
+
+    // Tapping play re-anchors the watch; the next polls are close together, as they are in
+    // a running app, and healthy playback is not mistaken for a stall.
+    tap(&mut r, "song/play");
+    assert!(r.state.playing);
+    let now = r.state.clock;
+    r.state.poll(now + 0.1, &mut tx);
+    r.state.poll(now + 0.2, &mut tx);
+    assert!(
+        r.state.playing,
+        "a fresh baseline keeps healthy playback playing"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn sleep_timer_sheet_arms_and_the_pill_counts_down() {
     let (state, dir) = fixture();

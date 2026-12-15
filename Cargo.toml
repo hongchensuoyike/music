@@ -38,6 +38,14 @@ android-native-keyring-store = "1"
 jni = "0.21"
 ndk-context = "0.1"
 
+# iOS takes the audio session away from the app when another app, a call or Siri claims it.
+# Rune's player keeps reporting `is_playing()` from its own phase, so the app watches
+# `AVAudioSession` itself (src/ios_audio.rs) and reconciles the transport state in `poll`.
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["std", "NSObject", "NSString", "NSDictionary", "NSError"] }
+
 [dev-dependencies]
 rune-media = { path = "../rune/crates/rune-media" }
 
