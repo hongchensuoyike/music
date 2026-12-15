@@ -1,7 +1,7 @@
 use super::*;
 use rune::tok::motion;
 use rune::{col, el, row, text, Align, Tx};
-use rune_kit::{Kit, Loader, SegmentedControl, Slider, TextInput};
+use rune_kit::{Kit, Loader, SegmentedControl, TextInput};
 
 use crate::cache;
 use crate::model::{settings as prefs, ConnState, State, SyncState};
@@ -365,7 +365,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
 #[allow(clippy::too_many_arguments)] // label, range, getter and setter for one row
 fn px_row<G, F>(
     t: &AppTheme,
-    k: &Kit,
+    _k: &Kit,
     key: &str,
     label: &str,
     value: i32,
@@ -410,21 +410,7 @@ where
                         dec(s, next);
                     },
                 ))
-                .child(
-                    col().grow(1.0).min_w(0.0).child(
-                        Slider::new(format!("{key}/slider"), value as f32)
-                            .range(min as f32..=max as f32)
-                            .step(1.0)
-                            .label(label.to_string())
-                            .hide_label()
-                            .value_text(format!("{value} pt"))
-                            .fill()
-                            .on_change(move |s: &mut State, next, _done| {
-                                change(s, (next.round() as i32).clamp(min, max));
-                            })
-                            .build(k),
-                    ),
-                )
+                .child(px_slider(t, key, label, value, min, max, get, change))
                 .child(step_button(
                     t,
                     format!("{key}/plus"),
@@ -443,6 +429,64 @@ where
                         .w(42.0)
                         .align(Align::End),
                 ),
+        )
+}
+
+/// The slider inside a layout row. It deliberately does not use the kit slider: that one
+/// jumps to the first touch, and a vertical swipe that starts on it must scroll the settings
+/// page instead of setting a value. This track only follows a horizontal drag (after the touch
+/// slop; `touch_drag_axis` hands a vertical swipe to the page) and leaves the value exactly as
+/// it was until that drag starts.
+#[allow(clippy::too_many_arguments)] // label, range, getter and setter for one row
+fn px_slider<G, F>(
+    t: &AppTheme,
+    key: &str,
+    label: &str,
+    value: i32,
+    min: i32,
+    max: i32,
+    get: G,
+    set: F,
+) -> El
+where
+    G: Fn(&State) -> i32 + Copy + 'static,
+    F: Fn(&mut State, i32) + Clone + 'static,
+{
+    let frac = ((value.clamp(min, max) - min) as f32 / (max - min).max(1) as f32).clamp(0.0, 1.0);
+    let change = set;
+    row()
+        .key(format!("{key}/slider"))
+        .role("slider")
+        .label(label.to_string())
+        .range_value(f64::from(value), f64::from(min), f64::from(max))
+        .h(36.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .center_y()
+        .touch_drag_axis(true)
+        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            if d.phase != Phase::Move || d.w <= 0.0 {
+                return;
+            }
+            let fraction = (d.x / d.w).clamp(0.0, 1.0);
+            let next = (min as f32 + fraction * (max - min) as f32).round() as i32;
+            let next = next.clamp(min, max);
+            if get(s) != next {
+                change(s, next);
+                tx.instant();
+            }
+        })
+        .child(
+            row().w_full().h(4.0).radius(2.0).fill(t.line_strong).child(
+                row().h_full().radius(2.0).fill(t.brand).w_frac(frac).child(
+                    el().key(format!("{key}/slider/thumb"))
+                        .absolute(-5.0, -3.0)
+                        .size(10.0, 10.0)
+                        .radius(5.0)
+                        .fill(t.brand)
+                        .border(2.0, t.surface),
+                ),
+            ),
         )
 }
 

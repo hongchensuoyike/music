@@ -458,6 +458,7 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("error.no_remote_audio", ["The audio for this song is missing from R2", "R2 中找不到这首歌的音频文件"]),
     ("error.play", ["Could not play this song: {{error}}", "无法播放这首歌：{{error}}"]),
     ("error.audio_output", ["Could not open the audio output: {{error}}", "无法打开音频输出：{{error}}"]),
+    ("error.audio_lost", ["Audio output was lost", "音频输出已断开"]),
     ("error.file_too_large", ["The file is too large ({{size}} MB); the limit is {{max}} MB", "文件太大（{{size}} MB），上限是 {{max}} MB"]),
     ("error.read_file", ["Could not read the file: {{error}}", "无法读取文件：{{error}}"]),
     ("error.read_path", ["Could not read {{path}}: {{error}}", "无法读取 {{path}}：{{error}}"]),

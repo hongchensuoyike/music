@@ -7,6 +7,7 @@ mod cloud;
 mod i18n;
 mod ios_audio;
 mod model;
+mod now_playing;
 mod scenes;
 mod theme;
 mod ui;
@@ -133,7 +134,7 @@ fn app() -> App<State> {
         );
 
     let remote_handle = app.handle();
-    rune::set_remote_command_handler(Some(Box::new(move |command| {
+    crate::now_playing::set_remote_command_handler(Some(Box::new(move |command| {
         let handle = remote_handle.clone();
         handle.update(move |s, tx| s.handle_remote_command(command, tx));
     })));

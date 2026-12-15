@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use rune::{
-    AudioClipPlayer, AudioEvent, Image, ImageCache, Latest, Live, NowPlayingInfo, RemoteCommand,
-    TextEdit, Tx, Waker,
+    AudioClipPlayer, AudioEvent, AudioOutputState, Image, ImageCache, Latest, Live, TextEdit, Tx,
+    Waker,
 };
 
 use super::lyrics::{self, Lyrics};
@@ -19,6 +19,7 @@ use super::{
 };
 use crate::cache;
 use crate::cloud;
+use crate::now_playing::{NowPlayingInfo, RemoteCommand};
 use crate::vault;
 // The music page's collapsible mini player is laid out there, but the observer needs its full
 // height to bring it back after the user has tucked it away.
@@ -398,6 +399,9 @@ pub struct State {
     /// Guards the transport against a player whose audio the OS took away while it kept
     /// reporting `Playing` (an iOS audio-session interruption).
     playback_watch: PlaybackWatch,
+    /// Encoded cover bytes last handed to the system Now Playing surface, keyed by song id and
+    /// assets revision: seeking and pausing must not read the cover file again.
+    now_playing_art: Option<(String, std::sync::Arc<[u8]>)>,
     pub lyrics: Lyrics,
     pub lyric_index: Option<usize>,
     /// After the user scrolls the lyrics, playback stops re-centring them for
@@ -601,6 +605,7 @@ impl State {
             duration_ms: 0,
             playing: false,
             playback_watch: PlaybackWatch::default(),
+            now_playing_art: None,
             lyrics: Lyrics::default(),
             lyric_index: None,
             lyric_hold_until: 0.0,
@@ -1073,20 +1078,31 @@ impl State {
 
     /// Publishes the song and transport state to the system Now Playing surface. Called when a
     /// song opens, playback starts, pauses, seeks, or advances, never per animation frame.
-    pub fn publish_now_playing(&self) {
+    pub fn publish_now_playing(&mut self) {
         let active = self.player.is_some() || self.audio_loading;
-        let Some(song) = self.current_song().filter(|_| active) else {
-            rune::set_now_playing(None);
+        let Some(song) = self.current_song().filter(|_| active).cloned() else {
+            self.now_playing_art = None;
+            crate::now_playing::set_now_playing(None);
             return;
         };
-        let artwork = song
-            .cover_path_in(&self.cache_root)
-            .and_then(|path| std::fs::read(path).ok())
-            .map(std::sync::Arc::<[u8]>::from);
-        rune::set_now_playing(Some(&NowPlayingInfo {
-            title: song.title.clone(),
-            artist: song.artist.clone(),
-            album: song.album.clone(),
+        // A drag paints and publishes many times per second; the cover bytes are read once per
+        // song/revision and reused, never from the frame loop.
+        let key = format!("{}:{}", song.id, song.assets_rev);
+        let artwork = match &self.now_playing_art {
+            Some((cached, bytes)) if cached == &key => Some(bytes.clone()),
+            _ => {
+                let bytes = song
+                    .cover_path_in(&self.cache_root)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .map(std::sync::Arc::<[u8]>::from);
+                self.now_playing_art = bytes.as_ref().map(|bytes| (key, bytes.clone()));
+                bytes
+            }
+        };
+        crate::now_playing::set_now_playing(Some(&NowPlayingInfo {
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
             duration_ms: self.duration_ms.max(song.duration_ms),
             elapsed_ms: self.position_ms,
             playing: self.playing && self.player.is_some(),
@@ -1541,15 +1557,19 @@ impl State {
     }
 
     pub fn stop_audio(&mut self) {
+        // A decode/download still in flight must not bring a player back after the user stopped
+        // it (or after the cache was cleared).
+        self.load_latest.cancel();
         if let Some(player) = &self.player {
             player.stop();
         }
         self.player = None;
         self.playing = false;
         self.playback_watch.reset();
+        self.now_playing_art = None;
         self.audio_loading = false;
         self.cover_image = None;
-        rune::set_now_playing(None);
+        crate::now_playing::set_now_playing(None);
     }
 
     pub fn save_and_connect(&mut self, tx: &mut Tx) {
@@ -2337,15 +2357,38 @@ impl State {
             tx.instant();
         }
 
+        // Drain player events on every poll, not only while the transport is playing: an
+        // `Ended` event left over from a pass that already finished must not advance a song the
+        // user has just restarted.
+        let events = self
+            .player
+            .as_ref()
+            .map(|player| player.take_events())
+            .unwrap_or_default();
+        let ended = self.playing
+            && events
+                .iter()
+                .any(|event| matches!(event, AudioEvent::Ended));
+
+        // The output is terminal once the framework loses the device. Drop the dead player and
+        // say why; the next play opens the song again and builds a fresh output.
+        let lost = self
+            .player
+            .as_ref()
+            .is_some_and(|player| matches!(player.state(), AudioOutputState::DeviceLost(_)));
+        if lost {
+            self.stop_audio();
+            let message: String = crate::t!("error.audio_lost").into();
+            self.audio_error = Some(message.clone());
+            self.toast = Some(message);
+            self.toast_until = clock + 4.0;
+            changed = true;
+        }
+
         if self.playing {
-            let mut ended = false;
             let mut snapshot: Option<u64> = None;
             let mut still = false;
             if let Some(player) = &self.player {
-                ended = player
-                    .take_events()
-                    .iter()
-                    .any(|event| matches!(event, AudioEvent::Ended));
                 // The clip position, not position().duration(): that is time heard since open,
                 // so it ignores a seek and every lyric after one would be wrong.
                 let rate = u64::from(player.sample_rate().max(1));
