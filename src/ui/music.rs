@@ -1,5 +1,8 @@
 use super::*;
-use rune::{col, el, row, text, Drag, GrowthSpec, Phase, Spring, TextEdit, Transition, Tx};
+use rune::{
+    col, el, row, text, ArenaOutput, Drag, GesturePhase, GrowthSpec, PanRecognizer, Phase,
+    RecognizerOutput, Spring, TextEdit, Transition, Tx,
+};
 use rune_kit::{
     watch_scroll_viewport, Kit, SortableItem, SortableKeyboardMode, SortableLabel, SortableList,
     SortableMove, TextInput,
@@ -344,19 +347,42 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     } else {
         page
     };
-    let list = screen(s, "music", Some(header), page, Some(footer));
     // With a song in hand either sideways pull across the list opens its page, the same trip
-    // as the mini player's tap; with nothing loaded there is nowhere to go, so the pull stays
-    // an ordinary drag. The bar keeps its own right-to-left gesture (it claims the axis first,
-    // inside this layer), and reorder mode leaves every row's drag to the sortable list.
-    col()
-        .key("music/swipe")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .claims_drag_axis(true)
-        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            if s.reorder || !(swiped_back(d) || swiped_back_left(d)) {
+    // as the mini player's tap; with nothing loaded the pull is still swallowed so a sideways
+    // drag never lands as a tap on the row under it. The bar keeps its own right-to-left
+    // gesture, and reorder mode leaves every row's drag to the sortable list. The pull rides
+    // the gesture arena instead of claiming the drag axis: a finger that starts a vertical
+    // scroll slightly sideways keeps scrolling instead of being handed to a dead horizontal drag.
+    let sideways = !s.reorder;
+    let page = if sideways { list_swipe(page) } else { page };
+    let footer = if sideways { list_swipe(footer) } else { footer };
+    screen(s, "music", Some(header), page, Some(footer))
+}
+
+/// Lets either sideways pull across the list open the song in hand once the finger has really
+/// travelled sideways. The arena runs alongside the scroll viewport's own pan: vertical motion
+/// scrolls from the first few points even if the thumb drifts sideways on the way, and the
+/// horizontal recognizer only takes over after the pull clears `SWIPE_SIDE_PT` sideways.
+fn list_swipe(root: El) -> El {
+    root.on_gesture_arena(
+        |arena| {
+            arena.add(PanRecognizer::horizontal().with_slop(SWIPE_SIDE_PT));
+        },
+        |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
+            let RecognizerOutput::Pan {
+                phase: GesturePhase::Ended,
+                cancelled: false,
+                total_dx,
+                total_dy,
+                ..
+            } = out.output
+            else {
+                return;
+            };
+            // The recognizer subtracted its slop from X on activation; add it back so the
+            // dominance check matches the pull the finger actually made.
+            let dx = total_dx.abs() + SWIPE_SIDE_PT;
+            if dx <= total_dy.abs() * 1.2 {
                 return;
             }
             let Some(id) = s
@@ -368,8 +394,8 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             };
             s.open_song(&id, tx);
             tx.instant();
-        })
-        .child(list)
+        },
+    )
 }
 
 /// A hash of the visible row ids in order, so the virtual list only re-keys when the list's

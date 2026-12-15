@@ -667,6 +667,31 @@ fn a_vertical_pull_or_short_sideways_pull_keeps_the_list_playing() {
         "the vertical pull pans the list ({before} -> {after})"
     );
 
+    // A left-thumb vertical pull starts slightly sideways before it climbs: the horizontal
+    // lead at the touch slop must not turn the scroll into a sideways drag (the list has to
+    // keep panning while the finger climbs).
+    let [x, y, w, h] = r.presented("song/track-02").unwrap().0;
+    let (px, py) = (x + w * 0.5, y + h * 0.5);
+    let before = r.presented("song/track-02").unwrap().0[1];
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 10.0, py - 4.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 4.0, py - 50.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 2.0, py - 130.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 2.0, py - 130.0, 0.08);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("screen/music").is_some());
+    assert!(r.find("screen/detail").is_none());
+    let after = r.presented("song/track-02").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "a slightly diagonal vertical pull still pans the list ({before} -> {after})"
+    );
+
     // Short sideways pull (under the 64 pt swipe threshold) does nothing.
     let [x, y, w, h] = r.presented(&row).unwrap().0;
     let (px, py) = (x + w * 0.5, y + h * 0.5);
