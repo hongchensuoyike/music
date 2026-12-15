@@ -24,8 +24,6 @@ const ARM_STYLUS: [f32; 2] = [0.732, 0.366];
 /// The label's circle as a fraction of the disc's width: the innermost groove is its edge, so
 /// a cover fills it exactly instead of floating as a stamp in the middle of the record.
 pub(crate) const LABEL_DIAMETER: f32 = 0.59;
-/// How far a finger (or the mouse) has to travel down the page before it collapses.
-const SWIPE_DOWN_PT: f32 = 88.0;
 /// The fewest lyric rows the preview keeps while the disc still fits at its largest: a short
 /// window shows a usable glimpse of the words instead of a single line.
 const PREVIEW_MIN_ROWS: usize = 5;
@@ -104,47 +102,47 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         .child(spacer(plan.gap));
 
     // A pull down folds the page into the list, a pull right leaves it the way its back
-    // arrow does, and a pull left opens the full lyrics page the way the preview does. A child
-    // that drags for itself (the progress bar) keeps its gesture. A drag that lands on plain
-    // page (the record, the lyrics) is claimed here, so all three directions are answered in
-    // this handler; one that starts on a control is caught by the `swipe_back` layer around
-    // the page.
-    swipe_back_or_forward(
-        screen(
-            s,
-            "detail",
-            Some(header_leading(
-                s,
-                t,
-                song.title.clone(),
-                Some(
-                    row()
-                        .gap(metrics::GAP)
-                        .center_y()
-                        .child(sleep_button(s, t))
-                        .child(edit_button(t))
-                        .child(trash),
-                ),
-                Some(back_button(t, |s| s.back())),
-            )),
-            page,
-            Some(controls(s, t, k, safe_bottom)),
-        )
-        .claims_drag_axis(false)
-        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            let down = matches!(d.phase, Phase::Up)
-                && !d.cancelled()
-                && d.dy >= SWIPE_DOWN_PT
-                && d.dy > d.dx.abs();
-            if swiped_back(d) || down {
-                s.back();
-                tx.instant();
-            } else if swiped_back_left(d) {
-                s.open_lyrics(Screen::Song, tx);
-            }
-        }),
-        |s, tx| s.open_lyrics(Screen::Song, tx),
+    // arrow does, and a pull left opens the full lyrics page the way the preview does. The
+    // page's regions run these through the gesture arena, so a pull that starts with a little
+    // sideways drift still answers in the direction it really travels; the progress bar sits
+    // outside them and keeps its own scrub drag.
+    let header = header_leading(
+        s,
+        t,
+        song.title.clone(),
+        Some(
+            row()
+                .gap(metrics::GAP)
+                .center_y()
+                .child(sleep_button(s, t))
+                .child(edit_button(t))
+                .child(trash),
+        ),
+        Some(back_button(t, |s| s.back())),
+    );
+    let header = page_swipes(header, true, song_swipe);
+    let page = page_swipes(page, true, song_swipe);
+    screen(
+        s,
+        "detail",
+        Some(header),
+        page,
+        Some(controls(s, t, k, safe_bottom, |transport| {
+            page_swipes(transport, true, song_swipe)
+        })),
     )
+}
+
+/// The song page's three pulls: down folds it into the list, right leaves the way the back
+/// arrow does, and left opens the full lyrics page the way the preview does.
+fn song_swipe(s: &mut State, tx: &mut Tx, way: PageSwipe) {
+    match way {
+        PageSwipe::Right | PageSwipe::Down => {
+            s.back();
+            tx.instant();
+        }
+        PageSwipe::Left => s.open_lyrics(Screen::Song, tx),
+    }
 }
 
 /// The header's pencil: opens the page that edits this song's text and cover.
@@ -984,7 +982,16 @@ pub(crate) fn controls_h(safe_bottom: f32) -> f32 {
     CONTROLS_H + safe_bottom
 }
 
-pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
+pub(crate) fn controls<D>(
+    s: &State,
+    t: &AppTheme,
+    k: &Kit,
+    safe_bottom: f32,
+    decorate_transport: D,
+) -> El
+where
+    D: FnOnce(El) -> El,
+{
     let duration = s.duration_ms.max(1) as f32;
     let fraction = (s.position_ms as f32 / duration).clamp(0.0, 1.0);
     let playing = s.playing && s.player.is_some();
@@ -1055,6 +1062,49 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El
         .on_press(|s: &mut State, tx: &mut Tx| s.toggle_play(tx))
         .child(play_child);
 
+    let transport = row()
+        .h(TRANSPORT_H)
+        .w_full()
+        .gap(metrics::GAP)
+        .center_y()
+        .child(volume_button(s, t))
+        .child(el().grow(1.0))
+        .child(
+            row()
+                .gap(metrics::GAP)
+                .center_y()
+                .child(
+                    row()
+                        .key("song/prev")
+                        .role("button")
+                        .label(crate::t!("detail.prev"))
+                        .focusable(true)
+                        .size(46.0, 46.0)
+                        .radius(23.0)
+                        .center()
+                        .fill(t.surface_2)
+                        .hover(t.line)
+                        .on_press(|s: &mut State, tx: &mut Tx| s.prev_song(tx))
+                        .child(icons::prev(18.0, t.text)),
+                )
+                .child(play)
+                .child(
+                    row()
+                        .key("song/next")
+                        .role("button")
+                        .label(crate::t!("detail.next"))
+                        .focusable(true)
+                        .size(46.0, 46.0)
+                        .radius(23.0)
+                        .center()
+                        .fill(t.surface_2)
+                        .hover(t.line)
+                        .on_press(|s: &mut State, tx: &mut Tx| s.next_song(tx))
+                        .child(icons::next(18.0, t.text)),
+                ),
+        )
+        .child(el().grow(1.0))
+        .child(repeat_button(s, t));
     col()
         .key("song/controls")
         .w_full()
@@ -1084,51 +1134,7 @@ pub(crate) fn controls(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El
                         .align(rune::Align::End),
                 ),
         )
-        .child(
-            row()
-                .h(TRANSPORT_H)
-                .w_full()
-                .gap(metrics::GAP)
-                .center_y()
-                .child(volume_button(s, t))
-                .child(el().grow(1.0))
-                .child(
-                    row()
-                        .gap(metrics::GAP)
-                        .center_y()
-                        .child(
-                            row()
-                                .key("song/prev")
-                                .role("button")
-                                .label(crate::t!("detail.prev"))
-                                .focusable(true)
-                                .size(46.0, 46.0)
-                                .radius(23.0)
-                                .center()
-                                .fill(t.surface_2)
-                                .hover(t.line)
-                                .on_press(|s: &mut State, tx: &mut Tx| s.prev_song(tx))
-                                .child(icons::prev(18.0, t.text)),
-                        )
-                        .child(play)
-                        .child(
-                            row()
-                                .key("song/next")
-                                .role("button")
-                                .label(crate::t!("detail.next"))
-                                .focusable(true)
-                                .size(46.0, 46.0)
-                                .radius(23.0)
-                                .center()
-                                .fill(t.surface_2)
-                                .hover(t.line)
-                                .on_press(|s: &mut State, tx: &mut Tx| s.next_song(tx))
-                                .child(icons::next(18.0, t.text)),
-                        ),
-                )
-                .child(el().grow(1.0))
-                .child(repeat_button(s, t)),
-        )
+        .child(decorate_transport(transport))
 }
 
 /// The speaker beside the transport: it opens the level popover, and its glyph says whether

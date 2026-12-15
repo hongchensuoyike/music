@@ -1305,6 +1305,37 @@ fn swiping_down_on_the_song_page_returns_to_the_list() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A downward pull that starts with a little sideways lead (a thumb rolling into the drag)
+/// still collapses the song page instead of being taken for a sideways pull.
+#[test]
+fn a_slightly_diagonal_downward_swipe_collapses_the_song_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/record").unwrap().0;
+    let px = x + w / 2.0;
+    let py = y + h / 2.0;
+
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 10.0, py + 4.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 4.0, py + 50.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 2.0, py + 130.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 2.0, py + 130.0, 0.08);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/music").is_some(),
+        "a slightly diagonal downward pull collapses the page"
+    );
+    assert!(r.find("screen/detail").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_lyrics_page_opens_centred_on_the_current_line() {
     let (mut state, dir) = fixture();
@@ -2872,6 +2903,44 @@ fn swiping_the_lyrics_with_a_finger_starts_the_hold() {
     assert_eq!(
         r.state.position_ms, 0,
         "a swipe must not seek to the line it started on"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A left thumb scrolling the lyrics page starts a little sideways before it climbs; that
+/// sideways lead must not stop the list from scrolling or close the page.
+#[test]
+fn a_slightly_diagonal_vertical_pull_scrolls_the_lyrics_page() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Lyrics;
+    state.playing = true;
+    state.duration_ms = 900_000;
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.lyric_index = Some(0);
+    let mut r = rt(state);
+
+    let before = r.presented("song/lyric/0").unwrap().0[1];
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    let px = x + w / 2.0;
+    let py = y + h * 0.7;
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 10.0, py - 4.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 4.0, py - 50.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 2.0, py - 130.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 2.0, py - 130.0, 0.08);
+    for _ in 0..10 {
+        r.frame(1.0 / 60.0);
+    }
+
+    assert!(r.find("screen/lyrics").is_some(), "the page stays open");
+    let after = r.presented("song/lyric/0").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "a slightly diagonal vertical pull scrolls the lyrics ({before} -> {after})"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

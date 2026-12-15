@@ -3,8 +3,8 @@
 
 use rune::tok::motion;
 use rune::{
-    canvas_with, col, el, row, text, Align, Color, Drag, El, Phase, Shape, ShapeGradient,
-    SurfaceFit, TextStyle,
+    canvas_with, col, el, row, text, Align, ArenaOutput, Color, Drag, El, GesturePhase,
+    PanRecognizer, Phase, RecognizerOutput, Shape, ShapeGradient, SurfaceFit, TextStyle, Tx,
 };
 use rune_kit::{Field, Kit, TextInput};
 
@@ -62,74 +62,73 @@ pub fn screen(
     }
     root
 }
-/// A left-to-right pull anywhere on a page is the same navigation as its back arrow.
-///
-/// The page keeps its own gestures: the horizontal claim only starts once sideways travel
-/// leads, so the song page still collapses on a downward pull and the lyrics still pan, and a
-/// control that drags for itself (the progress bar) keeps its press. A finished gesture must
-/// also run clearly right — further than it travelled vertically — so a short drag that
-/// wobbles on a control never leaves the page.
-pub fn swipe_back(root: El) -> El {
-    swipe_back_when(root, |s, _tx, d| {
-        if swiped_back(d) {
-            s.back();
-        }
-    })
-}
-
-/// The lyrics page also leaves on a right-to-left pull: it has no horizontal gesture of its
-/// own, so both sideways swipes are the same trip as its back arrow.
-pub fn swipe_back_both_ways(root: El) -> El {
-    swipe_back_when(root, |s, _tx, d| {
-        if swiped_back(d) || swiped_back_left(d) {
-            s.back();
-        }
-    })
-}
-
-/// A right-to-left pull on a page opens the page after it, the way the song page opens the
-/// full lyrics; a left-to-right pull still leaves through the page's back trip.
-pub fn swipe_back_or_forward<F>(root: El, forward: F) -> El
-where
-    F: Fn(&mut State, &mut rune::Tx) + 'static,
-{
-    swipe_back_when(root, move |s, tx, d| {
-        if swiped_back(d) {
-            s.back();
-        } else if swiped_back_left(d) {
-            forward(s, tx);
-        }
-    })
-}
-
-fn swipe_back_when<F>(root: El, act: F) -> El
-where
-    F: Fn(&mut State, &mut rune::Tx, &Drag) + 'static,
-{
-    col()
-        .key("swipe/back")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .claims_drag_axis(true)
-        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut rune::Tx| act(s, tx, d))
-        .child(root)
-}
-
 /// How far sideways (points, of the 390 pt phone) a drag must travel to count as a page pull.
-const SWIPE_SIDE_PT: f32 = 64.0;
+pub const SWIPE_SIDE_PT: f32 = 64.0;
 
-/// Whether a finished drag is the left-to-right pull that leaves a page: it ran clearly right,
-/// clearly further than it travelled vertically, and far enough to be a swipe rather than a
-/// wobble on a control. A page whose own gesture claims the drag (the song page's downward
-/// collapse) answers with this too, so both directions work from the same press.
-pub fn swiped_back(d: &Drag) -> bool {
-    d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_SIDE_PT && d.dx > d.dy.abs() * 1.2
+/// How far down the song page a finger must travel to collapse it.
+pub const SWIPE_DOWN_PT: f32 = 88.0;
+
+/// The direction of a finished page pull recognized by [`page_swipes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageSwipe {
+    Left,
+    Right,
+    Down,
 }
 
-/// Whether a finished drag is the right-to-left pull that leaves the lyrics page.
-pub fn swiped_back_left(d: &Drag) -> bool {
-    d.phase == Phase::Up && !d.cancelled() && d.dx <= -SWIPE_SIDE_PT && -d.dx > d.dy.abs() * 1.2
+/// Runs page pulls through the gesture arena rather than claiming the drag axis up front.
+///
+/// A sideways pull counts once it clears [`SWIPE_SIDE_PT`] and clearly dominates vertically;
+/// when `down` is set, a downward pull counts once it clears [`SWIPE_DOWN_PT`]. Because each
+/// recognizer decides only once the finger really travels that way, a vertical scroll (or a
+/// downward pull) that starts with a small sideways drift keeps going instead of being taken
+/// over as a dead horizontal drag. A control that drags for itself (the progress bar) sits
+/// outside these regions and keeps its own gesture.
+pub fn page_swipes<F>(root: El, down: bool, act: F) -> El
+where
+    F: Fn(&mut State, &mut Tx, PageSwipe) + 'static,
+{
+    root.on_gesture_arena(
+        move |arena| {
+            arena.add(PanRecognizer::horizontal().with_slop(SWIPE_SIDE_PT));
+            if down {
+                arena.add(PanRecognizer::vertical().with_slop(SWIPE_DOWN_PT));
+            }
+        },
+        move |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
+            let RecognizerOutput::Pan {
+                phase: GesturePhase::Ended,
+                cancelled: false,
+                total_dx,
+                total_dy,
+                ..
+            } = out.output
+            else {
+                return;
+            };
+            let direction = if down && out.member.raw() == 1 {
+                // The vertical recognizer subtracted its slop from Y on activation; add it
+                // back so the dominance check matches the pull the finger actually made.
+                let dy = total_dy.abs() + SWIPE_DOWN_PT;
+                if total_dy <= 0.0 || dy <= total_dx.abs() {
+                    return;
+                }
+                PageSwipe::Down
+            } else {
+                // Same for X on the horizontal recognizer.
+                let dx = total_dx.abs() + SWIPE_SIDE_PT;
+                if dx <= total_dy.abs() * 1.2 {
+                    return;
+                }
+                if total_dx > 0.0 {
+                    PageSwipe::Right
+                } else {
+                    PageSwipe::Left
+                }
+            };
+            act(s, tx, direction);
+        },
+    )
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {

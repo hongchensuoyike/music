@@ -1,7 +1,7 @@
 use super::*;
 use rune::{
-    col, el, row, text, ArenaOutput, Drag, GesturePhase, GrowthSpec, PanRecognizer, Phase,
-    RecognizerOutput, Spring, TextEdit, Transition, Tx,
+    col, el, row, text, ArenaOutput, GesturePhase, GrowthSpec, PanRecognizer, RecognizerOutput,
+    Spring, TextEdit, Transition, Tx,
 };
 use rune_kit::{
     watch_scroll_viewport, Kit, SortableItem, SortableKeyboardMode, SortableLabel, SortableList,
@@ -120,27 +120,48 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         .h(BAR_H)
         .fill(t.bg)
         .justify_end()
-        .claims_drag_axis(true)
-        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            if s.search_open
-                || s.reorder
-                || !matches!(d.phase, Phase::Up)
-                || d.cancelled()
-                || d.dx > -SWIPE_LEFT_PT
-                || d.dx.abs() <= d.dy.abs()
-            {
-                return;
-            }
-            // The box slides in on its transition, even if this gesture's commit would land
-            // the rest at once, as a drag's does.
-            tx.animated();
-            s.search_open = true;
-            s.music_chrome.show();
-            tx.focus("music/search-input", true);
-        })
         .child(bar)
         // The bar's own 12 pt below the controls, inside the block so it leaves with them.
         .child(el().h(metrics::GAP).a11y_hidden());
+    // The bar's right-to-left pull opens search through the gesture arena, and only while the
+    // bar is in its ordinary state: an open search box keeps its own text selection, and
+    // reorder mode leaves the bar's buttons alone.
+    let header = if s.search_open || s.reorder {
+        header
+    } else {
+        header.on_gesture_arena(
+            |arena| {
+                arena.add(PanRecognizer::horizontal().with_slop(SWIPE_LEFT_PT));
+            },
+            |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
+                if s.search_open || s.reorder {
+                    return;
+                }
+                let RecognizerOutput::Pan {
+                    phase: GesturePhase::Ended,
+                    cancelled: false,
+                    total_dx,
+                    total_dy,
+                    ..
+                } = out.output
+                else {
+                    return;
+                };
+                // The recognizer subtracted its slop from X on activation; add it back so the
+                // dominance check matches the pull the finger actually made.
+                let dx = total_dx.abs() + SWIPE_LEFT_PT;
+                if total_dx >= 0.0 || dx <= total_dy.abs() {
+                    return;
+                }
+                // The box slides in on its transition, even if this gesture's commit would land
+                // the rest at once, as a drag's does.
+                tx.animated();
+                s.search_open = true;
+                s.music_chrome.show();
+                tx.focus("music/search-input", true);
+            },
+        )
+    };
 
     let mut blocks: Vec<El> = Vec::new();
 

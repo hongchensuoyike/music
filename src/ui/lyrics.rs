@@ -11,34 +11,38 @@ use crate::model::{Screen, State};
 
 pub fn lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let Some(song) = s.current_song() else {
-        return swipe_back_both_ways(screen(
-            s,
-            "lyrics",
-            Some(header_leading(
+        return page_swipes(
+            screen(
                 s,
-                t,
-                crate::t!("detail.lyrics_page"),
+                "lyrics",
+                Some(header_leading(
+                    s,
+                    t,
+                    crate::t!("detail.lyrics_page"),
+                    None,
+                    Some(back_button(s, t)),
+                )),
+                body(vec![empty(
+                    t,
+                    icons::lyrics(24.0, t.faint),
+                    crate::t!("detail.empty_title"),
+                    crate::t!("detail.empty_message"),
+                )]),
                 None,
-                Some(back_button(s, t)),
-            )),
-            body(vec![empty(
-                t,
-                icons::lyrics(24.0, t.faint),
-                crate::t!("detail.empty_title"),
-                crate::t!("detail.empty_message"),
-            )]),
-            None,
-        ));
+            ),
+            false,
+            lyrics_swipe,
+        );
     };
 
     // The header names the track and the artist on one line, in the slot the page title used
     // to hold; the list below owns the rest of the page. A sideways pull in either direction —
     // right to left or left to right — is the same trip as the header's back arrow: back to
-    // the page this one was opened from.
-    swipe_back_both_ways(screen(
-        s,
-        "lyrics",
-        Some(header_leading(
+    // the page this one was opened from. The lyrics body and the header/transport run through
+    // the gesture arena, so the list's own vertical scroll survives a sideways thumb drift;
+    // the progress row stays outside them and keeps its scrub drag.
+    let header = page_swipes(
+        header_leading(
             s,
             t,
             song.credit(),
@@ -50,15 +54,29 @@ pub fn lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                 |s: &mut State, tx: &mut rune::Tx| s.begin_edit_lyrics(tx),
             )),
             Some(back_button(s, t)),
-        )),
+        ),
+        false,
+        lyrics_swipe,
+    );
+    let page = page_swipes(
         col()
             .key("lyrics/page")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .child(detail::lyrics_block(s, t)),
-        Some(detail::controls(s, t, k, safe_bottom)),
-    ))
+        false,
+        lyrics_swipe,
+    );
+    let controls = detail::controls(s, t, k, safe_bottom, |transport| {
+        page_swipes(transport, false, lyrics_swipe)
+    });
+    screen(s, "lyrics", Some(header), page, Some(controls))
+}
+
+/// Both sideways pulls close the lyrics page, back to the page that opened it.
+fn lyrics_swipe(s: &mut State, _tx: &mut Tx, _way: PageSwipe) {
+    s.back();
 }
 
 /// The page's back arrow: it names the page it returns to, which is the song page unless the
