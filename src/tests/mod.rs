@@ -1726,6 +1726,23 @@ fn a_frozen_playback_position_shows_the_paused_transport() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Lock-screen/headset commands wait in the app's own queue and are applied by the next poll,
+/// including background polls driven by the app rather than Rune's host.
+#[test]
+fn a_queued_remote_command_runs_in_the_next_poll() {
+    let (state, dir) = fixture();
+    let mut state = playable(state);
+    let player = state.player.clone().expect("a player");
+    player.play();
+    state.playing = true;
+    crate::ios_audio::submit_remote_command(crate::now_playing::RemoteCommand::Pause);
+    let mut tx = rune::Tx::default();
+    state.poll(1.0, &mut tx);
+    assert!(!state.playing, "the queued pause reached the transport");
+    assert!(!player.is_playing(), "the queued pause reached the player");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn sleep_timer_sheet_arms_and_the_pill_counts_down() {
     let (state, dir) = fixture();

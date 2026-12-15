@@ -2141,11 +2141,17 @@ impl State {
         self.clock = clock;
         // Consume it even when not playing, so a stale interruption never pauses a later play.
         let interrupted = crate::ios_audio::take_interrupted();
+        // Lock-screen and headset commands arrive through our own queue; Rune's background host
+        // does not drain AppHandle updates while the screen is locked.
+        for command in crate::ios_audio::take_remote_commands() {
+            self.handle_remote_command(command, tx);
+            changed = true;
+        }
 
         // An upload lands part by part; while the add page waits it reads how far the round
         // has come, so poll on a slow tick and redraw when another part is home.
-        // A song that is still downloading or decoding keeps a slow poll alive so the iOS host
-        // can keep its background execution window renewed while the screen is locked.
+        // A song that is still downloading or decoding keeps a slow poll alive so the iOS
+        // background driver can keep the app's execution window renewed while the screen is locked.
         if self.audio_loading {
             tx.wake_at(clock + 0.5);
         }
@@ -2627,7 +2633,14 @@ impl State {
             tx.wake_at(self.sync_message_until);
         }
 
+        self.sync_background_wanted();
         changed
+    }
+
+    /// Tells the iOS background driver whether playback or a song load still needs the app kept
+    /// alive while the screen is locked.
+    pub(crate) fn sync_background_wanted(&self) {
+        crate::ios_audio::set_background_wanted(self.playing || self.audio_loading);
     }
 }
 

@@ -28,6 +28,10 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.poll(clock, tx)
 }
 
+fn on_rest(s: &mut State, tx: &mut Tx) -> bool {
+    crate::ios_audio::rest_hook(s, tx)
+}
+
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Escape => {
@@ -119,6 +123,7 @@ fn app() -> App<State> {
     };
 
     let app = App::new(spec)
+        .on_rest(on_rest)
         .centered()
         .titlebar(rune::Titlebar::new(TITLEBAR_H))
         .on_close(|s: &mut State, _tx: &mut Tx| {
@@ -133,10 +138,8 @@ fn app() -> App<State> {
                 .max_size((PHONE_W, WINDOW_H_MAX)),
         );
 
-    let remote_handle = app.handle();
     crate::now_playing::set_remote_command_handler(Some(Box::new(move |command| {
-        let handle = remote_handle.clone();
-        handle.update(move |s, tx| s.handle_remote_command(command, tx));
+        crate::ios_audio::submit_remote_command(command);
     })));
     let handle = app.handle();
     let app = app.on_ready(move |_window| {
