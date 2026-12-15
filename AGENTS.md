@@ -94,6 +94,12 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   the viewport was left. Only a page switch marks it: ending reorder mode, filtering the list or a
   refresh arriving leaves the viewport where it was, and a list with nothing playing — or a filter
   that hides the playing song — stays put.
+- **A sideways swipe across a song row opens its playback page.** A clear horizontal pull in
+  either direction across an interactive row (the same 64 pt threshold as the page swipes) is
+  the row's tap: it opens that song's playback page. The horizontal claim wraps the row, so a
+  pull that starts on its artwork or words still counts, while a vertical pull scrolls the
+  list and a pull short of the threshold does nothing. Reorder mode leaves the drag to the
+  kit's sortable list and never wraps its rows.
 - **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
   the bar (`SWIPE_LEFT_PT`), mounts a `music/search-box` that travels in from the button
   (`Transition::offset` on X, right to left) while the add button leaves the row: while searching

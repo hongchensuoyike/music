@@ -730,6 +730,21 @@ fn song_row(
             .role("button")
             .focusable(true)
             .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx));
+        // A sideways pull across the row — either direction — opens the song's playback page
+        // just as a tap does. The horizontal claim lets a finger that lands on the row's
+        // artwork or words drag the row, while a vertical pull still pans the list; reorder
+        // mode keeps the kit's sortable drag and never wraps its rows here.
+        let swipe_id = song.id.clone();
+        return col()
+            .key(format!("song/{}/swipe", song.id))
+            .w_full()
+            .claims_drag_axis(true)
+            .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+                if swiped_sideways(d) {
+                    s.open_song(&swipe_id, tx);
+                }
+            })
+            .child(item);
     }
     item
 }

@@ -81,7 +81,7 @@ pub fn swipe_back(root: El) -> El {
 /// own, so both sideways swipes are the same trip as its back arrow.
 pub fn swipe_back_both_ways(root: El) -> El {
     swipe_back_when(root, |s, _tx, d| {
-        if swiped_back(d) || swiped_back_left(d) {
+        if swiped_sideways(d) {
             s.back();
         }
     })
@@ -127,9 +127,14 @@ pub fn swiped_back(d: &Drag) -> bool {
     d.phase == Phase::Up && !d.cancelled() && d.dx >= SWIPE_SIDE_PT && d.dx > d.dy.abs() * 1.2
 }
 
-/// Whether a finished drag is the right-to-left pull that leaves the lyrics page.
+/// Whether a finished drag is a clear right-to-left pull.
 pub fn swiped_back_left(d: &Drag) -> bool {
     d.phase == Phase::Up && !d.cancelled() && d.dx <= -SWIPE_SIDE_PT && -d.dx > d.dy.abs() * 1.2
+}
+
+/// Whether a finished drag is a clear sideways pull in either direction.
+pub fn swiped_sideways(d: &Drag) -> bool {
+    swiped_back(d) || swiped_back_left(d)
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
