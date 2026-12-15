@@ -349,7 +349,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ),
     ("settings.save", ["Save and connect", "保存并连接"]),
     ("settings.clear_creds", ["Remove R2 credentials", "清除 R2 凭据"]),
-    ("settings.library", ["Song list", "歌曲列表"]),
     ("settings.cache", ["Local cache", "本地缓存"]),
     (
         "settings.cache_hint",
@@ -408,19 +407,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("toast.edited", ["Song updated", "歌曲信息已更新"]),
     ("toast.lyrics_saved", ["Lyrics saved", "歌词已保存"]),
     ("toast.pinned", ["{{title}} pinned to top", "已将 {{title}} 置顶"]),
-    (
-        "toast.recovered",
-        ["Recovered {{count}} songs from the bucket", "已从存储桶恢复 {{count}} 首歌"],
-    ),
-    ("settings.recover", ["Recover from bucket", "从存储桶恢复"]),
-    (
-        "settings.recover_hint",
-        [
-            "Adds entries for audio files the song list lost, then renames them from the edit page.",
-            "把歌曲列表里丢失的音频重新加入；加回来之后可以在编辑页改名字。",
-        ],
-    ),
-    ("settings.recovering", ["Recovering…", "正在恢复…"]),
     ("error.need_creds", ["Enter the R2 credentials in Settings first", "请先在设置中填写 R2 凭据"]),
     (
         "error.vault_save",

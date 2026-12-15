@@ -64,54 +64,6 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
         items.push(cloud_form(s, t, k));
     }
 
-    if configured {
-        items.push(section(t, crate::t!("settings.library")));
-        items.push(
-            card(t)
-                .key("settings/library")
-                .child(
-                    text(crate::t!("settings.recover_hint"))
-                        .font(CAPTION)
-                        .color(t.muted)
-                        .w_full()
-                        .wrap(),
-                )
-                .child(if s.recovering {
-                    row()
-                        .w_full()
-                        .gap(metrics::GAP)
-                        .center_y()
-                        .child(rune_kit::Loader::new().size(16.0).color(t.brand).build(k))
-                        .child(
-                            text(crate::t!("settings.recovering"))
-                                .font(CAPTION)
-                                .color(t.brand),
-                        )
-                } else {
-                    row()
-                        .key("settings/recover")
-                        .role("button")
-                        .label(crate::t!("settings.recover"))
-                        .focusable(true)
-                        .w_full()
-                        .h(46.0)
-                        .radius(14.0)
-                        .center()
-                        .fill(t.surface_2)
-                        .border(1.0, t.line_strong)
-                        .hover(t.surface)
-                        .motion(motion::SNAPPY)
-                        .on_press(|s: &mut State, tx: &mut Tx| s.start_recover(tx))
-                        .child(
-                            text(crate::t!("settings.recover"))
-                                .font(LABEL)
-                                .color(t.text)
-                                .truncate(),
-                        )
-                }),
-        );
-    }
-
     items.push(section(t, crate::t!("settings.cache")));
     items.push(
         card(t)

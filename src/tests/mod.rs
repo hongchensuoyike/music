@@ -1867,10 +1867,6 @@ fn the_settings_page_waits_for_the_saved_credential() {
         "no form while the pair may still arrive"
     );
     assert!(r.find("settings/save").is_none());
-    assert!(
-        r.find("settings/library").is_none(),
-        "the library acts wait for a connection"
-    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

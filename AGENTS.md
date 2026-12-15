@@ -206,7 +206,7 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   retried, not silently accepted as an empty library). Do not write a manifest entry before its
   objects exist.
 - **The manifest's ETag is its version.** A refresh is one `HEAD library.json`: if the token matches
-  the one in `library.etag`, nothing is downloaded. Every write (upload, edit, delete, recover)
+  the one in `library.etag`, nothing is downloaded. Every write (upload, edit, delete)
   records the ETag the PUT returned, so the document and its token are never written apart. No
   timestamps, no clock comparison, no merge — an unmatched token means the local copy is stale and
   the download replaces it wholesale.
@@ -217,9 +217,6 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   entry of a freshly read `library.json`, so an edit never writes back a snapshot that is missing
   another device's songs. The audio object is immutable — `id` is the audio's SHA-256 — so a
   different recording is a new song, and the edit page only changes title, artist, cover and lyrics.
-- **Recovery is a bucket listing.** `recover_library` lists `songs/` and re-adds entries the manifest
-  lost (title falls back to the id, then the user renames it on the edit page). It is the answer to
-  a lost update; never rebuild the library by deleting entries the manifest still has.
 - **All network and decode work is off the UI thread** (`Latest` + `poll`). `view` is pure: no I/O,
   no locks, no sleeps.
 - **Search is a memory index, never a store.** `model::search` folds the cached `.lrc` files into a

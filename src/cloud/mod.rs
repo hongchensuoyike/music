@@ -79,20 +79,6 @@ pub struct MoveJob {
     pub etag_path: PathBuf,
 }
 
-/// Rebuilds manifest entries from the objects that are actually in the bucket.
-pub struct RecoverJob {
-    pub settings: Settings,
-    pub cache_root: PathBuf,
-    pub library_path: PathBuf,
-    pub etag_path: PathBuf,
-    pub now_ms: i64,
-}
-
-pub struct Recovered {
-    pub library: Library,
-    pub added: usize,
-}
-
 /// Pulls the small per-song assets a list can show without playing it: a missing cover image
 /// and lyrics. Audio still downloads on play; prefetch never fetches it.
 pub struct PrefetchJob {
@@ -708,71 +694,6 @@ pub fn prefetch_assets(job: PrefetchJob) -> Result<Prefetched, String> {
     })
 }
 
-/// Adds a manifest entry for every song object in the bucket that the manifest lost. The
-/// title falls back to the object's id because the audio carries no metadata this app reads;
-/// the recovered entry can then be renamed from the edit page.
-pub fn recover_library(job: RecoverJob) -> Result<Recovered, String> {
-    let settings = normalize(job.settings)?;
-    let client = R2Client::new(R2Config::from_settings(&settings).map_err(err)?);
-    let project = client.ensure_project().map_err(err)?;
-    let mut library = project.library;
-
-    let listed = client.list_objects("songs/").map_err(err)?;
-    let mut recovered: std::collections::BTreeMap<String, Song> = Default::default();
-    for item in &listed {
-        let Some(rest) = item.key.strip_prefix("songs/") else {
-            continue;
-        };
-        let Some((id, file)) = rest.split_once('/') else {
-            continue;
-        };
-        if id.is_empty() || library.songs.iter().any(|s| s.id == id) {
-            continue;
-        }
-        let entry = recovered.entry(id.to_string()).or_insert_with(|| Song {
-            id: id.to_string(),
-            title: id.to_string(),
-            added_ms: job.now_ms,
-            updated_ms: job.now_ms,
-            assets_rev: 1,
-            ..Song::default()
-        });
-        if let Some(ext) = file.strip_prefix("audio.") {
-            entry.audio_ext = ext.to_string();
-            entry.size_bytes = item.size;
-        } else if let Some(ext) = file.strip_prefix("cover.") {
-            entry.cover_ext = Some(ext.to_string());
-        } else if file == "lyrics.lrc" {
-            entry.lyrics_lines = 1;
-        }
-    }
-
-    let mut added = 0;
-    for (_id, mut song) in recovered {
-        // Without audio there is no song; a stray cover alone is not recoverable.
-        if song.audio_ext.is_empty() {
-            continue;
-        }
-        // Read the lyrics object for its real line count: it is tiny and only happens for
-        // songs the manifest lost.
-        if song.lyrics_lines > 0 {
-            if let Ok(Some(bytes)) = client.get_object(&song.lyrics_key(), cache::MAX_LYRICS_BYTES)
-            {
-                song.lyrics_lines = lyrics::line_count(&String::from_utf8_lossy(&bytes));
-            }
-        }
-        library.songs.push(song);
-        added += 1;
-    }
-    library.sort();
-    let version = client.put_library(&library).map_err(err)?;
-
-    cache::scan_cache(&job.cache_root, &mut library.songs);
-    cache::save_library(&job.library_path, &library)?;
-    cache::save_etag(&job.etag_path, version.as_deref())?;
-    Ok(Recovered { library, added })
-}
-
 fn normalize(mut settings: Settings) -> Result<Settings, String> {
     settings.normalize();
     settings.validate().map_err(|e| e.to_string())?;
@@ -1332,48 +1253,6 @@ mod tests {
         );
         assert_eq!(remote_library(&shim).songs[0].lyrics_lines, 2);
         assert!(edited.lyrics_path_in(&dir.join("cache")).is_file());
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Recovering lists the bucket and rebuilds the entries the manifest lost, leaving the
-    /// ones it already had alone.
-    #[test]
-    fn recovery_adds_the_songs_the_manifest_lost() {
-        let (shim, song, settings, dir) = edit_fixture("recover");
-        shim.put("music/songs/lost/audio.mp3", b"123456");
-        shim.put("music/songs/lost/lyrics.lrc", b"[00:01.00]a\n[00:02.00]b\n");
-
-        let recovered = recover_library(RecoverJob {
-            settings,
-            cache_root: dir.join("cache"),
-            library_path: dir.join("library.json"),
-            etag_path: dir.join("library.etag"),
-            now_ms: 200,
-        })
-        .unwrap();
-
-        assert_eq!(recovered.added, 1);
-        let ids: Vec<&str> = recovered
-            .library
-            .songs
-            .iter()
-            .map(|song| song.id.as_str())
-            .collect();
-        assert!(ids.contains(&song.id.as_str()), "the known song stays");
-        let lost = recovered
-            .library
-            .songs
-            .iter()
-            .find(|song| song.id == "lost")
-            .expect("the recovered song");
-        assert_eq!(lost.audio_ext, "mp3");
-        assert_eq!(lost.size_bytes, 6);
-        assert_eq!(
-            lost.lyrics_lines, 2,
-            "the lyrics are read for their real count"
-        );
-        assert_eq!(lost.title, "lost", "the id is the only name a bucket has");
-        assert_eq!(remote_library(&shim).songs.len(), 2);
         let _ = std::fs::remove_dir_all(dir);
     }
 

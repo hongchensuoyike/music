@@ -103,7 +103,6 @@ fn app() -> App<State> {
             s.delete_latest.set_waker(waker.clone());
             s.edit_latest.set_waker(waker.clone());
             s.lyrics_latest.set_waker(waker.clone());
-            s.recover_latest.set_waker(waker.clone());
             s.prefetch_latest.set_waker(waker.clone());
             s.credential_latest.set_waker(waker.clone());
             s.order_latest.set_waker(waker);

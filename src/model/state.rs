@@ -313,8 +313,6 @@ pub struct State {
     pub edit_latest: Latest<Result<Song, String>>,
     pub lyrics_latest: Latest<Result<Song, String>>,
     pub order_latest: Latest<Result<Library, String>>,
-    pub recover_latest: Latest<Result<cloud::Recovered, String>>,
-    pub recovering: bool,
 
     /// Playback extras: the repeat mode lives in `settings`, the sleep timer only for this
     /// run, and `sleep_sheet_open` drives the duration sheet.
@@ -523,8 +521,6 @@ impl State {
             edit_latest: Latest::default(),
             lyrics_latest: Latest::default(),
             order_latest: Latest::default(),
-            recover_latest: Latest::default(),
-            recovering: false,
             sleep: SleepTimer::default(),
             sleep_sheet_open: false,
             volume_popover: false,
@@ -1106,7 +1102,6 @@ impl State {
         self.upload_latest.cancel();
         self.edit_latest.cancel();
         self.lyrics_latest.cancel();
-        self.recover_latest.cancel();
         self.order_latest.cancel();
         self.prefetch_latest.cancel();
         self.prefetch_active = false;
@@ -1115,7 +1110,6 @@ impl State {
         self.add.uploading = false;
         self.edit.saving = false;
         self.lyrics_edit.saving = false;
-        self.recovering = false;
     }
 
     /// Opens or closes reorder mode. The mode owns the list: the search box closes (its
@@ -1995,31 +1989,6 @@ impl State {
         self.lyrics_latest.request(job, cloud::edit_lyrics);
     }
 
-    /// Adds manifest entries for song objects the manifest lost (a concurrent write, a
-    /// hand-edited bucket, a device that wrote an old snapshot).
-    pub fn start_recover(&mut self, tx: &mut Tx) {
-        if self.recovering {
-            return;
-        }
-        if !self.settings.is_configured() {
-            self.toast = Some(crate::t!("error.need_r2").into());
-            self.toast_until = tx.clock() + 4.0;
-            tx.instant();
-            return;
-        }
-        self.cancel_sync();
-        self.recovering = true;
-        let job = cloud::RecoverJob {
-            settings: self.settings.clone(),
-            cache_root: self.cache_root.clone(),
-            library_path: self.library_path.clone(),
-            etag_path: self.etag_path.clone(),
-            now_ms: super::now_ms(),
-        };
-        self.recover_latest.request(job, cloud::recover_library);
-        tx.instant();
-    }
-
     pub fn request_delete(&mut self, id: &str) {
         self.delete_confirm = Some(id.to_string());
     }
@@ -2244,28 +2213,6 @@ impl State {
                 }
                 Err(error) => {
                     // The local order stands until the next refresh pulls the cloud's back.
-                    self.toast = Some(error);
-                    self.toast_until = clock + 4.0;
-                }
-            }
-            tx.instant();
-        }
-
-        if let Some(result) = self.recover_latest.take() {
-            changed = true;
-            self.recovering = false;
-            match result {
-                Ok(recovered) => {
-                    self.songs = recovered.library.songs;
-                    self.refresh_cache_stats();
-                    self.save_library();
-                    self.toast = Some(crate::tf!(
-                        "toast.recovered",
-                        &[("count", &recovered.added)]
-                    ));
-                    self.toast_until = clock + 4.0;
-                }
-                Err(error) => {
                     self.toast = Some(error);
                     self.toast_until = clock + 4.0;
                 }

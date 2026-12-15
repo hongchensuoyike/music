@@ -117,17 +117,6 @@ pub struct Project {
     pub library: Library,
 }
 
-/// One entry of an S3 `ListObjectsV2` answer.
-#[derive(Clone, Debug)]
-pub struct Listed {
-    pub key: String,
-    pub size: u64,
-    /// Read for the per-asset refresh that compares a listed version against the one it
-    /// cached; `recover_library` only needs the keys.
-    #[allow(dead_code)]
-    pub etag: Option<String>,
-}
-
 fn build_agent() -> ureq::Agent {
     let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(CONNECT_TIMEOUT)
@@ -433,56 +422,6 @@ impl R2Client {
     fn abandon_parts(&self, key: &str, upload_id: &str) {
         let query = format!("uploadId={}", encode_query(upload_id));
         let _ = self.send(Method::Delete, Some(key), None, None, Some(&query), 0);
-    }
-
-    /// Lists every object under `prefix`, following `continuation-token` pages.
-    pub fn list_objects(&self, prefix: &str) -> Result<Vec<Listed>, R2Error> {
-        const MAX_PAGES: usize = 64;
-        let mut out = Vec::new();
-        let mut token: Option<String> = None;
-        for _ in 0..MAX_PAGES {
-            // SigV4 canonicalises the query with its parameters sorted by name.
-            let mut params = vec![
-                ("list-type", "2".to_string()),
-                ("prefix", prefix.to_string()),
-            ];
-            if let Some(token) = &token {
-                params.push(("continuation-token", token.clone()));
-            }
-            params.sort_by(|a, b| a.0.cmp(b.0));
-            let query = params
-                .iter()
-                .map(|(name, value)| format!("{name}={}", encode_query(value)))
-                .collect::<Vec<_>>()
-                .join("&");
-            let response = self.send(Method::Get, None, None, None, Some(&query), JSON_LIMIT)?;
-            match response.status {
-                200..=299 => {}
-                401 => return Err(R2Error::Auth),
-                403 => return Err(R2Error::Forbidden),
-                other => return Err(map_status(other, &response.body)),
-            }
-            let body = String::from_utf8_lossy(&response.body).into_owned();
-            for block in body.split("<Contents>").skip(1) {
-                let Some(key) = xml_field(block, "Key") else {
-                    continue;
-                };
-                out.push(Listed {
-                    key,
-                    size: xml_field(block, "Size")
-                        .and_then(|size| size.parse().ok())
-                        .unwrap_or(0),
-                    etag: xml_field(block, "ETag").map(|etag| etag.trim_matches('"').to_string()),
-                });
-            }
-            match xml_field(&body, "NextContinuationToken") {
-                Some(next) if xml_field(&body, "IsTruncated").as_deref() == Some("true") => {
-                    token = Some(next)
-                }
-                _ => break,
-            }
-        }
-        Ok(out)
     }
 
     pub fn delete_object(&self, key: &str) -> Result<(), R2Error> {
@@ -917,9 +856,6 @@ mod tests {
         addr: String,
         objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
         failures: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-        /// Whether the bucket itself exists; an R2 account starts with none, so a shim
-        /// can start empty and let the first connection create it.
-        bucket: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
 
     fn etag_of(bytes: &[u8]) -> String {
@@ -1144,7 +1080,6 @@ mod tests {
                 addr: format!("http://127.0.0.1:{port}"),
                 objects,
                 failures,
-                bucket: bucket_exists,
             }
         }
 
@@ -1160,12 +1095,6 @@ mod tests {
 
         fn client(&self) -> R2Client {
             R2Client::new(R2Config::from_settings(&self.settings()).unwrap())
-        }
-
-        /// Seeds an object the way a previous device would have left it.
-        fn put(&self, key: &str, bytes: &[u8]) {
-            let key = key.strip_prefix("music/").unwrap_or(key).to_string();
-            self.objects.lock().unwrap().insert(key, bytes.to_vec());
         }
     }
 
@@ -1258,21 +1187,6 @@ mod tests {
             version,
             "rewritten bytes must be visible as a new version"
         );
-    }
-
-    #[test]
-    fn lists_every_object_under_a_prefix() {
-        let shim = Shim::start();
-        let client = shim.client();
-        shim.put("music/songs/one/audio.mp3", b"1234");
-        shim.put("music/songs/two/audio.flac", b"12");
-        shim.put("music/other/audio.mp3", b"1");
-
-        let listed = client.list_objects("songs/").unwrap();
-        let keys: Vec<&str> = listed.iter().map(|item| item.key.as_str()).collect();
-        assert_eq!(keys, ["songs/one/audio.mp3", "songs/two/audio.flac"]);
-        assert_eq!(listed[0].size, 4);
-        assert!(listed[0].etag.is_some());
     }
 
     /// A body past the multipart threshold goes up in parts: the object is assembled from
