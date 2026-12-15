@@ -3,6 +3,26 @@
 A phone-shaped Rune app (Rust + sibling `../rune` checkout) for a personal music library on
 Cloudflare R2. Read `README.md` first for the user-facing story; this file is the working contract.
 
+## Rune framework is read-only
+
+`../rune` belongs to upstream (someone else's framework, updated continuously) and this app
+must stay in sync with it. Never modify it for app work: no local commits, branches, patches,
+forks, vendored copies or app code in the checkout, and never leave it dirty — the refresh job
+only fast-forwards and skips a dirty tree. Never edit `~/.cargo/git/checkouts/` (a Cargo cache;
+a rev bump deletes it).
+
+When the framework looks wrong — a bug, a missing API, or a documented behaviour the code does
+not have — first bring `../rune` to current upstream head (`git -C ../rune pull --ff-only`)
+and rerun the failing case; the refresh may already carry the fix, so check
+`git -C ../rune log --oneline -5` before digging in.
+
+If the current upstream still reproduces it, solve it in this app's own code first: a workaround,
+feature gate or app-side implementation beats a framework edit, because any edit drifts from
+upstream and blocks the sync. Report the evidence (file, test, failing case) and the workaround
+to the user, and discuss whether to give feedback upstream. Rune does not take pull requests:
+at most, with the user's agreement, open an issue with the reproduction, the proposed API and
+the trade-offs, and give the user the link.
+
 ## Commands
 
 ```sh
