@@ -103,7 +103,7 @@ xcrun --sdk "$SDK" --show-sdk-version >/dev/null 2>&1 \
 # ---- 选设备 ----------------------------------------------------------------
 
 physical_devices() {
-    xcrun devicectl list devices --columns identifier --columns reality --hide-default-columns 2>/dev/null \
+    xcrun devicectl list devices --columns identifier --columns Fidelity --hide-default-columns 2>/dev/null \
         | awk '$NF == "physical" { print $1 }'
 }
 
