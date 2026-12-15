@@ -94,6 +94,12 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   the viewport was left. Only a page switch marks it: ending reorder mode, filtering the list or a
   refresh arriving leaves the viewport where it was, and a list with nothing playing — or a filter
   that hides the playing song — stays put.
+- **A sideways pull across the list opens the song in hand.** With a song loaded
+  (`player.is_some()`), a left-to-right or right-to-left pull across the music page opens that
+  song's playback page — the same trip as the mini player's tap — through `open_song`, and a
+  swipe that starts on a row suppresses the row's own tap. With nothing playing, or in reorder
+  mode, the pull does nothing. The bar keeps its own right-to-left search pull (it claims the
+  axis inside the page layer).
 - **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
   the bar (`SWIPE_LEFT_PT`), mounts a `music/search-box` that travels in from the button
   (`Transition::offset` on X, right to left) while the add button leaves the row: while searching

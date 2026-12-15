@@ -344,7 +344,32 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     } else {
         page
     };
-    screen(s, "music", Some(header), page, Some(footer))
+    let list = screen(s, "music", Some(header), page, Some(footer));
+    // With a song in hand either sideways pull across the list opens its page, the same trip
+    // as the mini player's tap; with nothing loaded there is nowhere to go, so the pull stays
+    // an ordinary drag. The bar keeps its own right-to-left gesture (it claims the axis first,
+    // inside this layer), and reorder mode leaves every row's drag to the sortable list.
+    col()
+        .key("music/swipe")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .claims_drag_axis(true)
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            if s.reorder || !(swiped_back(d) || swiped_back_left(d)) {
+                return;
+            }
+            let Some(id) = s
+                .current_song()
+                .filter(|_| s.player.is_some())
+                .map(|song| song.id.clone())
+            else {
+                return;
+            };
+            s.open_song(&id, tx);
+            tx.instant();
+        })
+        .child(list)
 }
 
 /// A hash of the visible row ids in order, so the virtual list only re-keys when the list's

@@ -592,6 +592,120 @@ fn the_mini_player_opens_lyrics_and_the_song_page() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Either sideways pull across the list opens the song in hand, the way the mini player's
+/// tap does; with nothing playing there is no page to go to, so the pull does nothing.
+#[test]
+fn sideways_swipes_on_the_list_open_the_song_playing() {
+    for swipe in [
+        swipe_left as fn(&mut Runtime<State>, (f32, f32)),
+        swipe_right,
+    ] {
+        let (state, dir) = fixture();
+        let mut state = playable(state);
+        state.screen = Screen::Music;
+        let mut r = rt(state);
+        // The pull lands on another row: the row's tap must not fire, so the page opens on
+        // the song in hand rather than on the row under the finger.
+        let [x, y, w, h] = r.presented("song/harbor").unwrap().0;
+        swipe(&mut r, (x + w / 2.0, y + h / 2.0));
+        assert!(
+            r.find("screen/detail").is_some(),
+            "a sideways pull on the list opens the song playing now"
+        );
+        assert!(r.find("screen/music").is_none());
+        assert_eq!(r.state.selected.as_deref(), Some("aurora"));
+        assert_eq!(
+            text_of(&r, "header/title").as_deref(),
+            Some("Aurora"),
+            "the page shows the song in hand, not the row the drag started on"
+        );
+        assert!(r.find("song/record").is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    for swipe in [
+        swipe_left as fn(&mut Runtime<State>, (f32, f32)),
+        swipe_right,
+    ] {
+        let (state, dir) = fixture();
+        let mut r = rt(state);
+        let [x, y, w, h] = r.presented("song/aurora").unwrap().0;
+        swipe(&mut r, (x + w / 2.0, y + h / 2.0));
+        assert!(
+            r.find("screen/music").is_some(),
+            "a sideways pull with nothing playing keeps the list"
+        );
+        assert!(r.find("screen/detail").is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// A vertical pull on a row with a song in hand still pans the list instead of opening the
+/// song page, and a sideways pull short of the threshold leaves the list alone.
+#[test]
+fn a_vertical_pull_or_short_sideways_pull_keeps_the_list_playing() {
+    let (state, dir, playing) = crowded_playing();
+    let mut r = rt(state);
+    let row = format!("song/{playing}");
+    let before = r.presented("song/track-02").unwrap().0[1];
+    let [x, y, w, h] = r.presented("song/track-02").unwrap().0;
+    let (px, py) = (x + w * 0.5, y + h * 0.5);
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px, py - 40.0, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px, py - 120.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px, py - 120.0, 0.06);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("screen/music").is_some());
+    assert!(r.find("screen/detail").is_none());
+    let after = r.presented("song/track-02").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "the vertical pull pans the list ({before} -> {after})"
+    );
+
+    // Short sideways pull (under the 64 pt swipe threshold) does nothing.
+    let [x, y, w, h] = r.presented(&row).unwrap().0;
+    let (px, py) = (x + w * 0.5, y + h * 0.5);
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px - 32.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px - 32.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.find("screen/music").is_some());
+    assert!(
+        r.find("screen/detail").is_none(),
+        "a pull short of the swipe threshold keeps the list"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The bar keeps its own right-to-left pull even with a song in hand: the search box opens
+/// instead of the list leaving for the song page.
+#[test]
+fn the_music_bar_still_opens_search_when_a_song_is_playing() {
+    let (state, dir) = fixture();
+    let mut state = playable(state);
+    state.screen = Screen::Music;
+    let mut r = rt(state);
+    let [x, y, w, h] = r.presented("music/add").unwrap().0;
+    swipe_left(&mut r, (x + w / 2.0, y + h / 2.0));
+    assert!(
+        r.state.search_open,
+        "the bar's left pull opens the search box"
+    );
+    assert!(
+        r.find("screen/music").is_some(),
+        "and stays on the list instead of opening the song page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The list's speaker opens the same level card the song page's transport carries, and the
 /// card floats above the mini player and the bottom navigation instead of over either.
 #[test]
