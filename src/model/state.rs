@@ -325,6 +325,10 @@ pub struct State {
     pub player: Option<AudioClipPlayer>,
     pub playing_id: Option<String>,
     pub audio_loading: bool,
+    /// Whether the load in flight should start playing when it lands. Tapping a song plays it;
+    /// swiping its row opens the playback page paused, so the two gestures never do the same
+    /// thing.
+    pub load_autoplay: bool,
     pub audio_error: Option<String>,
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -527,6 +531,7 @@ impl State {
             player: None,
             playing_id: None,
             audio_loading: false,
+            load_autoplay: true,
             audio_error: None,
             position_ms: 0,
             duration_ms: 0,
@@ -739,6 +744,17 @@ impl State {
     }
 
     pub fn open_song(&mut self, id: &str, tx: &mut Tx) {
+        self.open_song_with(id, tx, true);
+    }
+
+    /// Opens `id`'s playback page without starting playback: the sideways-swipe trip from a
+    /// list row. The song loads paused so the page is ready and its play button starts it; the
+    /// row's own press (which plays the song) never fires for this gesture.
+    pub fn preview_song(&mut self, id: &str, tx: &mut Tx) {
+        self.open_song_with(id, tx, false);
+    }
+
+    fn open_song_with(&mut self, id: &str, tx: &mut Tx, autoplay: bool) {
         if self.current_song().is_some_and(|s| s.id == id) && self.player.is_some() {
             self.enter(Screen::Song);
             return;
@@ -751,6 +767,7 @@ impl State {
         self.selected = Some(song.id.clone());
         self.playing_id = Some(song.id.clone());
         self.audio_loading = true;
+        self.load_autoplay = autoplay;
         self.audio_error = None;
         self.position_ms = 0;
         self.duration_ms = song.duration_ms;
@@ -789,11 +806,12 @@ impl State {
     /// "cached" the moment the song starts, not after the next launch.
     pub(crate) fn finish_load(&mut self, result: Result<LoadedSong, String>) {
         self.audio_loading = false;
+        let autoplay = std::mem::take(&mut self.load_autoplay);
         match result {
             Ok(loaded) => {
                 self.duration_ms = loaded.duration_ms;
                 self.position_ms = 0;
-                self.playing = true;
+                self.playing = autoplay;
                 self.lyric_index = None;
                 self.lyric_hold_until = 0.0;
                 self.lyric_hold_shown = 0;
@@ -811,7 +829,9 @@ impl State {
                 }
                 loaded.player.set_volume(self.settings.volume);
                 loaded.player.set_muted(false);
-                loaded.player.play();
+                if autoplay {
+                    loaded.player.play();
+                }
                 self.player = Some(loaded.player);
                 self.audio_error = None;
                 self.refresh_cache_stats();

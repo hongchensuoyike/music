@@ -725,26 +725,23 @@ fn song_row(
         .child(words)
         .child(trailing);
     if interactive {
+        // A sideways pull across the row — either direction — opens the song's playback page.
+        // The drag lives on the row itself, so once the finger starts dragging the row's own
+        // press is suppressed rather than also firing; touch_drag_axis(true) leaves a vertical
+        // pull to the list's scroll viewport. Reorder mode keeps the kit's sortable drag and
+        // leaves the row non-interactive.
+        let swipe_id = song.id.clone();
         item = item
             .label(row_label(song, lyric))
             .role("button")
             .focusable(true)
-            .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx));
-        // A sideways pull across the row — either direction — opens the song's playback page
-        // just as a tap does. The horizontal claim lets a finger that lands on the row's
-        // artwork or words drag the row, while a vertical pull still pans the list; reorder
-        // mode keeps the kit's sortable drag and never wraps its rows here.
-        let swipe_id = song.id.clone();
-        return col()
-            .key(format!("song/{}/swipe", song.id))
-            .w_full()
-            .claims_drag_axis(true)
+            .touch_drag_axis(true)
+            .on_press(move |s: &mut State, tx: &mut Tx| s.open_song(&id, tx))
             .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
                 if swiped_sideways(d) {
-                    s.open_song(&swipe_id, tx);
+                    s.preview_song(&swipe_id, tx);
                 }
-            })
-            .child(item);
+            });
     }
     item
 }

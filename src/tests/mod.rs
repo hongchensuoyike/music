@@ -133,7 +133,8 @@ fn music_lists_songs_and_opens_the_detail_page() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A sideways pull across a song row opens that song's playback page, just like tapping it.
+/// A sideways pull across a song row opens that song's playback page without playing it:
+/// the row's tap and its drag must stay mutually exclusive.
 #[test]
 fn swiping_a_song_row_left_opens_its_playback_page() {
     let (state, dir) = fixture();
@@ -149,8 +150,29 @@ fn swiping_a_song_row_left_opens_its_playback_page() {
     assert_eq!(
         text_of(&r, "header/title").as_deref(),
         Some("Harbor Lights"),
-        "the swiped row's song is the one playing"
+        "the swiped row's song is the one shown"
     );
+    assert!(
+        !r.state.playing,
+        "the swipe must not fire the row's tap (which plays the song)"
+    );
+    r.state.load_latest.cancel();
+    r.state.finish_load(Ok(model::LoadedSong {
+        player: silent_player(),
+        duration_ms: 60_000,
+        cover: None,
+        lyrics: None,
+    }));
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(r.state.player.is_some(), "the page's audio is ready");
+    assert!(
+        !r.state.playing,
+        "the song loaded for the swipe stays paused"
+    );
+    tap(&mut r, "song/play");
+    assert!(r.state.playing, "the page's play button starts it");
+    r.state.stop_audio();
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -169,8 +191,43 @@ fn swiping_a_song_row_right_opens_its_playback_page() {
     assert_eq!(
         text_of(&r, "header/title").as_deref(),
         Some("Paper Moon"),
-        "the swiped row's song is the one playing"
+        "the swiped row's song is the one shown"
     );
+    assert!(
+        !r.state.playing,
+        "a left-to-right swipe also opens the page without playing"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn tapping_a_song_row_with_a_finger_still_opens_its_playback_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    let [x, y, w, h] = r.presented("song/aurora").unwrap().0;
+    r.touch(1, rune::TouchPhase::Started, x + w * 0.5, y + h / 2.0, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, x + w * 0.5, y + h / 2.0, 0.04);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a finger tap on a song row still opens the playback page"
+    );
+    assert_eq!(r.state.selected.as_deref(), Some("aurora"));
+    r.state.load_latest.cancel();
+    r.state.finish_load(Ok(model::LoadedSong {
+        player: silent_player(),
+        duration_ms: 60_000,
+        cover: None,
+        lyrics: None,
+    }));
+    assert!(
+        r.state.playing,
+        "a tap still plays the song once its audio loads"
+    );
+    r.state.stop_audio();
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -201,6 +258,7 @@ fn a_vertical_pull_on_a_song_row_scrolls_instead_of_opening() {
     let (state, dir, _) = crowded_playing();
     let mut r = rt(state);
     let [x, y, w, h] = r.presented("song/track-02").unwrap().0;
+    let before = y;
     let (px, py) = (x + w * 0.5, y + h / 2.0);
     r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
     r.frame(1.0 / 60.0);
@@ -217,6 +275,11 @@ fn a_vertical_pull_on_a_song_row_scrolls_instead_of_opening() {
         "a vertical pull on a row scrolls the list instead of opening the song"
     );
     assert!(r.find("screen/detail").is_none());
+    let after = r.presented("song/track-02").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "the vertical pull pans the list ({before} -> {after})"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
