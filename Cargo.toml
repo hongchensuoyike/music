@@ -38,10 +38,9 @@ android-native-keyring-store = "1"
 jni = "0.21"
 ndk-context = "0.1"
 
-# iOS takes the audio session away when another app, a call or Siri claims it, and Rune's host
-# stops polling / throttles the audio worker when the screen locks. src/ios_audio.rs watches
-# `AVAudioSession`, keeps the app's poll and background task alive while locked, and raises the
-# audio worker's QoS until the upstream host gains background tick support.
+# iOS Now Playing metadata and remote transport controls live in the app (`src/now_playing.rs`);
+# the framework does not publish `MPNowPlayingInfoCenter` items. Raw Objective-C pointers stay
+# behind `#![allow(unsafe_code)]` in that module.
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
@@ -50,13 +49,12 @@ objc2-foundation = { version = "0.3", features = ["std", "NSObject", "NSString",
 [dev-dependencies]
 rune-media = { path = "../rune/crates/rune-media" }
 
-# Cargo does not inherit [patch.crates-io] from dependencies; patch from the same sibling
-# checkout as `rune` so one tree carries everything.
+# Cargo does not inherit [patch.crates-io] from dependencies; mirror Rune's own patches from
+# the same sibling checkout so one tree carries everything.
 [patch.crates-io]
+wgpu = { path = "../rune/vendor/wgpu" }
 wgpu-hal = { path = "../rune/vendor/wgpu-hal" }
 naga = { path = "../rune/vendor/naga" }
-winit = { path = "../rune/vendor/winit" }
-sctk-adwaita = { path = "../rune/vendor/sctk-adwaita" }
 parley_engine = { path = "../rune/vendor/parley_engine" }
 
 # Dependencies produce line tables only; this crate keeps full debug info.

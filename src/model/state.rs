@@ -14,8 +14,7 @@ use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
 use super::{
-    CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, NOTICE_SECS, PLAYBACK_STALL_SECS,
-    RECORD_TURN_SECS,
+    CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, NOTICE_SECS, RECORD_TURN_SECS,
 };
 use crate::cache;
 use crate::cloud;
@@ -243,71 +242,6 @@ impl MusicChrome {
     }
 }
 
-/// Watches whether the player's heard position keeps pace with the app clock.
-///
-/// Rune's `AudioClipPlayer` reports `is_playing()` from its own playback phase, which stays
-/// `Playing` when iOS takes the audio session away for another app: the output queue simply
-/// stops pulling buffers and the heard position freezes. A long-enough silence while the player
-/// claims to be playing means the transport has to show the paused state.
-#[derive(Clone, Copy, Debug)]
-struct PlaybackWatch {
-    /// Heard position at the last poll (ms); `u64::MAX` until the first poll after playback
-    /// starts or resumes.
-    position_ms: u64,
-    /// App clock when the position last moved.
-    moved_at: f64,
-    /// App clock of the previous poll while the player was still playing.
-    polled_at: f64,
-}
-
-impl Default for PlaybackWatch {
-    fn default() -> Self {
-        Self {
-            position_ms: u64::MAX,
-            moved_at: 0.0,
-            polled_at: 0.0,
-        }
-    }
-}
-
-impl PlaybackWatch {
-    /// Forgets the baseline so the next poll re-anchors it. Called when playback starts, pauses,
-    /// seeks or changes song.
-    fn reset(&mut self) {
-        self.position_ms = u64::MAX;
-        self.moved_at = 0.0;
-        self.polled_at = 0.0;
-    }
-
-    /// Records one poll of a player that still claims to be playing and returns true when the
-    /// position has not moved for [`PLAYBACK_STALL_SECS`], or when the clock jumped across a
-    /// stretch the position did not cover (the app slept while the audio was taken away).
-    fn stalled(&mut self, position_ms: u64, clock: f64) -> bool {
-        if self.position_ms == u64::MAX {
-            self.position_ms = position_ms;
-            self.moved_at = clock;
-            self.polled_at = clock;
-            return false;
-        }
-        let elapsed = (clock - self.polled_at).max(0.0);
-        let previous = self.position_ms;
-        let advanced = position_ms.saturating_sub(previous);
-        self.polled_at = clock;
-        if position_ms != previous {
-            self.position_ms = position_ms;
-            self.moved_at = clock;
-            // Seeking backwards is not a stall.
-            if position_ms < previous {
-                return false;
-            }
-        }
-        let stall_ms = PLAYBACK_STALL_SECS * 1_000.0;
-        let missed = elapsed * 1_000.0 - advanced as f64;
-        (elapsed >= PLAYBACK_STALL_SECS && missed >= stall_ms)
-            || clock - self.moved_at >= PLAYBACK_STALL_SECS
-    }
-}
-
 pub struct State {
     pub screen: Screen,
     /// Set when another page hands the view back to the list. The list consumes it as it
@@ -396,9 +330,6 @@ pub struct State {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub playing: bool,
-    /// Guards the transport against a player whose audio the OS took away while it kept
-    /// reporting `Playing` (an iOS audio-session interruption).
-    playback_watch: PlaybackWatch,
     /// Encoded cover bytes last handed to the system Now Playing surface, keyed by song id and
     /// assets revision: seeking and pausing must not read the cover file again.
     now_playing_art: Option<(String, std::sync::Arc<[u8]>)>,
@@ -604,7 +535,6 @@ impl State {
             position_ms: 0,
             duration_ms: 0,
             playing: false,
-            playback_watch: PlaybackWatch::default(),
             now_playing_art: None,
             lyrics: Lyrics::default(),
             lyric_index: None,
@@ -866,14 +796,9 @@ impl State {
         self.audio_loading = false;
         match result {
             Ok(loaded) => {
-                // Another app (or a call) may still hold the audio session. Claim it before the
-                // player starts; a refusal leaves the song loaded and paused instead of
-                // starting a queue that would go silent.
-                let can_play = crate::ios_audio::ensure_active();
                 self.duration_ms = loaded.duration_ms;
                 self.position_ms = 0;
-                self.playing = can_play;
-                self.playback_watch.reset();
+                self.playing = true;
                 self.lyric_index = None;
                 self.lyric_hold_until = 0.0;
                 self.lyric_hold_shown = 0;
@@ -891,9 +816,7 @@ impl State {
                 }
                 loaded.player.set_volume(self.settings.volume);
                 loaded.player.set_muted(false);
-                if can_play {
-                    loaded.player.play();
-                }
+                loaded.player.play();
                 self.player = Some(loaded.player);
                 self.audio_error = None;
                 self.refresh_cache_stats();
@@ -997,11 +920,11 @@ impl State {
         if player.is_playing() {
             player.pause();
             self.playing = false;
-            self.playback_watch.reset();
-        } else if crate::ios_audio::ensure_active() {
+        } else {
             player.play();
-            self.playing = true;
-            self.playback_watch.reset();
+            // A player held by an iOS interruption resumes asynchronously through a rebind and
+            // reports `Resumed`; normal paused playback switches to playing at once.
+            self.playing = player.is_playing();
             // Resuming follows the current line again, wherever the user left the lyrics.
             self.lyric_hold_until = 0.0;
         }
@@ -1025,7 +948,6 @@ impl State {
         };
         player.seek(std::time::Duration::from_millis(position));
         self.position_ms = position;
-        self.playback_watch.reset();
         self.lyric_index = self.lyrics.index_at(position);
         self.lyric_hold_until = 0.0;
         self.follow_lyric(tx);
@@ -1041,13 +963,14 @@ impl State {
                     return;
                 }
                 if let Some(player) = &self.player {
-                    if !player.is_playing() && crate::ios_audio::ensure_active() {
+                    if !player.is_playing() {
                         player.play();
-                        self.playing = true;
-                        self.playback_watch.reset();
+                        self.playing = player.is_playing();
                         self.lyric_hold_until = 0.0;
-                        self.follow_lyric(tx);
-                        self.publish_now_playing();
+                        if self.playing {
+                            self.follow_lyric(tx);
+                            self.publish_now_playing();
+                        }
                     }
                 } else if let Some(id) = self
                     .playing_id
@@ -1062,7 +985,6 @@ impl State {
                 if let Some(player) = &self.player {
                     player.pause();
                 }
-                self.playback_watch.reset();
                 if self.playing {
                     self.playing = false;
                     self.publish_now_playing();
@@ -1148,10 +1070,9 @@ impl State {
         match self.settings.repeat {
             RepeatMode::One => {
                 if let Some(player) = &self.player {
-                    if crate::ios_audio::ensure_active() {
-                        player.play();
-                        self.playing = true;
-                        self.playback_watch.reset();
+                    player.play();
+                    self.playing = player.is_playing();
+                    if self.playing {
                         self.position_ms = 0;
                         self.lyric_index = None;
                         self.lyric_hold_until = 0.0;
@@ -1159,8 +1080,6 @@ impl State {
                         // alive without waiting for an audio event.
                         tx.wake_at(tx.clock() + 0.10);
                         tx.instant();
-                    } else {
-                        self.playing = false;
                     }
                 } else {
                     self.playing = false;
@@ -1343,15 +1262,13 @@ impl State {
         let position = std::time::Duration::from_millis(
             (self.duration_ms as f64 * f64::from(fraction)) as u64,
         );
-        // Scrubbing is a play action: start a paused (or finished) song here too, once the
-        // system lets the app have the audio session again.
-        if !player.is_playing() && crate::ios_audio::ensure_active() {
+        // Scrubbing is a play action: start a paused (or finished) song here too.
+        if !player.is_playing() {
             player.play();
-            self.playing = true;
+            self.playing = player.is_playing();
         }
         player.seek(position);
         self.position_ms = position.as_millis() as u64;
-        self.playback_watch.reset();
         self.lyric_index = self.lyrics.index_at(self.position_ms);
         self.lyric_hold_until = 0.0;
         self.follow_lyric(tx);
@@ -1373,13 +1290,12 @@ impl State {
         } else {
             at_ms
         };
-        if !player.is_playing() && crate::ios_audio::ensure_active() {
+        if !player.is_playing() {
             player.play();
-            self.playing = true;
+            self.playing = player.is_playing();
         }
         player.seek(std::time::Duration::from_millis(at_ms));
         self.position_ms = at_ms;
-        self.playback_watch.reset();
         self.lyric_index = self.lyrics.index_at(at_ms).or(Some(index));
         self.lyric_hold_until = 0.0;
         self.follow_lyric(tx);
@@ -1565,7 +1481,6 @@ impl State {
         }
         self.player = None;
         self.playing = false;
-        self.playback_watch.reset();
         self.now_playing_art = None;
         self.audio_loading = false;
         self.cover_image = None;
@@ -2139,19 +2054,12 @@ impl State {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         self.clock = clock;
-        // Consume it even when not playing, so a stale interruption never pauses a later play.
-        let interrupted = crate::ios_audio::take_interrupted();
-        // Lock-screen and headset commands arrive through our own queue; Rune's background host
-        // does not drain AppHandle updates while the screen is locked.
-        for command in crate::ios_audio::take_remote_commands() {
-            self.handle_remote_command(command, tx);
-            changed = true;
-        }
+        let visible = tx.window_visible();
 
         // An upload lands part by part; while the add page waits it reads how far the round
         // has come, so poll on a slow tick and redraw when another part is home.
-        // A song that is still downloading or decoding keeps a slow poll alive so the iOS
-        // background driver can keep the app's execution window renewed while the screen is locked.
+        // A song that is still downloading or decoding keeps a slow poll alive so Rune's iOS
+        // background driver keeps the app's background task renewed while the screen is locked.
         if self.audio_loading {
             tx.wake_at(clock + 0.5);
         }
@@ -2371,10 +2279,15 @@ impl State {
             .as_ref()
             .map(|player| player.take_events())
             .unwrap_or_default();
-        let ended = self.playing
-            && events
-                .iter()
-                .any(|event| matches!(event, AudioEvent::Ended));
+        let ended_event = events
+            .iter()
+            .any(|event| matches!(event, AudioEvent::Ended));
+        let interrupted_event = events
+            .iter()
+            .any(|event| matches!(event, AudioEvent::Interrupted));
+        let resumed_event = events
+            .iter()
+            .any(|event| matches!(event, AudioEvent::Resumed));
 
         // The output is terminal once the framework loses the device. Drop the dead player and
         // say why; the next play opens the song again and builds a fresh output.
@@ -2388,6 +2301,31 @@ impl State {
             self.audio_error = Some(message.clone());
             self.toast = Some(message);
             self.toast_until = clock + 4.0;
+            changed = true;
+        }
+
+        // iOS took the audio session for another app, a call or Siri: the framework suspended
+        // the player into `Interrupted` and woke us through its waker. Show the paused transport
+        // without calling `pause()` on the player, so an interruption the system clears with
+        // ShouldResume comes back on its own (the matching `Resumed` event puts the transport
+        // back into playing).
+        if interrupted_event && !resumed_event && self.playing {
+            if let Some(player) = &self.player {
+                let rate = u64::from(player.sample_rate().max(1));
+                self.position_ms = player
+                    .frame_position()
+                    .saturating_mul(1_000)
+                    .saturating_div(rate);
+            }
+            self.playing = false;
+            self.publish_now_playing();
+            changed = true;
+        }
+        if resumed_event && !self.playing && self.player.is_some() {
+            self.playing = true;
+            self.lyric_hold_until = 0.0;
+            self.follow_lyric(tx);
+            self.publish_now_playing();
             changed = true;
         }
 
@@ -2406,22 +2344,8 @@ impl State {
                 );
                 still = player.is_playing();
             }
-            // iOS announces that another app, a call or Siri took the audio session while the
-            // player still reports `Playing`: the sound is gone, so the transport shows paused.
-            let interrupted = interrupted && still;
-            if ended {
+            if ended_event {
                 self.advance_after_end(tx);
-                changed = true;
-            } else if interrupted {
-                if let Some(player) = &self.player {
-                    player.pause();
-                }
-                self.playing = false;
-                self.playback_watch.reset();
-                if let Some(position) = snapshot {
-                    self.position_ms = position;
-                }
-                self.publish_now_playing();
                 changed = true;
             } else if let Some(position) = snapshot {
                 // Only the playback pages draw the progress and lyrics. While the list is up
@@ -2444,33 +2368,17 @@ impl State {
                         changed = true;
                     }
                 }
-                // The interruption notification can be missed while the app is suspended; a
-                // player that still claims to be playing while the heard position has stopped
-                // moving is the same interruption, so the watch catches it too.
-                let stalled = still && self.playback_watch.stalled(position, clock);
-                if stalled {
-                    if let Some(player) = &self.player {
-                        player.pause();
-                    }
-                    self.playing = false;
-                    self.playback_watch.reset();
+                // The player stopped on its own (the framework paused it, or a test parked
+                // it): turn the transport paused on the next poll.
+                if still != self.playing {
+                    self.playing = still;
                     self.publish_now_playing();
                     changed = true;
                 }
-                if !stalled {
-                    if still != self.playing {
-                        self.playing = still;
-                        self.playback_watch.reset();
-                        self.publish_now_playing();
-                        changed = true;
-                    }
-                    if still && playback_page {
-                        tx.wake_at(clock + 0.10);
-                    } else if still && self.playing {
-                        // The list and the other pages do not draw the progress, but the watch
-                        // still has to run so an interrupted mini player flips to paused.
-                        tx.wake_at(clock + 0.50);
-                    }
+                // Only the visible playback page needs progress frames; hidden or locked
+                // screens are driven by audio events and timers instead of a periodic poll.
+                if still && playback_page && visible {
+                    tx.wake_at(clock + 0.10);
                 }
             }
         }
@@ -2493,7 +2401,7 @@ impl State {
             // A zero wake asks for the display's next frame instead of arming a timer: a
             // timer wake lands beside the display link's own frame and draws the disc
             // twice in a row (17 ms of turn, then 2 ms), which reads as a shaking label.
-            if self.screen == Screen::Song {
+            if visible && self.screen == Screen::Song {
                 tx.wake_after(std::time::Duration::ZERO);
             }
         } else {
@@ -2524,7 +2432,7 @@ impl State {
                 let carried = t * t * (3.0 - 2.0 * t);
                 self.cue_angle
                     .set(self.cue_from + (want - self.cue_from) * carried);
-                if t < 1.0 {
+                if t < 1.0 && visible {
                     // Display-rate frames, exactly like the disc: the arm is a moving part,
                     // not a value that can be scheduled at 60 Hz beside the display link.
                     tx.wake_after(std::time::Duration::ZERO);
@@ -2589,7 +2497,9 @@ impl State {
                     changed = true;
                 }
                 // The pill counts whole seconds; wake often enough to catch each boundary.
-                tx.wake_at(clock + 0.25);
+                if visible {
+                    tx.wake_at(clock + 0.25);
+                }
             }
         }
 
@@ -2633,14 +2543,7 @@ impl State {
             tx.wake_at(self.sync_message_until);
         }
 
-        self.sync_background_wanted();
         changed
-    }
-
-    /// Tells the iOS background driver whether playback or a song load still needs the app kept
-    /// alive while the screen is locked.
-    pub(crate) fn sync_background_wanted(&self) {
-        crate::ios_audio::set_background_wanted(self.playing || self.audio_loading);
     }
 }
 

@@ -1681,65 +1681,38 @@ fn a_system_interruption_reaches_the_transport_as_paused() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// When the system takes the audio away while the app is asleep, the player keeps reporting
-/// `Playing` but the heard position stops moving. Returning to the app must show the paused
-/// transport instead of a pause button that cannot pause anything.
+/// Progress and lyrics only change what is drawn on the playback pages. With the list up and
+/// a song running, poll asks for no periodic wake: audio events and timers wake the app.
 #[test]
-fn a_frozen_playback_position_shows_the_paused_transport() {
+fn playback_on_the_list_does_not_poll_while_the_audio_runs() {
     let (state, dir) = fixture();
-    let mut r = rt(playable(state));
-    let player = r.state.player.clone().expect("a player");
+    let mut state = playable(state);
+    state.screen = Screen::Music;
+    let player = state.player.clone().expect("a player");
     player.play();
-    r.state.playing = true;
-    let mut tx = rune::Tx::default();
-    // The first playing poll anchors the watch; across the next nine seconds the position
-    // does not move because no audio was pulled.
-    r.state.poll(1.0, &mut tx);
-    r.state.poll(10.0, &mut tx);
-    assert!(
-        !r.state.playing,
-        "a frozen position across the sleep is not playback"
-    );
-    assert!(!player.is_playing(), "the stale player is parked too");
-
-    let label = |r: &Runtime<State>| {
-        r.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("song/play"))
-            .and_then(|e| e.label)
-    };
+    state.playing = true;
+    let mut r = rt(state);
     r.frame(1.0 / 60.0);
-    r.settle_all();
-    assert_eq!(label(&r).as_deref(), Some("播放"));
-
-    // Tapping play re-anchors the watch; the next polls are close together, as they are in
-    // a running app, and healthy playback is not mistaken for a stall.
-    tap(&mut r, "song/play");
-    assert!(r.state.playing);
-    let now = r.state.clock;
-    r.state.poll(now + 0.1, &mut tx);
-    r.state.poll(now + 0.2, &mut tx);
-    assert!(
-        r.state.playing,
-        "a fresh baseline keeps healthy playback playing"
+    assert_eq!(
+        r.next_wake(),
+        None,
+        "a playing list waits for audio events instead of polling"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Lock-screen/headset commands wait in the app's own queue and are applied by the next poll,
-/// including background polls driven by the app rather than Rune's host.
+/// Lock-screen and headset commands route into the same transport methods the UI uses.
 #[test]
-fn a_queued_remote_command_runs_in_the_next_poll() {
+fn a_remote_pause_reaches_the_transport() {
     let (state, dir) = fixture();
     let mut state = playable(state);
     let player = state.player.clone().expect("a player");
     player.play();
     state.playing = true;
-    crate::ios_audio::submit_remote_command(crate::now_playing::RemoteCommand::Pause);
     let mut tx = rune::Tx::default();
-    state.poll(1.0, &mut tx);
-    assert!(!state.playing, "the queued pause reached the transport");
-    assert!(!player.is_playing(), "the queued pause reached the player");
+    state.handle_remote_command(crate::now_playing::RemoteCommand::Pause, &mut tx);
+    assert!(!state.playing, "the remote pause reached the transport");
+    assert!(!player.is_playing(), "the remote pause reached the player");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3670,7 +3643,7 @@ fn a_single_song_library_hides_the_reorder_button() {
     let (mut state, dir) = fixture();
     state.songs.truncate(1);
     state.selected = None;
-    let mut r = rt(state);
+    let r = rt(state);
     assert!(
         r.find("music/reorder").is_none(),
         "a one-song list offers no reordering"

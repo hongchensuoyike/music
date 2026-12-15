@@ -402,15 +402,8 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
     let clip = AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto)
         .map_err(|e| crate::tf!("error.play", &[("error", &e)]))?;
     let duration_ms = clip.duration().as_millis() as u64;
-    // Upstream's iOS backend uses a 3-buffer AudioQueue; ask for a 120 ms target so the small
-    // pool still covers scheduling jitter while the screen is locked without adding much latency.
-    let spec =
-        rune::AudioOutputSpec::new(rune::SampleFormat::F32, clip.sample_rate(), clip.channels());
-    #[cfg(target_os = "ios")]
-    let spec = spec.target_latency(std::time::Duration::from_millis(120));
-    let player = AudioClipPlayer::open_with_spec(clip, spec)
+    let player = AudioClipPlayer::open(clip)
         .map_err(|e| crate::tf!("error.audio_output", &[("error", &e)]))?;
-    crate::ios_audio::prioritize_audio_worker();
     player.set_volume(job.volume.clamp(0.0, 1.0));
 
     let cover = job

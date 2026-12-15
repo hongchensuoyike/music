@@ -28,9 +28,6 @@ pub const WINDOW_H_MAX: f32 = 10_000.0;
 pub const TABLET_MIN_W: f32 = 600.0;
 /// How long the lyrics stop following playback after the user scrolls them.
 pub const LYRIC_HOLD_SECS: f64 = 3.0;
-/// How long the heard position may stay frozen while the player claims to be playing before
-/// the app treats the audio as gone (iOS takes the session away without pausing the player).
-pub const PLAYBACK_STALL_SECS: f64 = 2.0;
 /// How long the music page keeps a failed round's banner. Long enough to read a wrapped URL,
 /// short enough that the notice never owns the list; the settings card keeps the failure.
 pub const NOTICE_SECS: f64 = 9.0;

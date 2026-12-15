@@ -5,7 +5,6 @@
 mod cache;
 mod cloud;
 mod i18n;
-mod ios_audio;
 mod model;
 mod now_playing;
 mod scenes;
@@ -26,10 +25,6 @@ use model::{Screen, State, PHONE_H, PHONE_W, TITLEBAR_H, WINDOW_H_MAX, WINDOW_H_
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.poll(clock, tx)
-}
-
-fn on_rest(s: &mut State, tx: &mut Tx) -> bool {
-    crate::ios_audio::rest_hook(s, tx)
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -101,7 +96,6 @@ fn app() -> App<State> {
         poll: Some(poll),
         on_key: Some(on_key),
         setup: Some(|s: &mut State, waker| {
-            crate::ios_audio::install(waker.clone());
             s.image_cache = Some(rune::ImageCache::new(waker.clone()));
             s.waker = Some(waker.clone());
             s.sync_latest.set_waker(waker.clone());
@@ -123,7 +117,6 @@ fn app() -> App<State> {
     };
 
     let app = App::new(spec)
-        .on_rest(on_rest)
         .centered()
         .titlebar(rune::Titlebar::new(TITLEBAR_H))
         .on_close(|s: &mut State, _tx: &mut Tx| {
@@ -138,10 +131,13 @@ fn app() -> App<State> {
                 .max_size((PHONE_W, WINDOW_H_MAX)),
         );
 
-    crate::now_playing::set_remote_command_handler(Some(Box::new(move |command| {
-        crate::ios_audio::submit_remote_command(command);
-    })));
     let handle = app.handle();
+    let remote_handle = handle.clone();
+    crate::now_playing::set_remote_command_handler(Some(Box::new(move |command| {
+        let handle = remote_handle.clone();
+        handle.update(move |s, tx| s.handle_remote_command(command, tx));
+    })));
+
     let app = app.on_ready(move |_window| {
         let handle = handle.clone();
         handle.update(|s, tx| {
