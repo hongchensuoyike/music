@@ -920,6 +920,106 @@ fn an_unphased_wheel_run_accumulates_fires_once_and_resets_after_a_pause() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The form pages (add, edit, edit lyrics) leave by a rightward pull, just like their back
+/// arrow: the same touch pull and trackpad two-finger swipe both work, and the lyrics editor
+/// remembers the page that opened it.
+#[test]
+fn rightward_swipes_return_from_add_edit_and_edit_lyrics() {
+    for trackpad in [false, true] {
+        let (state, dir) = fixture();
+        let mut r = rt(state);
+        tap(&mut r, "music/add");
+        assert!(r.find("screen/add").is_some());
+        let [x, y, w, h] = r.presented("add/details").unwrap().0;
+        let at = (x + w * 0.5, y + h * 0.5);
+        if trackpad {
+            trackpad_scroll(&mut r, at, 140.0, 0.0);
+        } else {
+            swipe_right(&mut r, at);
+        }
+        assert!(r.find("screen/music").is_some(), "add returns to the list");
+        assert!(r.find("screen/add").is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    for trackpad in [false, true] {
+        let (state, dir) = fixture();
+        let mut r = rt(state);
+        tap(&mut r, "song/aurora");
+        tap(&mut r, "song/edit");
+        assert!(r.find("screen/edit").is_some());
+        let [x, y, w, h] = r.presented("edit/details").unwrap().0;
+        let at = (x + w * 0.5, y + h * 0.5);
+        if trackpad {
+            trackpad_scroll(&mut r, at, 140.0, 0.0);
+        } else {
+            swipe_right(&mut r, at);
+        }
+        assert!(
+            r.find("screen/detail").is_some(),
+            "edit returns to the song page"
+        );
+        assert!(r.find("screen/edit").is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    for trackpad in [false, true] {
+        let (state, dir) = fixture();
+        let mut r = rt(state);
+        tap(&mut r, "song/aurora");
+        tap(&mut r, "song/edit");
+        tap(&mut r, "edit/lyrics");
+        assert!(r.find("screen/edit-lyrics").is_some());
+        let [x, y, w, h] = r.presented("edit-lyrics/card").unwrap().0;
+        let at = (x + w * 0.5, y + h * 0.5);
+        if trackpad {
+            trackpad_scroll(&mut r, at, 140.0, 0.0);
+        } else {
+            swipe_right(&mut r, at);
+        }
+        assert!(
+            r.find("screen/edit").is_some(),
+            "edit lyrics returns to the page that opened it"
+        );
+        assert!(r.find("screen/edit-lyrics").is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // Opened from the lyrics page's pencil, the lyrics editor goes back to the lyrics page.
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    tap(&mut r, "song/lyrics-preview");
+    tap(&mut r, "lyrics/edit");
+    assert!(r.find("screen/edit-lyrics").is_some());
+    let [x, y, w, h] = r.presented("edit-lyrics/card").unwrap().0;
+    swipe_right(&mut r, (x + w * 0.5, y + h * 0.5));
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "the lyrics editor returns to the lyrics page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+
+    // A short rightward pull is not a back gesture.
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    tap(&mut r, "music/add");
+    let [x, y, w, h] = r.presented("add/details").unwrap().0;
+    let (px, py) = (x + w * 0.5, y + h * 0.5);
+    r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Moved, px + 35.0, py, 0.02);
+    r.frame(1.0 / 60.0);
+    r.touch(1, rune::TouchPhase::Ended, px + 35.0, py, 0.04);
+    r.frame(1.0 / 60.0);
+    r.settle_all();
+    assert!(
+        r.find("screen/add").is_some(),
+        "a short pull keeps the add page"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A vertical pull on a row with a song in hand still pans the list instead of opening the
 /// song page, and a sideways pull short of the threshold leaves the list alone.
 #[test]

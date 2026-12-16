@@ -323,9 +323,10 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   opened it (`lyrics_edit_back`): back returns to the lyrics page when the lyrics-page pencil
   opened it, and to the song's fields when the edit page's row did. A finished song edit lands on
   the song page; a finished lyrics edit lands on whichever page opened the editor. Lyrics are
-  edited in a `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The pages
-  are part of the two-tab model: add/search stay in the music header, nothing new goes in the
-  bottom bar.
+  edited in a `rune_kit::TextArea`, and clearing them goes through a confirmation sheet. The add,
+  edit and edit-lyrics pages also leave on a rightward pull or trackpad two-finger right swipe
+  (`back_swipes`), the same trip as their back arrow. The pages are part of the two-tab model:
+  add/search stay in the music header, nothing new goes in the bottom bar.
 - **The library stays private, forever.** Songs, covers and lyrics live only in the user's own
   R2 bucket behind signed requests; the app never grows a public bucket, a share link, a public
   catalogue or a shared listen, and it hosts no content of its own. Copyright law is the reason:

@@ -107,9 +107,15 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     screen(
         s,
         "edit",
-        Some(header(s, t, crate::t!("edit.header"), None, true)),
-        body(items),
-        Some(footer(t, footer_items, safe_bottom)),
+        Some(back_swipes(header(
+            s,
+            t,
+            crate::t!("edit.header"),
+            None,
+            true,
+        ))),
+        back_swipes(body(items)),
+        Some(back_swipes(footer(t, footer_items, safe_bottom))),
     )
 }
 
@@ -217,9 +223,15 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     screen(
         s,
         "edit-lyrics",
-        Some(header(s, t, crate::t!("edit.lyrics_header"), None, true)),
-        body(items),
-        Some(footer(t, footer_items, safe_bottom)),
+        Some(back_swipes(header(
+            s,
+            t,
+            crate::t!("edit.lyrics_header"),
+            None,
+            true,
+        ))),
+        back_swipes(body(items)),
+        Some(back_swipes(footer(t, footer_items, safe_bottom))),
     )
 }
 

@@ -184,9 +184,15 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     screen(
         s,
         "add",
-        Some(header(s, t, crate::t!("add.header"), None, true)),
-        body(items),
-        Some(footer),
+        Some(back_swipes(header(
+            s,
+            t,
+            crate::t!("add.header"),
+            None,
+            true,
+        ))),
+        back_swipes(body(items)),
+        Some(back_swipes(footer)),
     )
 }
 

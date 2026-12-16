@@ -143,6 +143,18 @@ where
     })
 }
 
+/// A rightward pull across the page, or two fingers swiping right on a trackpad, is the same
+/// trip as the header's back arrow. The form pages (add, edit, edit lyrics) use this while
+/// leaving vertical scrolling and leftward drags to their content.
+pub fn back_swipes(root: El) -> El {
+    page_swipes(root, false, |s: &mut State, tx: &mut Tx, way| {
+        if way == PageSwipe::Right {
+            s.back();
+            tx.instant();
+        }
+    })
+}
+
 /// Reads a trackpad two-finger scroll as a page pull. Horizontal travel past `side_pt` acts as
 /// [`PageSwipe::Left`] or [`PageSwipe::Right`]; when `down` is set, downward vertical travel
 /// past [`SWIPE_DOWN_PT`] acts as [`PageSwipe::Down`]. Any other vertical wheel declines
