@@ -12,7 +12,7 @@ use crate::model::State;
 
 pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
-    let cover_name = s.edit.cover.as_ref().map(|h| h.name().to_string());
+    let cover_name = s.drafts.edit.cover.as_ref().map(|h| h.name().to_string());
 
     items.push(
         card(t)
@@ -34,33 +34,33 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     );
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
-                            s.edit.cover = Some(handle);
-                            s.edit.error = None;
+                            s.drafts.edit.cover = Some(handle);
+                            s.drafts.edit.error = None;
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.edit.error = Some(crate::t!("add.picker_failed").into()),
+                        Err(_) => s.drafts.edit.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             ))
             .child(divider(t))
             .child(field_label(t, crate::t!("edit.title")))
             .child(
-                TextInput::new(&s.edit.title)
+                TextInput::new(&s.drafts.edit.title)
                     .placeholder(crate::t!("add.title_placeholder"))
                     .width(None)
                     .height(metrics::FIELD_H)
-                    .on_edit(|s: &mut State| &mut s.edit.title)
+                    .on_edit(|s: &mut State| &mut s.drafts.edit.title)
                     .build(k)
                     .key("edit/title"),
             )
             .child(field_label(t, crate::t!("edit.artist")))
             .child(
-                TextInput::new(&s.edit.artist)
+                TextInput::new(&s.drafts.edit.artist)
                     .placeholder(crate::t!("add.artist_placeholder"))
                     .width(None)
                     .height(metrics::FIELD_H)
-                    .on_edit(|s: &mut State| &mut s.edit.artist)
+                    .on_edit(|s: &mut State| &mut s.drafts.edit.artist)
                     .build(k)
                     .key("edit/artist"),
             ),
@@ -87,12 +87,12 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         items.push(notice(t, crate::t!("edit.needs_r2")).key("edit/no-r2"));
     }
 
-    if let Some(error) = &s.edit.error {
+    if let Some(error) = &s.drafts.edit.error {
         items.push(error_notice(t, error.clone()).key("edit/error"));
     }
 
-    let ready = s.edit.ready() && s.settings.is_configured();
-    let label = if s.edit.saving {
+    let ready = s.drafts.edit.ready() && s.settings.is_configured();
+    let label = if s.drafts.edit.saving {
         crate::t!("edit.saving")
     } else {
         crate::t!("edit.save")
@@ -100,7 +100,7 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut footer_items = vec![primary(t, label, "edit/save", ready, |s: &mut State| {
         s.save_edit();
     })];
-    if s.edit.saving {
+    if s.drafts.edit.saving {
         footer_items.insert(0, busy(t, k, crate::t!("edit.saving")));
     }
 
@@ -122,6 +122,7 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
 pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
     let file_name = s
+        .drafts
         .lyrics_edit
         .file
         .as_ref()
@@ -132,11 +133,11 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             .key("edit-lyrics/card")
             .child(field_label(t, crate::t!("edit.lyrics")))
             .child(
-                TextArea::new(&s.lyrics_edit.text)
+                TextArea::new(&s.drafts.lyrics_edit.text)
                     .placeholder(crate::t!("edit.lyrics_placeholder"))
                     .width(None)
                     .rows(14)
-                    .on_edit(|s: &mut State| &mut s.lyrics_edit.text)
+                    .on_edit(|s: &mut State| &mut s.drafts.lyrics_edit.text)
                     .build(k)
                     .key("edit-lyrics/text"),
             )
@@ -154,12 +155,14 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     .filter(crate::t!("add.lyrics_filter"), &["lrc", "txt"]);
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
-                            s.lyrics_edit.file = Some(handle);
-                            s.lyrics_edit.error = None;
+                            s.drafts.lyrics_edit.file = Some(handle);
+                            s.drafts.lyrics_edit.error = None;
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.lyrics_edit.error = Some(crate::t!("add.picker_failed").into()),
+                        Err(_) => {
+                            s.drafts.lyrics_edit.error = Some(crate::t!("add.picker_failed").into())
+                        }
                     });
                 },
             )),
@@ -178,14 +181,14 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         items.push(notice(t, crate::t!("edit.needs_r2")).key("edit-lyrics/no-r2"));
     }
 
-    if let Some(error) = &s.lyrics_edit.error {
+    if let Some(error) = &s.drafts.lyrics_edit.error {
         items.push(error_notice(t, error.clone()).key("edit-lyrics/error"));
     }
 
     // One row of actions: the delete on the left, the save on the right, and the save alone
     // (full width) when there is nothing to clear. While a save is in flight its slot holds
     // the status line and the save waits disabled in place.
-    let saving = s.lyrics_edit.saving;
+    let saving = s.drafts.lyrics_edit.saving;
     let save = primary(
         t,
         crate::t!("edit.save"),
@@ -208,7 +211,7 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     crate::t!("edit.lyrics_clear"),
                     "edit-lyrics/clear",
                     |s| {
-                        s.lyrics_clear_confirm = true;
+                        s.ui.lyrics_clear_confirm = true;
                     },
                 )
                 .h(50.0),

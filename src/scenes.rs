@@ -35,80 +35,80 @@ pub(crate) fn scene_music(s: &mut State) {
 
 pub(crate) fn scene_empty(s: &mut State) {
     scene_music(s);
-    s.songs.clear();
-    s.selected = None;
+    s.list.songs.clear();
+    s.list.selected = None;
 }
 
 /// The list in reorder mode: the header swaps its add and search controls for the hint and
 /// the done button, and every row shows a grip in place of its duration.
 pub(crate) fn scene_reorder(s: &mut State) {
     scene_music(s);
-    s.reorder = true;
+    s.list.reorder = true;
 }
 
 pub(crate) fn scene_search(s: &mut State) {
     scene_music(s);
-    s.search_open = true;
-    s.search = TextEdit::new("aurora");
+    s.list.search_open = true;
+    s.list.search = TextEdit::new("aurora");
 }
 
 /// A search that matched a lyric line rather than a title: the row shows the line.
 pub(crate) fn scene_search_lyrics(s: &mut State) {
     scene_music(s);
-    s.search_open = true;
-    s.search = TextEdit::new("quiet harbour");
+    s.list.search_open = true;
+    s.list.search = TextEdit::new("quiet harbour");
     let lines: Vec<String> = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE)
         .lines
         .into_iter()
         .map(|line| line.text)
         .collect();
-    s.index.set_lines("aurora", &lines);
+    s.list.index.set_lines("aurora", &lines);
     // Nothing to read from a fixture cache: keep these lines instead of letting the first
     // poll rebuild the index from an empty directory.
-    s.index_dirty = false;
+    s.list.index_dirty = false;
 }
 
 pub(crate) fn scene_playing(s: &mut State) {
     scene_music(s);
-    if let Some(song) = s.songs.first() {
-        s.selected = Some(song.id.clone());
-        s.playing_id = Some(song.id.clone());
-        s.duration_ms = song.duration_ms;
+    if let Some(song) = s.list.songs.first() {
+        s.list.selected = Some(song.id.clone());
+        s.playback.playing_id = Some(song.id.clone());
+        s.playback.duration_ms = song.duration_ms;
     }
     let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
         .expect("a one-second silent clip");
     if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
         player.set_volume(0.0);
-        s.player = Some(player);
+        s.playback.player = Some(player);
     }
-    s.playing = false;
+    s.playback.playing = false;
 }
 
 /// The list with the mini player's level card open above it, the way the speaker opens it.
 pub(crate) fn scene_music_volume(s: &mut State) {
     scene_playing(s);
     s.settings.volume = 0.62;
-    s.volume_popover = true;
+    s.playback.volume_popover = true;
 }
 
 pub(crate) fn scene_detail(s: &mut State) {
     scene_music(s);
     s.screen = Screen::Song;
-    if let Some(song) = s.songs.first() {
-        s.selected = Some(song.id.clone());
-        s.playing_id = Some(song.id.clone());
-        s.duration_ms = song.duration_ms;
+    if let Some(song) = s.list.songs.first() {
+        s.list.selected = Some(song.id.clone());
+        s.playback.playing_id = Some(song.id.clone());
+        s.playback.duration_ms = song.duration_ms;
     }
-    s.position_ms = 16_000;
-    s.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
-    s.lyric_index = s.lyrics.index_at(s.position_ms);
+    s.playback.position_ms = 16_000;
+    s.playback.lyrics = crate::model::lyrics::parse(crate::model::lyrics::FIXTURE);
+    s.playback.lyric_index = s.playback.lyrics.index_at(s.playback.position_ms);
 }
 
 /// The same page with the record turning: the arm is down on the groove, so a snapshot shows
 /// the pose the arm spends most of its time in.
 pub(crate) fn scene_detail_playing(s: &mut State) {
     scene_detail(s);
-    s.playing = true;
+    s.playback.playing = true;
     let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
         .expect("a one-second silent clip");
     if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
@@ -116,12 +116,12 @@ pub(crate) fn scene_detail_playing(s: &mut State) {
         // Playing for real, so the poll keeps the state and the arm comes down onto the
         // record; a silent clip keeps the snapshot quiet.
         player.play();
-        s.player = Some(player);
+        s.playback.player = Some(player);
     }
     // The snapshot starts where the cue has already landed: the arm is on the groove.
-    s.cue_angle.set(0.0);
-    s.cue_from = 0.0;
-    s.cue_to = 0.0;
+    s.playback.cue_angle.set(0.0);
+    s.playback.cue_from = 0.0;
+    s.playback.cue_to = 0.0;
 }
 
 /// The full lyrics page, opened from the five-line preview on the song page.
@@ -134,43 +134,43 @@ pub(crate) fn scene_lyrics(s: &mut State) {
 /// playback does not re-centre the active line.
 pub(crate) fn scene_lyrics_hold(s: &mut State) {
     scene_lyrics(s);
-    s.playing = true;
-    s.clock = 0.0;
-    s.lyric_hold_until = crate::model::LYRIC_HOLD_SECS;
-    s.lyric_hold_shown = 3;
+    s.playback.playing = true;
+    s.playback.clock = 0.0;
+    s.playback.lyric_hold_until = crate::model::LYRIC_HOLD_SECS;
+    s.playback.lyric_hold_shown = 3;
 }
 
 pub(crate) fn scene_detail_sleep(s: &mut State) {
     scene_detail(s);
     s.settings.repeat = crate::model::settings::RepeatMode::One;
-    s.sleep.set(30, 0.0);
-    s.sleep.tick(30.0 * 60.0 - 95.0);
-    s.sleep_sheet_open = true;
+    s.playback.sleep.set(30, 0.0);
+    s.playback.sleep.tick(30.0 * 60.0 - 95.0);
+    s.playback.sleep_sheet_open = true;
 }
 
 /// The level card floating above the transport, opened from the speaker beside it.
 pub(crate) fn scene_detail_volume(s: &mut State) {
     scene_detail(s);
     s.settings.volume = 0.62;
-    s.volume_popover = true;
+    s.playback.volume_popover = true;
 }
 
 pub(crate) fn scene_add(s: &mut State) {
     scene_music(s);
     s.screen = Screen::Add;
-    s.add.audio = Some(FileHandle::from_bytes("Aurora.mp3", Vec::new()));
-    s.add.cover = Some(FileHandle::from_bytes("aurora.jpg", Vec::new()));
-    s.add.lyrics = Some(FileHandle::from_bytes("aurora.lrc", Vec::new()));
-    s.add.title = TextEdit::new("Aurora");
-    s.add.artist = TextEdit::new("Aria");
+    s.drafts.add.audio = Some(FileHandle::from_bytes("Aurora.mp3", Vec::new()));
+    s.drafts.add.cover = Some(FileHandle::from_bytes("aurora.jpg", Vec::new()));
+    s.drafts.add.lyrics = Some(FileHandle::from_bytes("aurora.lrc", Vec::new()));
+    s.drafts.add.title = TextEdit::new("Aurora");
+    s.drafts.add.artist = TextEdit::new("Aria");
 }
 
 /// The song page's pencil: title, artist, cover and the way into the lyrics editor.
 pub(crate) fn scene_edit(s: &mut State) {
     scene_detail(s);
     s.screen = Screen::Edit;
-    if let Some(song) = s.songs.first() {
-        s.edit = crate::model::EditDraft {
+    if let Some(song) = s.list.songs.first() {
+        s.drafts.edit = crate::model::EditDraft {
             song_id: song.id.clone(),
             title: TextEdit::new(song.title.clone()),
             artist: TextEdit::new(song.artist.clone()),
@@ -185,8 +185,8 @@ pub(crate) fn scene_edit(s: &mut State) {
 pub(crate) fn scene_edit_lyrics(s: &mut State) {
     scene_detail(s);
     s.screen = Screen::EditLyrics;
-    if let Some(song) = s.songs.first() {
-        s.lyrics_edit = crate::model::LyricsDraft {
+    if let Some(song) = s.list.songs.first() {
+        s.drafts.lyrics_edit = crate::model::LyricsDraft {
             song_id: song.id.clone(),
             text: TextEdit::new(
                 crate::model::lyrics::FIXTURE
@@ -219,28 +219,28 @@ pub(crate) fn scene_settings(s: &mut State) {
 pub(crate) fn scene_settings_connected(s: &mut State) {
     scene_settings(s);
     s.settings = demo_settings();
-    s.form = crate::model::SettingsForm::from_settings(&s.settings);
-    s.conn = ConnState::Ready {
+    s.drafts.form = crate::model::SettingsForm::from_settings(&s.settings);
+    s.cloud.conn = ConnState::Ready {
         created_bucket: false,
         created_library: false,
     };
-    s.last_sync_ms = crate::model::now_ms() - 120_000;
-    s.cache_bytes = 84_000_000;
-    s.cache_files = 18;
-    s.cache_dirs = 6;
+    s.cloud.last_sync_ms = crate::model::now_ms() - 120_000;
+    s.ui.cache_bytes = 84_000_000;
+    s.ui.cache_files = 18;
+    s.ui.cache_dirs = 6;
 }
 
 pub(crate) fn scene_settings_syncing(s: &mut State) {
     scene_settings_connected(s);
-    s.sync = SyncState::Syncing;
-    s.conn = ConnState::Checking;
-    s.last_sync_ms = 0;
+    s.cloud.sync = SyncState::Syncing;
+    s.cloud.conn = ConnState::Checking;
+    s.cloud.last_sync_ms = 0;
 }
 
 pub(crate) fn scene_settings_error(s: &mut State) {
     scene_settings_connected(s);
-    s.sync = SyncState::Error;
+    s.cloud.sync = SyncState::Error;
     let timeout = crate::t!("error.timeout");
-    s.conn = ConnState::Error(crate::tf!("r2.network", &[("error", &timeout)]));
-    s.sync_message = Some(crate::tf!("r2.network", &[("error", &timeout)]));
+    s.cloud.conn = ConnState::Error(crate::tf!("r2.network", &[("error", &timeout)]));
+    s.cloud.sync_message = Some(crate::tf!("r2.network", &[("error", &timeout)]));
 }

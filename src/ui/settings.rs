@@ -60,7 +60,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
     // launch read is still out, the page waits for it rather than drawing a form the pair may
     // make unnecessary.
     let configured = s.settings.is_configured();
-    if (!configured && !s.credential_pending) || matches!(s.conn, ConnState::Error(_)) {
+    if (!configured && !s.cloud.credential_pending) || matches!(s.cloud.conn, ConnState::Error(_)) {
         items.push(cloud_form(s, t, k));
     }
 
@@ -73,7 +73,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .w_full()
                     .center_y()
                     .child(
-                        text(cache::human_bytes(s.cache_bytes))
+                        text(cache::human_bytes(s.ui.cache_bytes))
                             .font(rune::TextStyle::new(22.0, 620.0))
                             .color(t.text)
                             .grow(1.0),
@@ -81,7 +81,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                     .child(
                         text(crate::tf!(
                             "settings.cache_count",
-                            &[("songs", &s.cache_dirs), ("files", &s.cache_files)]
+                            &[("songs", &s.ui.cache_dirs), ("files", &s.ui.cache_files)]
                         ))
                         .font(CAPTION)
                         .color(t.muted),
@@ -90,7 +90,7 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
             .child(
                 text(crate::tf!(
                     "settings.lyrics_indexed",
-                    &[("count", &s.index.songs)]
+                    &[("count", &s.list.index.songs)]
                 ))
                 .font(CAPTION)
                 .color(t.muted)
@@ -108,8 +108,8 @@ pub fn settings(s: &State, t: &AppTheme, k: &Kit) -> El {
                 t,
                 crate::t!("settings.clear_cache"),
                 "settings/clear-cache",
-                s.cache_bytes > 0,
-                |s: &mut State| s.clear_cache_confirm = true,
+                s.ui.cache_bytes > 0,
+                |s: &mut State| s.ui.clear_cache_confirm = true,
             )),
     );
 
@@ -148,32 +148,32 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
         .key("settings/cloud")
         .child(field_label(t, crate::t!("settings.account")))
         .child(
-            TextInput::new(&s.form.account)
+            TextInput::new(&s.drafts.form.account)
                 .placeholder(crate::t!("settings.account"))
                 .width(None)
                 .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.account)
+                .on_edit(|s: &mut State| &mut s.drafts.form.account)
                 .build(k)
                 .key("settings/account"),
         )
         .child(field_label(t, crate::t!("settings.access")))
         .child(
-            TextInput::new(&s.form.access)
+            TextInput::new(&s.drafts.form.access)
                 .placeholder(crate::t!("settings.access_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.form.access)
+                .on_edit(|s: &mut State| &mut s.drafts.form.access)
                 .build(k)
                 .key("settings/access"),
         )
         .child(field_label(t, crate::t!("settings.secret")))
         .child(
-            TextInput::new(&s.form.secret)
+            TextInput::new(&s.drafts.form.secret)
                 .placeholder(crate::t!("settings.secret_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
                 .secure()
-                .on_edit(|s: &mut State| &mut s.form.secret)
+                .on_edit(|s: &mut State| &mut s.drafts.form.secret)
                 .build(k)
                 .key("settings/secret"),
         )
@@ -206,10 +206,10 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
 }
 
 fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
-    let (color, label) = match &s.conn {
+    let (color, label) = match &s.cloud.conn {
         ConnState::Unset => (t.faint, crate::t!("settings.unset").to_string()),
         ConnState::Configured => (t.warn, crate::t!("settings.configured").to_string()),
-        ConnState::Checking if s.credential_pending => {
+        ConnState::Checking if s.cloud.credential_pending => {
             (t.warn, crate::t!("settings.vault_loading").to_string())
         }
         ConnState::Checking => (t.warn, crate::t!("settings.checking").to_string()),
@@ -236,7 +236,7 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(
             text(label)
                 .font(LABEL)
-                .color(if matches!(&s.conn, ConnState::Error(_)) {
+                .color(if matches!(&s.cloud.conn, ConnState::Error(_)) {
                     t.danger
                 } else {
                     t.text
@@ -251,7 +251,7 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         status = status.child(remove_button(t));
     }
     let mut card = card(t).key("settings/status").child(status);
-    if s.sync == SyncState::Syncing {
+    if s.cloud.sync == SyncState::Syncing {
         card = card.child(
             row()
                 .gap(metrics::GAP)
@@ -264,11 +264,11 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
                 ),
         );
     }
-    if s.last_sync_ms > 0 {
+    if s.cloud.last_sync_ms > 0 {
         card = card.child(
             text(crate::tf!(
                 "settings.last_sync",
-                &[("when", &relative_time(s.last_sync_ms))]
+                &[("when", &relative_time(s.cloud.last_sync_ms))]
             ))
             .font(CAPTION)
             .color(t.muted),
@@ -292,7 +292,7 @@ fn remove_button(t: &AppTheme) -> El {
         .hover(t.danger.alpha(0.2))
         .press_scale(0.94)
         .motion(motion::SNAPPY)
-        .on_press(|s: &mut State| s.remove_creds_confirm = true)
+        .on_press(|s: &mut State| s.ui.remove_creds_confirm = true)
         .child(icons::trash(16.0, t.danger))
 }
 

@@ -30,33 +30,33 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Escape => {
-            if s.delete_confirm.is_some() {
-                s.delete_confirm = None;
-            } else if s.lyrics_clear_confirm {
-                s.lyrics_clear_confirm = false;
-            } else if s.clear_cache_confirm {
-                s.clear_cache_confirm = false;
-            } else if s.remove_creds_confirm {
-                s.remove_creds_confirm = false;
-            } else if s.volume_popover {
-                s.volume_popover = false;
-            } else if s.sleep_sheet_open {
-                s.sleep_sheet_open = false;
-            } else if s.reorder && s.screen == Screen::Music {
+            if s.ui.delete_confirm.is_some() {
+                s.ui.delete_confirm = None;
+            } else if s.ui.lyrics_clear_confirm {
+                s.ui.lyrics_clear_confirm = false;
+            } else if s.ui.clear_cache_confirm {
+                s.ui.clear_cache_confirm = false;
+            } else if s.ui.remove_creds_confirm {
+                s.ui.remove_creds_confirm = false;
+            } else if s.playback.volume_popover {
+                s.playback.volume_popover = false;
+            } else if s.playback.sleep_sheet_open {
+                s.playback.sleep_sheet_open = false;
+            } else if s.list.reorder && s.screen == Screen::Music {
                 s.toggle_reorder(tx);
             } else if s.screen != Screen::Music {
                 s.back();
-            } else if s.search_open {
-                s.search_open = false;
-                s.search = rune::TextEdit::new("");
+            } else if s.list.search_open {
+                s.list.search_open = false;
+                s.list.search = rune::TextEdit::new("");
             } else {
                 return false;
             }
             true
         }
-        Key::Text(text) if text == "/" && s.screen == Screen::Music && !s.reorder => {
-            s.search_open = true;
-            s.music_chrome.show();
+        Key::Text(text) if text == "/" && s.screen == Screen::Music && !s.list.reorder => {
+            s.list.search_open = true;
+            s.list.music_chrome.show();
             tx.focus("music/search-input", true);
             true
         }
@@ -96,17 +96,17 @@ fn app() -> App<State> {
         poll: Some(poll),
         on_key: Some(on_key),
         setup: Some(|s: &mut State, waker| {
-            s.image_cache = Some(rune::ImageCache::new(waker.clone()));
-            s.waker = Some(waker.clone());
-            s.sync_latest.set_waker(waker.clone());
-            s.upload_latest.set_waker(waker.clone());
-            s.load_latest.set_waker(waker.clone());
-            s.delete_latest.set_waker(waker.clone());
-            s.edit_latest.set_waker(waker.clone());
-            s.lyrics_latest.set_waker(waker.clone());
-            s.prefetch_latest.set_waker(waker.clone());
-            s.credential_latest.set_waker(waker.clone());
-            s.order_latest.set_waker(waker);
+            s.playback.image_cache = Some(rune::ImageCache::new(waker.clone()));
+            s.playback.waker = Some(waker.clone());
+            s.cloud.sync_latest.set_waker(waker.clone());
+            s.cloud.upload_latest.set_waker(waker.clone());
+            s.cloud.load_latest.set_waker(waker.clone());
+            s.cloud.delete_latest.set_waker(waker.clone());
+            s.cloud.edit_latest.set_waker(waker.clone());
+            s.cloud.lyrics_latest.set_waker(waker.clone());
+            s.cloud.prefetch_latest.set_waker(waker.clone());
+            s.cloud.credential_latest.set_waker(waker.clone());
+            s.cloud.order_latest.set_waker(waker);
         }),
         ..AppSpec::new(
             "Music",
@@ -122,7 +122,7 @@ fn app() -> App<State> {
         .on_close(|s: &mut State, _tx: &mut Tx| {
             s.stop_audio();
             // The store read outlives a closed window; nothing it brings back can land.
-            s.credential_latest.cancel();
+            s.cloud.credential_latest.cancel();
         })
         .window_options(
             WindowOptions::default()
@@ -141,7 +141,7 @@ fn app() -> App<State> {
     let app = app.on_ready(move |_window| {
         let handle = handle.clone();
         handle.update(|s, tx| {
-            s.ready = true;
+            s.ui.ready = true;
             s.refresh_cache_stats();
             s.start_sync_if_configured(tx);
             tx.instant();

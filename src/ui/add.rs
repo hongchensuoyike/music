@@ -10,9 +10,9 @@ use crate::model::{Screen, State};
 pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     let mut items: Vec<El> = Vec::new();
 
-    let audio_name = s.add.audio.as_ref().map(|h| h.name().to_string());
-    let cover_name = s.add.cover.as_ref().map(|h| h.name().to_string());
-    let lyrics_name = s.add.lyrics.as_ref().map(|h| h.name().to_string());
+    let audio_name = s.drafts.add.audio.as_ref().map(|h| h.name().to_string());
+    let cover_name = s.drafts.add.cover.as_ref().map(|h| h.name().to_string());
+    let lyrics_name = s.drafts.add.lyrics.as_ref().map(|h| h.name().to_string());
 
     items.push(
         card(t)
@@ -34,15 +34,15 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     );
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
-                            if s.add.title.text.trim().is_empty() {
-                                s.add.title = TextEdit::new(cache::file_stem(handle.name()));
+                            if s.drafts.add.title.text.trim().is_empty() {
+                                s.drafts.add.title = TextEdit::new(cache::file_stem(handle.name()));
                             }
-                            s.add.audio = Some(handle);
-                            s.add.error = None;
+                            s.drafts.add.audio = Some(handle);
+                            s.drafts.add.error = None;
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
+                        Err(_) => s.drafts.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             ))
@@ -64,11 +64,11 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     );
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
-                            s.add.cover = Some(handle);
+                            s.drafts.add.cover = Some(handle);
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
+                        Err(_) => s.drafts.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             ))
@@ -87,11 +87,11 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     .filter(crate::t!("add.lyrics_filter"), &["lrc", "txt"]);
                     tx.pick_file(options, |s: &mut State, result, tx| match result {
                         Ok(Some(handle)) => {
-                            s.add.lyrics = Some(handle);
+                            s.drafts.add.lyrics = Some(handle);
                             tx.instant();
                         }
                         Ok(None) => {}
-                        Err(_) => s.add.error = Some(crate::t!("add.picker_failed").into()),
+                        Err(_) => s.drafts.add.error = Some(crate::t!("add.picker_failed").into()),
                     });
                 },
             )),
@@ -101,27 +101,27 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     details = details
         .child(field_label(t, crate::t!("add.title")))
         .child(
-            TextInput::new(&s.add.title)
+            TextInput::new(&s.drafts.add.title)
                 .placeholder(crate::t!("add.title_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.add.title)
+                .on_edit(|s: &mut State| &mut s.drafts.add.title)
                 .build(k)
                 .key("add/title"),
         )
         .child(field_label(t, crate::t!("add.artist")))
         .child(
-            TextInput::new(&s.add.artist)
+            TextInput::new(&s.drafts.add.artist)
                 .placeholder(crate::t!("add.artist_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
-                .on_edit(|s: &mut State| &mut s.add.artist)
+                .on_edit(|s: &mut State| &mut s.drafts.add.artist)
                 .build(k)
                 .key("add/artist"),
         );
     items.push(details);
 
-    if let Some(error) = &s.add.error {
+    if let Some(error) = &s.drafts.add.error {
         items.push(error_notice(t, error.clone()).key("add/error"));
     }
 
@@ -145,8 +145,8 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         );
     }
 
-    let ready = s.add.ready() && s.settings.is_configured() && !s.add.uploading;
-    let label = if s.add.uploading {
+    let ready = s.drafts.add.ready() && s.settings.is_configured() && !s.drafts.add.uploading;
+    let label = if s.drafts.add.uploading {
         crate::t!("add.uploading")
     } else {
         crate::t!("add.upload")
@@ -160,7 +160,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             s.begin_upload();
         },
     )];
-    if s.add.uploading {
+    if s.drafts.add.uploading {
         footer_items.insert(
             0,
             row()
@@ -200,12 +200,13 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
 /// come first, before the first byte can be reported.
 fn upload_status(s: &State) -> String {
     let total = s
+        .drafts
         .add
         .audio
         .as_ref()
         .and_then(|handle| handle.size())
         .unwrap_or(0);
-    let sent = s.upload_sent.load(Ordering::Relaxed).min(total);
+    let sent = s.cloud.upload_sent.load(Ordering::Relaxed).min(total);
     if total == 0 || sent == 0 {
         return crate::t!("add.busy").into();
     }

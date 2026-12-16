@@ -41,24 +41,24 @@ const LIST_KEY: &str = "music/list";
 pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let search = ui_icon(
         t,
-        icons::search(16.5, if s.search_open { t.brand } else { t.text }),
+        icons::search(16.5, if s.list.search_open { t.brand } else { t.text }),
         "music/search",
         crate::t!("music.search"),
         |s: &mut State, tx: &mut Tx| {
             // A query would filter the list the mode is reordering, so search leaves the
             // mode first; the order it saved stays.
-            if s.reorder {
+            if s.list.reorder {
                 s.toggle_reorder(tx);
             }
-            s.search_open = !s.search_open;
-            if s.search_open {
-                s.music_chrome.show();
+            s.list.search_open = !s.list.search_open;
+            if s.list.search_open {
+                s.list.music_chrome.show();
                 tx.focus("music/search-input", true);
             } else {
-                s.search = TextEdit::new("");
+                s.list.search = TextEdit::new("");
             }
         },
-        s.search_open,
+        s.list.search_open,
     );
     let add = ui_icon(
         t,
@@ -66,7 +66,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         "music/add",
         crate::t!("music.add"),
         |s: &mut State, _tx: &mut Tx| {
-            s.add.reset();
+            s.drafts.add.reset();
             s.go(Screen::Add);
         },
         false,
@@ -75,15 +75,15 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     // place in the bar, and the mode only lights it up. Tapping the lit button saves.
     let reorder = ui_icon(
         t,
-        icons::sort(16.5, if s.reorder { t.brand } else { t.text }),
+        icons::sort(16.5, if s.list.reorder { t.brand } else { t.text }),
         "music/reorder",
-        if s.reorder {
+        if s.list.reorder {
             crate::t!("music.reorder_done")
         } else {
             crate::t!("music.reorder")
         },
         |s: &mut State, tx: &mut Tx| s.toggle_reorder(tx),
-        s.reorder,
+        s.list.reorder,
     );
 
     // Opening the search box clears the bar for it: the add button hides and the box takes its
@@ -100,12 +100,12 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
         // while it moves. Only the horizontal overflow is cut: the buttons' focus rings still
         // draw below the bar's bottom edge.
         .clip_x();
-    if s.search_open {
+    if s.list.search_open {
         bar = bar.child(search_box(s, t, k)).child(search);
     } else {
         bar = bar.child(add).child(el().grow(1.0));
         // One song has no order to change, so the way in only appears once there are two.
-        if s.songs.len() > 1 {
+        if s.list.songs.len() > 1 {
             bar = bar.child(reorder);
         }
         bar = bar.child(search);
@@ -126,7 +126,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     // The bar's right-to-left pull opens search through the gesture arena, and only while the
     // bar is in its ordinary state: an open search box keeps its own text selection, and
     // reorder mode leaves the bar's buttons alone.
-    let header = if s.search_open || s.reorder {
+    let header = if s.list.search_open || s.list.reorder {
         header
     } else {
         header
@@ -135,7 +135,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                     arena.add(PanRecognizer::horizontal().with_slop(SWIPE_LEFT_PT));
                 },
                 |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
-                    if s.search_open || s.reorder {
+                    if s.list.search_open || s.list.reorder {
                         return;
                     }
                     let RecognizerOutput::Pan {
@@ -161,7 +161,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             // gesture across the bar opens the box, while a vertical scroll declines.
             .on_wheel(|s: &mut State, ev: WheelEvent, tx: &mut Tx| {
                 wheel_page_swipe(s, tx, ev, false, SWIPE_LEFT_PT, |s, tx, way| {
-                    if way == PageSwipe::Left && !s.search_open && !s.reorder {
+                    if way == PageSwipe::Left && !s.list.search_open && !s.list.reorder {
                         open_search_from_swipe(s, tx);
                     }
                 })
@@ -172,7 +172,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     // Reorder mode owns the page: no connect or sync banner pushes the rows around while
     // their order is being changed.
-    if s.reorder {
+    if s.list.reorder {
         // Nothing above the list.
     } else if !s.settings.is_configured() {
         blocks.push(
@@ -199,7 +199,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 )
                 .child(icons::chevron(13.0, t.brand)),
         );
-    } else if let Some(error) = &s.sync_message {
+    } else if let Some(error) = &s.cloud.sync_message {
         blocks.push(
             // The notice fades and its slot closes on the kit's settle spring, so the rows
             // take the room back instead of jumping under it. A tap closes it at once.
@@ -233,7 +233,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let row_h = s.settings.row_h as f32;
     let rows_version = list_version(s, &row_indices);
     if row_indices.is_empty() {
-        blocks.push(if s.search.text.trim().is_empty() {
+        blocks.push(if s.list.search.text.trim().is_empty() {
             empty(
                 t,
                 icons::music(26.0, t.faint),
@@ -250,7 +250,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
             )
             .key("music/no-matches")
         });
-    } else if s.reorder {
+    } else if s.list.reorder {
         // Reorder mode: the kit's sortable list owns the rows, windowed to the mounted
         // viewport so a long library does not build every row. Its move (a pointer drop or a
         // keyboard lift) is the one place the order changes; the list keeps the page key so
@@ -267,7 +267,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                     move |s: &State, index| {
                         let song_id = ids
                             .get(index)
-                            .and_then(|&song| s.songs.get(song))
+                            .and_then(|&song| s.list.songs.get(song))
                             .map_or("", |song| song.id.as_str());
                         std::borrow::Cow::Owned(song_id.to_string())
                     },
@@ -275,7 +275,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                         let Some(&song_index) = items.get(index) else {
                             return SortableItem::new(format!("missing-{index}"), "", el());
                         };
-                        let Some(song) = s.songs.get(song_index) else {
+                        let Some(song) = s.list.songs.get(song_index) else {
                             return SortableItem::new(format!("missing-{index}"), "", el());
                         };
                         let line = s.lyric_hit_for(song_index).map(|hit| hit.text.as_str());
@@ -290,7 +290,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                 .gap(metrics::n(4))
                 .scroll_viewport_key("body")
                 .keyboard_mode(SortableKeyboardMode::Standard)
-                .state(&s.sortable, |s: &mut State| &mut s.sortable)
+                .state(&s.list.sortable, |s: &mut State| &mut s.list.sortable)
                 .on_move_tx(|s: &mut State, mv: SortableMove, tx: &mut Tx| {
                     s.move_song(mv.from_index, mv.to_index, tx);
                 })
@@ -323,7 +323,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                         move |s: &State, index| {
                             let song_id = ids
                                 .get(index)
-                                .and_then(|&song| s.songs.get(song))
+                                .and_then(|&song| s.list.songs.get(song))
                                 .map_or("", |song| song.id.as_str());
                             format!("song/{song_id}").into()
                         },
@@ -331,7 +331,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
                             let Some(&song_index) = rows.get(index) else {
                                 return el();
                             };
-                            let Some(song) = s.songs.get(song_index) else {
+                            let Some(song) = s.list.songs.get(song_index) else {
                                 return el();
                             };
                             let line = s.lyric_hit_for(song_index).map(|hit| hit.text.as_str());
@@ -347,7 +347,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     // The mini player floats over the foot of the list instead of taking its own row: the
     // footer's height must not change while it tucks away, or the viewport would resize, the
     // scroll would clamp and the rows would jerk backwards at the list's end.
-    let mini = s.current_song().filter(|_| s.player.is_some());
+    let mini = s.current_song().filter(|_| s.playback.player.is_some());
     let mut footer = col().key("music/footer").w_full();
     if let Some(song) = mini {
         footer = footer.child(mini_player(s, t, song).absolute(0.0, -MINI_H));
@@ -361,14 +361,14 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let mut page = body_insets(blocks, 0.0, if mini.is_some() { MINI_H } else { 0.0 });
     // Only the mini player travels with the list; the top bar stays fixed, and the page's own
     // modes (search, reorder) leave the mini player where it is.
-    if !s.search_open && !s.reorder {
-        let chrome = s.music_chrome.clone();
+    if !s.list.search_open && !s.list.reorder {
+        let chrome = s.list.music_chrome.clone();
         page = page.on_scroll_offset(move |at| chrome.follow(at));
     }
     // The sortable list lives inside the page's own scroll viewport, so reorder mode hands
     // that viewport to the kit: the drag can then auto-scroll it at the edges and measure
     // the rows in the same frame they move.
-    let page = if s.reorder {
+    let page = if s.list.reorder {
         watch_scroll_viewport(page, LIST_KEY)
     } else {
         page
@@ -379,7 +379,7 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     // gesture, and reorder mode leaves every row's drag to the sortable list. The pull rides
     // the gesture arena instead of claiming the drag axis: a finger that starts a vertical
     // scroll slightly sideways keeps scrolling instead of being handed to a dead horizontal drag.
-    let sideways = !s.reorder;
+    let sideways = !s.list.reorder;
     let page = if sideways { list_swipe(page) } else { page };
     let footer = if sideways { list_swipe(footer) } else { footer };
     screen(s, "music", Some(header), page, Some(footer))
@@ -427,8 +427,8 @@ fn list_swipe(root: El) -> El {
 /// once, as a drag's does.
 fn open_search_from_swipe(s: &mut State, tx: &mut Tx) {
     tx.animated();
-    s.search_open = true;
-    s.music_chrome.show();
+    s.list.search_open = true;
+    s.list.music_chrome.show();
     tx.focus("music/search-input", true);
 }
 
@@ -436,7 +436,7 @@ fn open_search_from_swipe(s: &mut State, tx: &mut Tx) {
 fn open_song_from_swipe(s: &mut State, tx: &mut Tx) {
     let Some(id) = s
         .current_song()
-        .filter(|_| s.player.is_some())
+        .filter(|_| s.playback.player.is_some())
         .map(|song| song.id.clone())
     else {
         return;
@@ -452,7 +452,7 @@ fn list_version(s: &State, row_indices: &[usize]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     row_indices.len().hash(&mut hasher);
     for &index in row_indices {
-        if let Some(song) = s.songs.get(index) {
+        if let Some(song) = s.list.songs.get(index) {
             song.id.hash(&mut hasher);
         }
     }
@@ -467,7 +467,12 @@ fn land_on_playing(s: &mut State, tx: &mut Tx) {
     if !std::mem::take(&mut s.land_on_playing) {
         return;
     }
-    let Some(id) = s.playing_id.clone().filter(|_| s.player.is_some()) else {
+    let Some(id) = s
+        .playback
+        .playing_id
+        .clone()
+        .filter(|_| s.playback.player.is_some())
+    else {
         return;
     };
     if !s.visible_rows().iter().any(|(song, _)| song.id == id) {
@@ -635,20 +640,20 @@ fn search_box(s: &State, t: &AppTheme, k: &Kit) -> El {
         .center()
         .radius(14.0)
         .hover(t.surface_2)
-        .on_press(|s: &mut State| s.search = TextEdit::new(""))
+        .on_press(|s: &mut State| s.list.search = TextEdit::new(""))
         .child(icons::x(13.0, t.muted));
-    let mut field = TextInput::new(&s.search)
+    let mut field = TextInput::new(&s.list.search)
         .placeholder(crate::t!("music.search_placeholder"))
         .width(None)
         .height(BAR_BTN)
         .leading_icon(k.glyph.search)
-        .on_edit(|s: &mut State| &mut s.search)
+        .on_edit(|s: &mut State| &mut s.list.search)
         .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
             if ev.key == rune::Key::Escape {
-                if s.search.text.is_empty() {
-                    s.search_open = false;
+                if s.list.search.text.is_empty() {
+                    s.list.search_open = false;
                 } else {
-                    s.search = TextEdit::new("");
+                    s.list.search = TextEdit::new("");
                 }
                 tx.blur();
                 true
@@ -656,7 +661,7 @@ fn search_box(s: &State, t: &AppTheme, k: &Kit) -> El {
                 false
             }
         });
-    if !s.search.text.is_empty() {
+    if !s.list.search.text.is_empty() {
         field = field.trailing(clear);
     }
     col()
@@ -679,7 +684,8 @@ fn song_row(
     lyric: Option<&str>,
     interactive: bool,
 ) -> El {
-    let playing = s.playing_id.as_deref() == Some(song.id.as_str()) && s.player.is_some();
+    let playing =
+        s.playback.playing_id.as_deref() == Some(song.id.as_str()) && s.playback.player.is_some();
     // The cover follows the row: the row's padding (10 pt on each side) leaves the rest for
     // the artwork. At the default 72 pt row that is the familiar 52 pt tile. Both text
     // columns span exactly that tile: the title and the duration start on its top edge, the
@@ -691,11 +697,11 @@ fn song_row(
     let key = |part: &str| format!("song/{}/{part}", song.id);
     // The query the list was filtered with: a row paints the words it matched, so the reason
     // for its place in the list is on screen.
-    let query = s.search.text.trim();
+    let query = s.list.search.text.trim();
     // In reorder mode the trailing end carries the grip that says the row can be picked up and
     // the pin that lifts the song to the top; the duration and cache state come back the moment
     // the mode ends.
-    let trailing = if s.reorder {
+    let trailing = if s.list.reorder {
         let pin_id = song.id.clone();
         let key_id = song.id.clone();
         row()
@@ -871,7 +877,7 @@ fn availability(song: &crate::model::song::Song, t: &AppTheme) -> El {
 
 fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
     let id = song.id.clone();
-    let playing = s.playing;
+    let playing = s.playback.playing;
     let bar = row()
         .key("music/mini/bar")
         .w_full()
@@ -945,8 +951,8 @@ fn mini_player(s: &State, t: &AppTheme, song: &crate::model::song::Song) -> El {
         .focusable(true)
         .w_full()
         .h(MINI_H)
-        .live_height(s.music_chrome.mini_h.smooth(CHROME_SPRING))
-        .live_opacity(s.music_chrome.opacity.smooth(CHROME_SPRING))
+        .live_height(s.list.music_chrome.mini_h.smooth(CHROME_SPRING))
+        .live_opacity(s.list.music_chrome.opacity.smooth(CHROME_SPRING))
         .justify_end()
         .clip_y()
         .fill(t.surface_2)
@@ -988,10 +994,10 @@ where
 /// The speaker on the mini player: it opens the same level card the song page's transport
 /// carries, and its glyph says whether the sound is muted.
 fn mini_volume_button(s: &State, t: &AppTheme) -> El {
-    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    let muted = s.playback.player.as_ref().is_some_and(|p| p.muted());
     mini_chip(t, "music/mini/volume", crate::t!("detail.volume"))
         .on_press(|s: &mut State, tx: &mut Tx| {
-            s.volume_popover = true;
+            s.playback.volume_popover = true;
             tx.instant();
         })
         .child(if muted {

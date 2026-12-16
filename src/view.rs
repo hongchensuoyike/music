@@ -37,22 +37,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // A resize only needs a redraw when it changes how many lyric rows the song page
             // can hold; the height alone must not force an instant commit, or a transition
             // landing in the same frame would snap.
-            if h > 0.0 && ((s.window_h - h).abs() > 0.5 || (s.chrome_h - chrome_h).abs() > 0.5) {
+            if h > 0.0
+                && ((s.layout.window_h - h).abs() > 0.5
+                    || (s.layout.chrome_h - chrome_h).abs() > 0.5)
+            {
                 let was = crate::ui::detail::page_rows(s, safe_bottom);
-                s.window_h = h;
-                s.chrome_h = chrome_h;
+                s.layout.window_h = h;
+                s.layout.chrome_h = chrome_h;
                 if crate::ui::detail::page_rows(s, safe_bottom) != was {
                     tx.instant();
                 }
             }
             // A phone gets the 20 pt top default; a tablet keeps the desktop's zero.
             if w > 0.0 && h > 0.0 {
-                let phone = s.mobile && w.min(h) < TABLET_MIN_W;
+                let phone = s.layout.mobile && w.min(h) < TABLET_MIN_W;
                 if s.update_phone_layout(phone) {
                     tx.instant();
                 }
             }
-            if cfg!(target_arch = "wasm32") || s.mobile || h <= 0.0 {
+            if cfg!(target_arch = "wasm32") || s.layout.mobile || h <= 0.0 {
                 return;
             }
             if (w - PHONE_W).abs() > 0.5 {
@@ -66,8 +69,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root = root.child(screen);
 
-    if let Some(id) = &s.delete_confirm {
+    if let Some(id) = &s.ui.delete_confirm {
         let title = s
+            .list
             .songs
             .iter()
             .find(|song| &song.id == id)
@@ -82,13 +86,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     s.confirm_delete(tx);
                 }),
                 ui::secondary(&t, crate::t!("common.cancel"), "delete/cancel", true, |s| {
-                    s.delete_confirm = None;
+                    s.ui.delete_confirm = None;
                 }),
             ],
-            |s: &mut State| s.delete_confirm = None,
+            |s: &mut State| s.ui.delete_confirm = None,
         ));
     }
-    if s.lyrics_clear_confirm {
+    if s.ui.lyrics_clear_confirm {
         root = root.child(ui::sheet(
             &t,
             crate::t!("edit.lyrics_empty_title"),
@@ -99,7 +103,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     crate::t!("common.delete"),
                     "lyrics-clear/confirm",
                     |s| {
-                        s.lyrics_clear_confirm = false;
+                        s.ui.lyrics_clear_confirm = false;
                         s.clear_lyrics();
                     },
                 ),
@@ -109,14 +113,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     "lyrics-clear/cancel",
                     true,
                     |s| {
-                        s.lyrics_clear_confirm = false;
+                        s.ui.lyrics_clear_confirm = false;
                     },
                 ),
             ],
-            |s: &mut State| s.lyrics_clear_confirm = false,
+            |s: &mut State| s.ui.lyrics_clear_confirm = false,
         ));
     }
-    if s.clear_cache_confirm {
+    if s.ui.clear_cache_confirm {
         root = root.child(ui::sheet(
             &t,
             crate::t!("sheet.cache_title"),
@@ -127,18 +131,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     crate::t!("sheet.cache_confirm"),
                     "cache/confirm",
                     |s, tx| {
-                        s.clear_cache_confirm = false;
+                        s.ui.clear_cache_confirm = false;
                         s.clear_cache(tx);
                     },
                 ),
                 ui::secondary(&t, crate::t!("common.cancel"), "cache/cancel", true, |s| {
-                    s.clear_cache_confirm = false;
+                    s.ui.clear_cache_confirm = false;
                 }),
             ],
-            |s: &mut State| s.clear_cache_confirm = false,
+            |s: &mut State| s.ui.clear_cache_confirm = false,
         ));
     }
-    if s.remove_creds_confirm {
+    if s.ui.remove_creds_confirm {
         root = root.child(ui::sheet(
             &t,
             crate::t!("sheet.creds_title"),
@@ -153,17 +157,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     },
                 ),
                 ui::secondary(&t, crate::t!("common.cancel"), "creds/cancel", true, |s| {
-                    s.remove_creds_confirm = false;
+                    s.ui.remove_creds_confirm = false;
                 }),
             ],
-            |s: &mut State| s.remove_creds_confirm = false,
+            |s: &mut State| s.ui.remove_creds_confirm = false,
         ));
     }
-    if s.sleep_sheet_open {
-        let message = if s.sleep.active() {
+    if s.playback.sleep_sheet_open {
+        let message = if s.playback.sleep.active() {
             crate::tf!(
                 "sheet.sleep_remaining",
-                &[("time", &crate::model::time_text(s.sleep.remaining_ms))]
+                &[(
+                    "time",
+                    &crate::model::time_text(s.playback.sleep.remaining_ms)
+                )]
             )
         } else {
             crate::t!("sheet.sleep_message").to_string()
@@ -172,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             &t,
             "sleep/off",
             crate::t!("sheet.sleep_off"),
-            !s.sleep.active(),
+            !s.playback.sleep.active(),
             |s: &mut State, tx: &mut rune::Tx| s.cancel_sleep(tx),
         )];
         actions.extend(crate::model::timer::SLEEP_CHOICES.iter().map(|&minutes| {
@@ -180,7 +187,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 &t,
                 &format!("sleep/{minutes}"),
                 crate::tf!("sheet.sleep_minutes", &[("minutes", &minutes)]),
-                s.sleep.minutes == Some(minutes),
+                s.playback.sleep.minutes == Some(minutes),
                 move |s: &mut State, tx: &mut rune::Tx| s.set_sleep(minutes, tx),
             )
         }));
@@ -189,24 +196,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             crate::t!("sheet.sleep_title"),
             message,
             actions,
-            |s: &mut State| s.sleep_sheet_open = false,
+            |s: &mut State| s.playback.sleep_sheet_open = false,
         ));
     }
     // The level card floats above whichever bar holds the speaker: the song page's transport,
     // or the list's mini player, which sits on top of the bottom navigation.
     let level_bottom = match s.screen {
         Screen::Song | Screen::Lyrics => Some(ui::detail::controls_h(safe_bottom) + metrics::GAP),
-        Screen::Music if s.current_song().is_some() && s.player.is_some() => {
+        Screen::Music if s.current_song().is_some() && s.playback.player.is_some() => {
             Some(ui::music::MINI_H + s.settings.nav_h as f32 + metrics::GAP)
         }
         _ => None,
     };
-    if s.volume_popover {
+    if s.playback.volume_popover {
         if let Some(bottom) = level_bottom {
             root = root.child(ui::detail::volume_popover(s, &t, bottom));
         }
     }
-    if let Some(message) = &s.toast {
+    if let Some(message) = &s.ui.toast {
         root = root.child(
             col()
                 .key("toast-layer")

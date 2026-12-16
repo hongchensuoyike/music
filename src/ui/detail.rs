@@ -67,7 +67,7 @@ pub fn detail(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             t,
             icons::trash(
                 18.0,
-                s.delete_confirm.as_deref().map_or(t.text, |_| t.danger),
+                s.ui.delete_confirm.as_deref().map_or(t.text, |_| t.danger),
             ),
             "song/delete",
             crate::t!("detail.delete"),
@@ -173,8 +173,8 @@ where
 /// The header's sleep-timer control: a moon beside the remaining time once it is armed, and
 /// a plain moon button before that. Tapping it opens the duration sheet.
 fn sleep_button(s: &State, t: &AppTheme) -> El {
-    let active = s.sleep.active();
-    let remaining = time_text(s.sleep.remaining_ms);
+    let active = s.playback.sleep.active();
+    let remaining = time_text(s.playback.sleep.remaining_ms);
     let label = if active {
         crate::tf!("detail.sleep_remaining", &[("time", &remaining)])
     } else {
@@ -199,7 +199,7 @@ fn sleep_button(s: &State, t: &AppTheme) -> El {
         ))
         .press(t.line_strong)
         .motion(rune::tok::motion::SNAPPY)
-        .on_press(|s: &mut State| s.sleep_sheet_open = true)
+        .on_press(|s: &mut State| s.playback.sleep_sheet_open = true)
         .child(icons::sleep(16.0, if active { t.brand } else { t.text }));
     if active {
         pill = pill.child(text(remaining).font(TIME).color(t.brand));
@@ -256,9 +256,9 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song, height:
                 .shape_with(move |[w, h], _| vinyl(w, h, theme))
                 // Bound live: the model advances the angle while audio plays, and the disc
                 // turns at display rate without rebuilding the page.
-                .live_rotation(&s.record_angle)
+                .live_rotation(&s.playback.record_angle)
                 .center()
-                .child(record_cover(song, s.cover_image.as_ref(), t)),
+                .child(record_cover(song, s.playback.cover_image.as_ref(), t)),
         )
         .child(
             el().key("song/record/arm")
@@ -268,7 +268,7 @@ fn record_area(s: &State, t: &AppTheme, song: &crate::model::song::Song, height:
                 .origin(ARM_PIVOT[0], ARM_PIVOT[1])
                 // Bound live: the model carries the cue between its rest pose and the
                 // groove on the app clock, at a lever's pace, without rebuilding the page.
-                .live_rotation(&s.cue_angle)
+                .live_rotation(&s.playback.cue_angle)
                 .shape_with(move |[w, h], _| tonearm(w, h, theme)),
         );
 
@@ -647,16 +647,16 @@ fn playback_notice(
         .center_y()
         .px(metrics::PAD);
 
-    if s.audio_loading && !song.cached_audio {
+    if s.playback.audio_loading && !song.cached_audio {
         // Only a song that is not on this device is downloading; a cached one just decodes,
         // which is quick enough that the page says nothing about it.
         notice = notice
             .key("song/caching")
             .child(Loader::new().size(14.0).color(t.brand).build(k))
             .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand));
-    } else if let Some(error) = &s.audio_error {
+    } else if let Some(error) = &s.playback.audio_error {
         notice = notice.child(error_notice(t, error).key("song/audio-error"));
-    } else if !song.cached_audio && s.player.is_none() {
+    } else if !song.cached_audio && s.playback.player.is_none() {
         notice = notice.child(icons::cloud(14.0, t.faint)).child(
             text(crate::t!("detail.cloud_hint"))
                 .font(TIME)
@@ -685,7 +685,8 @@ fn lines_h(rows: usize) -> f32 {
 
 /// Whether the page has something to say under the disc.
 fn notice_shown(s: &State, song: &crate::model::song::Song) -> bool {
-    s.audio_error.is_some() || (!song.cached_audio && (s.audio_loading || s.player.is_none()))
+    s.playback.audio_error.is_some()
+        || (!song.cached_audio && (s.playback.audio_loading || s.playback.player.is_none()))
 }
 
 /// Solve the page's rhythm from the window's height.
@@ -696,12 +697,12 @@ fn notice_shown(s: &State, song: &crate::model::song::Song) -> bool {
 /// gaps leave, up to `RECORD_MAX`; and when even one row and the smallest gaps cannot fit, the
 /// disc goes to zero rather than pushing the transport off the page.
 fn page_plan(s: &State, notice: bool, safe_bottom: f32) -> PagePlan {
-    let window = if s.window_h > 0.0 {
-        s.window_h
+    let window = if s.layout.window_h > 0.0 {
+        s.layout.window_h
     } else {
         PHONE_H + TITLEBAR_H
     };
-    let page = window - s.chrome_h - s.top_pad() as f32 - HEADER_H - controls_h(safe_bottom);
+    let page = window - s.layout.chrome_h - s.top_pad() as f32 - HEADER_H - controls_h(safe_bottom);
     // Rows are read off the height, not capped: a tall desktop window shows as much of the song
     // as the disc leaves it. The run is the longest that still fits with the disc at `RECORD_MAX`
     // and the gaps at `PAGE_GAP_MIN`; twice that room, never fewer than `PREVIEW_MIN_ROWS`, and
@@ -744,7 +745,7 @@ fn spacer(height: f32) -> El {
 /// comes from the page plan, so the block is exactly as tall as the rhythm expects.
 fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
     let mut lines: Vec<El> = Vec::new();
-    if s.lyrics.lines.is_empty() {
+    if s.playback.lyrics.lines.is_empty() {
         lines.push(
             row()
                 .w_full()
@@ -759,8 +760,8 @@ fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
                 ),
         );
     } else {
-        let total = s.lyrics.lines.len();
-        let current = s.lyric_index.unwrap_or(0).min(total - 1);
+        let total = s.playback.lyrics.lines.len();
+        let current = s.playback.lyric_index.unwrap_or(0).min(total - 1);
         let start = current
             .saturating_sub(rows / 2)
             .min(total.saturating_sub(rows));
@@ -773,7 +774,7 @@ fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
                     .h(PREVIEW_ROW_H)
                     .center()
                     .child(
-                        text(s.lyrics.lines[index].text.clone())
+                        text(s.playback.lyrics.lines[index].text.clone())
                             .font(TextStyle::new(
                                 if active { 16.5 } else { 14.5 },
                                 if active { 600.0 } else { 450.0 },
@@ -804,7 +805,7 @@ fn lyric_preview(s: &State, t: &AppTheme, rows: usize) -> El {
 /// work exactly as they did when this list lived on the song page.
 pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
     let mut children: Vec<El> = Vec::new();
-    if s.lyrics.is_empty() {
+    if s.playback.lyrics.is_empty() {
         children.push(
             empty(
                 t,
@@ -817,8 +818,8 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
     } else {
         // No blank run above or below the rows: the follower places a whole run against the
         // viewport's edges, so the list starts on its first row and ends on its last.
-        for (index, line) in s.lyrics.lines.iter().enumerate() {
-            let active = s.lyric_index == Some(index);
+        for (index, line) in s.playback.lyrics.lines.iter().enumerate() {
+            let active = s.playback.lyric_index == Some(index);
             let mut row_line = row()
                 .key(format!("song/lyric/{index}"))
                 .w_full()
@@ -830,10 +831,10 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
                 .center_y();
             // The follower needs every row's real height, since a line long enough to wrap
             // takes two lines and moves where a run of whole rows ends.
-            if let Some(rect) = s.lyric_rects.get(index) {
+            if let Some(rect) = s.playback.lyric_rects.get(index) {
                 row_line = row_line.drawn_rect_into(rect);
             }
-            if s.lyrics.timed {
+            if s.playback.lyrics.timed {
                 // A timed line is a seek target: tapping it plays from its timestamp.
                 row_line = row_line
                     .role("button")
@@ -854,14 +855,18 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
                         ))
                         .color(if active {
                             t.brand
-                        } else if s.lyrics.timed {
+                        } else if s.playback.lyrics.timed {
                             t.muted
                         } else {
                             t.text
                         })
                         .w_full()
                         .wrap()
-                        .opacity(if active || !s.lyrics.timed { 1.0 } else { 0.72 }),
+                        .opacity(if active || !s.playback.lyrics.timed {
+                            1.0
+                        } else {
+                            0.72
+                        }),
                 ),
             );
         }
@@ -869,10 +874,12 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
 
     // A sheet too short for the page takes equal blank runs above and below, so it sits in
     // the middle of the viewport instead of against its top edge.
-    let pad = || (s.lyric_pad > 0.0).then(|| el().w_full().h(s.lyric_pad).a11y_hidden());
-    let scroll_y = s.lyric_scroll_y.clone();
-    let scroll_events = s.lyric_scroll_events.clone();
-    let viewport = s.lyric_viewport.clone();
+    let pad = || {
+        (s.playback.lyric_pad > 0.0).then(|| el().w_full().h(s.playback.lyric_pad).a11y_hidden())
+    };
+    let scroll_y = s.playback.lyric_scroll_y.clone();
+    let scroll_events = s.playback.lyric_scroll_events.clone();
+    let viewport = s.playback.lyric_viewport.clone();
     let body = col()
         .key("song/lyrics-body")
         .w_full()
@@ -895,7 +902,7 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
             col()
                 .w_full()
                 .children(pad())
-                .child(col().w_full().gap(s.lyric_gap).children(children))
+                .child(col().w_full().gap(s.playback.lyric_gap).children(children))
                 .children(pad()),
         );
 
@@ -908,12 +915,13 @@ pub(crate) fn lyrics_block(s: &State, t: &AppTheme) -> El {
         // the viewport by hand. Touch keeps the viewport's own momentum pan.
         .claims_drag_axis(false)
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
-            Phase::Down => d.data = s.lyric_scroll_y.get(),
+            Phase::Down => d.data = s.playback.lyric_scroll_y.get(),
             Phase::Move => {
                 // Renew the hold about twice a second rather than on every frame: the pill's
                 // whole seconds are all the view reads, so the other frames are live-only.
-                let renew =
-                    s.playing && s.lyric_hold_until < s.clock + crate::model::LYRIC_HOLD_SECS - 0.5;
+                let renew = s.playback.playing
+                    && s.playback.lyric_hold_until
+                        < s.playback.clock + crate::model::LYRIC_HOLD_SECS - 0.5;
                 if renew {
                     s.note_lyric_scroll();
                 }
@@ -992,10 +1000,10 @@ pub(crate) fn controls<D>(
 where
     D: FnOnce(El) -> El,
 {
-    let duration = s.duration_ms.max(1) as f32;
-    let fraction = (s.position_ms as f32 / duration).clamp(0.0, 1.0);
-    let playing = s.playing && s.player.is_some();
-    let loading = s.audio_loading;
+    let duration = s.playback.duration_ms.max(1) as f32;
+    let fraction = (s.playback.position_ms as f32 / duration).clamp(0.0, 1.0);
+    let playing = s.playback.playing && s.playback.player.is_some();
+    let loading = s.playback.audio_loading;
 
     let track = row()
         .key("song/progress")
@@ -1120,14 +1128,14 @@ where
                 .gap(metrics::GAP)
                 .center_y()
                 .child(
-                    text(time_text(s.position_ms))
+                    text(time_text(s.playback.position_ms))
                         .font(TIME)
                         .color(t.muted)
                         .w(38.0),
                 )
                 .child(col().grow(1.0).min_w(0.0).child(track))
                 .child(
-                    text(time_text(s.duration_ms))
+                    text(time_text(s.playback.duration_ms))
                         .font(TIME)
                         .color(t.muted)
                         .w(38.0)
@@ -1142,7 +1150,7 @@ where
 /// instead of under it — the lyrics fit whole rows into the viewport, so a taller bar would
 /// move every one of them.
 fn volume_button(s: &State, t: &AppTheme) -> El {
-    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    let muted = s.playback.player.as_ref().is_some_and(|p| p.muted());
     row()
         .key("song/volume")
         .role("button")
@@ -1153,7 +1161,7 @@ fn volume_button(s: &State, t: &AppTheme) -> El {
         .center()
         .hover(t.surface_2)
         .on_press(|s: &mut State, tx: &mut Tx| {
-            s.volume_popover = true;
+            s.playback.volume_popover = true;
             tx.instant();
         })
         .child(if muted {
@@ -1181,7 +1189,7 @@ pub(crate) fn volume_popover(s: &State, t: &AppTheme, bottom: f32) -> El {
         .items_center()
         .px(metrics::PAD)
         .pb(bottom)
-        .on_press(|s: &mut State| s.volume_popover = false)
+        .on_press(|s: &mut State| s.playback.volume_popover = false)
         .child(
             row()
                 .key("volume/card")
@@ -1213,7 +1221,7 @@ pub(crate) fn volume_popover(s: &State, t: &AppTheme, bottom: f32) -> El {
 
 /// The mute toggle in the popover: the glyph says what this tap does to the sound.
 fn mute_button(s: &State, t: &AppTheme) -> El {
-    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    let muted = s.playback.player.as_ref().is_some_and(|p| p.muted());
     row()
         .key("volume/mute")
         .role("button")
@@ -1241,7 +1249,7 @@ fn mute_button(s: &State, t: &AppTheme) -> El {
 /// of pretending to be at zero: the level under the mute is still where the user left it.
 fn volume_slider(s: &State, t: &AppTheme) -> El {
     let level = s.settings.volume.clamp(0.0, 1.0);
-    let muted = s.player.as_ref().is_some_and(|p| p.muted());
+    let muted = s.playback.player.as_ref().is_some_and(|p| p.muted());
     let ink = if muted { t.faint } else { t.brand };
     row()
         .key("volume/slider")

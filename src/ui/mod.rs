@@ -335,7 +335,7 @@ pub fn status_body(s: &State, children: impl IntoIterator<Item = El>) -> El {
     // On a phone (or a desktop page with a non-zero top distance) the content glides under
     // the top band at full strength until the fade catches it; at rest nothing is hidden so
     // no fade is drawn.
-    if s.mobile || inset > 0.0 {
+    if s.layout.mobile || inset > 0.0 {
         body = body.scroll_edge_fade(inset.max(20.0));
     }
     body
