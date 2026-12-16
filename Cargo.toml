@@ -55,7 +55,6 @@ rune-media = { path = "../rune/crates/rune-media" }
 wgpu = { path = "../rune/vendor/wgpu" }
 wgpu-hal = { path = "../rune/vendor/wgpu-hal" }
 naga = { path = "../rune/vendor/naga" }
-parley_engine = { path = "../rune/vendor/parley_engine" }
 
 # Dependencies produce line tables only; this crate keeps full debug info.
 [profile.dev.package."*"]
