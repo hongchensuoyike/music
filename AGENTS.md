@@ -153,21 +153,20 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   it is a button) closes it at once with `dismiss_notice`. `conn` keeps the failure for the
   settings card either way.
 - **The list owns the page while it scrolls.** The music bar is one block: the page's 12 pt
-  rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). The bar and the
-  mini player are the list's collapsible chrome, driven from the body's `on_scroll_offset`
-  through two `Live` heights and a shared opacity (springs, no view run): moving on down the
-  list tucks both away, and pulling back up, or reaching the top, brings them home. The
-  observer accumulates travel across frames before turning, so a trackpad streaming sub-point
-  deltas (iPhone Mirroring) still crosses the two-point hysteresis. Search and reorder modes
-  keep the bar, a programmatic landing (the playing row centred on arrival) never moves them,
-  and every page switch arrives with them out. The mini player floats above the list
-  (`.absolute(0, -MINI_H)` in the footer) and the body carries its height as bottom padding,
-  so tucking it away reveals rows instead of resizing the viewport; a bar collapsing at the
-  end of the list clamps the offset backwards under the reader's finger, and
-  `MusicChrome::follow` ignores that clamp instead of flicking the bars back in. Settings has
-  no fixed bar and scrolls through the phone's top band under a transparent fade
-  (`screen_under_status` + `status_body`). Tapping the music tab with the list already up
-  glides the list back to its first row (`State::go_music`).
+  rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). It stays fixed
+  at the top with its page-coloured block above the body, so rows scroll beneath the bar
+  instead of moving into the top band. The mini player is the list's collapsible chrome,
+  driven from the body's `on_scroll_offset` through a `Live` height and shared opacity
+  (springs, no view run): moving on down the list tucks it away, and pulling back up, or
+  reaching the top, brings it home. The observer accumulates travel across frames before
+  turning, so a trackpad streaming sub-point deltas (iPhone Mirroring) still crosses the
+  two-point hysteresis. Search and reorder modes leave it be, a programmatic landing (the
+  playing row centred on arrival) never moves it, and every page switch arrives with it out.
+  The mini player floats above the list (`.absolute(0, -MINI_H)` in the footer) and the body
+  carries its height as bottom padding, so tucking it away reveals rows instead of resizing
+  the viewport. Settings has no fixed bar and scrolls through the phone's top band under a
+  transparent fade (`screen_under_status` + `status_body`). Tapping the music tab with the
+  list already up glides the list back to its first row (`State::go_music`).
 - **Playback pages leave by a back arrow.** The song page's top-left control is a back arrow
   that returns to the list (a downward swipe or a rightward swipe anywhere on the page does the
   same, while a right-to-left swipe opens the full lyrics page and the progress bar keeps its
