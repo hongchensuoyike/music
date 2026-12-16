@@ -662,26 +662,34 @@ fn sideways_swipes_on_the_list_open_the_song_playing() {
     }
 }
 
+/// One phased two-finger trackpad event at `at`, followed by a frame.
+fn trackpad_step(
+    r: &mut Runtime<State>,
+    at: (f32, f32),
+    phase: rune::GesturePhase,
+    dx: f32,
+    dy: f32,
+) {
+    let (px, py) = at;
+    r.wheel_event(
+        rune::WheelEvent::new(dx, dy)
+            .at(px, py)
+            .phase(phase)
+            .precise(true),
+    );
+    r.frame(1.0 / 60.0);
+}
+
 /// Sends one phased two-finger trackpad scroll: Began, two Moved deltas, then Ended. The deltas
 /// are split like AppKit's streaming trackpad reports, not one jump.
 fn trackpad_scroll(r: &mut Runtime<State>, at: (f32, f32), dx: f32, dy: f32) {
-    let (px, py) = at;
-    let send = |r: &mut Runtime<State>, phase: rune::GesturePhase, dx: f32, dy: f32| {
-        r.wheel_event(
-            rune::WheelEvent::new(dx, dy)
-                .at(px, py)
-                .phase(phase)
-                .precise(true),
-        );
-        r.frame(1.0 / 60.0);
-    };
     // Clear the framework's 50 ms post-lift window so this is a new finger gesture, not the
     // prior gesture's momentum.
     r.frame(0.1);
-    send(r, rune::GesturePhase::Began, 0.0, 0.0);
-    send(r, rune::GesturePhase::Moved, dx * 0.4, dy * 0.4);
-    send(r, rune::GesturePhase::Moved, dx * 0.6, dy * 0.6);
-    send(r, rune::GesturePhase::Ended, 0.0, 0.0);
+    trackpad_step(r, at, rune::GesturePhase::Began, 0.0, 0.0);
+    trackpad_step(r, at, rune::GesturePhase::Moved, dx * 0.4, dy * 0.4);
+    trackpad_step(r, at, rune::GesturePhase::Moved, dx * 0.6, dy * 0.6);
+    trackpad_step(r, at, rune::GesturePhase::Ended, 0.0, 0.0);
     r.settle_all();
 }
 
@@ -769,19 +777,7 @@ fn trackpad_swipes_on_the_song_and_lyrics_pages_match_the_touch_pulls() {
 
     // Lyrics page: either sideways swipe returns to the page that opened it.
     let [lx, ly, lw, lh] = r.presented("song/lyrics-body").unwrap().0;
-    eprintln!(
-        "before right: screen={:?} body={lx},{ly},{lw},{lh} tp_axis={:?} phased={} fired={}",
-        r.state.screen, r.state.trackpad.axis, r.state.trackpad.phased, r.state.trackpad.fired
-    );
     trackpad_scroll(&mut r, (lx + lw * 0.2, ly + lh / 2.0), 140.0, 0.0);
-    eprintln!(
-        "after right: screen={:?} tp_axis={:?} phased={} fired={} dx={}",
-        r.state.screen,
-        r.state.trackpad.axis,
-        r.state.trackpad.phased,
-        r.state.trackpad.fired,
-        r.state.trackpad.dx
-    );
     assert!(
         r.find("screen/detail").is_some(),
         "a trackpad swipe right closes lyrics"
@@ -805,6 +801,122 @@ fn trackpad_swipes_on_the_song_and_lyrics_pages_match_the_touch_pulls() {
         "a trackpad swipe down collapses the song page"
     );
     assert!(r.find("screen/detail").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A phased trackpad gesture fires its page pull once and stays quiet for the rest of the
+/// gesture and its momentum coast. A vertical gesture starting upward is left wholly to the
+/// scroll view, even if a later event in the same gesture drifts downward.
+#[test]
+fn a_trackpad_pull_fires_once_and_a_vertical_gesture_stays_with_the_scroll_view() {
+    // Song page: keep moving left after the threshold opens lyrics; the same gesture must not
+    // fire a second time on the new page. Momentum right after the lift is ignored too.
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    let at = (x + w / 2.0, y + h / 2.0);
+    r.frame(0.1);
+    trackpad_step(&mut r, at, rune::GesturePhase::Began, 0.0, 0.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, -40.0, 0.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, -40.0, 0.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "the horizontal pull opened lyrics"
+    );
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, -40.0, 0.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "the rest of the same gesture does not close lyrics again"
+    );
+    trackpad_step(&mut r, at, rune::GesturePhase::Ended, 0.0, 0.0);
+    r.wheel_event(
+        rune::WheelEvent::new(120.0, 0.0)
+            .at(at.0, at.1)
+            .phase(rune::GesturePhase::Moved)
+            .precise(true)
+            .momentum(true),
+    );
+    r.frame(1.0 / 60.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "post-lift momentum does not fire a second pull"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+
+    // Lyrics page: an upward scroll picks the vertical axis and declines; a small downward
+    // drift inside the same gesture must not turn it into the down-to-close pull.
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Lyrics;
+    state.playing = true;
+    state.duration_ms = 900_000;
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    state.lyric_index = Some(0);
+    let mut r = rt(state);
+    let before = r.presented("song/lyric/0").unwrap().0[1];
+    let [x, y, w, h] = r.presented("song/lyrics-body").unwrap().0;
+    let at = (x + w / 2.0, y + h * 0.7);
+    r.frame(0.1);
+    trackpad_step(&mut r, at, rune::GesturePhase::Began, 0.0, 0.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, 0.0, -40.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, 0.0, 5.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Moved, 0.0, -40.0);
+    trackpad_step(&mut r, at, rune::GesturePhase::Ended, 0.0, 0.0);
+    r.settle_all();
+    assert!(r.find("screen/lyrics").is_some(), "the page stays open");
+    let after = r.presented("song/lyric/0").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "the vertical trackpad gesture still scrolls the lyrics ({before} -> {after})"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An unphased trackpad/host wheel accumulates one short run, fires once, and starts over
+/// only after a pause longer than the reset interval.
+#[test]
+fn an_unphased_wheel_run_accumulates_fires_once_and_resets_after_a_pause() {
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    let at = (x + w / 2.0, y + h / 2.0);
+    let send = |r: &mut Runtime<State>, dx: f32| {
+        r.wheel_event(rune::WheelEvent::new(dx, 0.0).at(at.0, at.1).precise(true));
+        r.frame(1.0 / 60.0);
+    };
+    send(&mut r, -20.0);
+    send(&mut r, -20.0);
+    send(&mut r, -20.0);
+    assert!(
+        r.find("screen/detail").is_some(),
+        "60 pt of unphased travel is still short of the 64 pt pull"
+    );
+    r.frame(0.3);
+    send(&mut r, -40.0);
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a pause resets the accumulated travel"
+    );
+    send(&mut r, -30.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "a fresh run past the threshold opens lyrics"
+    );
+    send(&mut r, -40.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "the rest of the run does not fire a second time"
+    );
+    r.frame(0.3);
+    send(&mut r, -40.0);
+    send(&mut r, -30.0);
+    assert!(
+        r.find("screen/detail").is_some(),
+        "after a pause a new unphased run can pull again"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

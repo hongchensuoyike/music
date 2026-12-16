@@ -168,86 +168,96 @@ where
     let now = ev.time.filter(|t| t.is_finite()).unwrap_or(0.0);
     let mut fire: Option<PageSwipe> = None;
     let mut claimed = false;
+    let phase = ev.phase;
     {
         let swipe = &mut s.trackpad;
-        match ev.phase {
+        match phase {
             GesturePhase::Began => {
                 swipe.reset();
                 swipe.phased = true;
+                swipe.active = true;
+                swipe.at = now;
             }
+            GesturePhase::Moved if !swipe.phased => {
+                // An unphased wheel (a mouse wheel, or a host that sends no phases) is one
+                // short run: a pause starts a fresh axis and travel.
+                if !swipe.active || (now - swipe.at).abs() > 0.25 {
+                    swipe.reset();
+                    swipe.active = true;
+                }
+                swipe.at = now;
+            }
+            GesturePhase::Moved => swipe.at = now,
             GesturePhase::Ended => {
-                let was = swipe.phased
-                    && (swipe.axis == SwipeAxis::Horizontal
-                        || (down && swipe.axis == SwipeAxis::Vertical));
-                swipe.reset();
-                return was;
+                if !swipe.phased && !swipe.active {
+                    swipe.reset();
+                    swipe.active = true;
+                }
+                swipe.at = now;
             }
-            GesturePhase::Moved => {}
         }
-        if !swipe.phased && swipe.at > 0.0 && (now - swipe.at).abs() > 0.25 {
-            swipe.reset();
-        }
-        swipe.at = now;
         let (dx, dy) = (ev.dx, ev.dy);
         if dx == 0.0 && dy == 0.0 {
-            return swipe.axis == SwipeAxis::Horizontal
-                || (down && swipe.axis == SwipeAxis::Vertical);
-        }
-        if swipe.phased && swipe.axis == SwipeAxis::None {
-            if dx.abs() > dy.abs() {
-                swipe.axis = SwipeAxis::Horizontal;
-            } else if down && dy > 0.0 {
-                swipe.axis = SwipeAxis::Vertical;
-            } else {
-                // Mostly vertical up (or down on a page with no downward pull): leave the
-                // entire gesture to the scroll view.
-                swipe.axis = SwipeAxis::Vertical;
-                return false;
-            }
-        }
-        let horizontal = if swipe.phased {
-            swipe.axis == SwipeAxis::Horizontal
-        } else {
-            dx.abs() > dy.abs()
-        };
-        if horizontal {
-            if !swipe.fired {
-                swipe.dx += dx;
-                if swipe.dx.abs() >= side_pt {
-                    fire = Some(if swipe.dx > 0.0 {
-                        PageSwipe::Right
-                    } else {
-                        PageSwipe::Left
-                    });
-                    if swipe.phased {
-                        swipe.fired = true;
-                        swipe.dx = 0.0;
-                    } else {
-                        swipe.reset();
-                    }
+            claimed = !swipe.declined
+                && (swipe.axis == SwipeAxis::Horizontal
+                    || (down && swipe.axis == SwipeAxis::Vertical));
+        } else if !swipe.declined {
+            if swipe.axis == SwipeAxis::None {
+                if dx.abs() > dy.abs() {
+                    swipe.axis = SwipeAxis::Horizontal;
+                } else if down && dy > 0.0 {
+                    swipe.axis = SwipeAxis::Vertical;
+                } else {
+                    // Mostly vertical up (or down on a page with no downward pull): leave the
+                    // entire gesture to the scroll view, including any later reversal.
+                    swipe.axis = SwipeAxis::Vertical;
+                    swipe.declined = true;
                 }
             }
-            claimed = true;
-        } else if down && dy > 0.0 {
-            if !swipe.fired {
-                swipe.dy += dy;
-                if swipe.dy >= SWIPE_DOWN_PT {
-                    fire = Some(PageSwipe::Down);
-                    if swipe.phased {
-                        swipe.fired = true;
-                        swipe.dy = 0.0;
-                    } else {
-                        swipe.reset();
+            if !swipe.declined {
+                match swipe.axis {
+                    SwipeAxis::Horizontal => {
+                        claimed = true;
+                        if !swipe.fired {
+                            swipe.dx += dx;
+                            if swipe.dx.abs() >= side_pt {
+                                fire = Some(if swipe.dx > 0.0 {
+                                    PageSwipe::Right
+                                } else {
+                                    PageSwipe::Left
+                                });
+                                swipe.fired = true;
+                                swipe.dx = 0.0;
+                            }
+                        }
                     }
+                    SwipeAxis::Vertical => {
+                        claimed = true;
+                        if !swipe.fired {
+                            swipe.dy += dy;
+                            if swipe.dy >= SWIPE_DOWN_PT {
+                                fire = Some(PageSwipe::Down);
+                                swipe.fired = true;
+                                swipe.dy = 0.0;
+                            }
+                        }
+                    }
+                    SwipeAxis::None => {}
                 }
             }
-            claimed = true;
         }
     }
+    let ended = (phase == GesturePhase::Ended).then(|| {
+        let swipe = &mut s.trackpad;
+        let was = claimed
+            && (swipe.axis == SwipeAxis::Horizontal || (down && swipe.axis == SwipeAxis::Vertical));
+        swipe.reset();
+        was
+    });
     if let Some(way) = fire {
         act(s, tx, way);
     }
-    claimed
+    ended.unwrap_or(claimed)
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {

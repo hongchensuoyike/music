@@ -283,6 +283,11 @@ pub struct TrackpadSwipe {
     pub fired: bool,
     /// Clock time of the last delta, so a paused unphased wheel run starts over.
     pub at: f64,
+    /// True once a gesture has latched onto a page it declines (a vertical scroll, or a
+    /// downward pull on a page without one), so every later event stays with the scroll view.
+    pub declined: bool,
+    /// True while an unphased wheel run is still being accumulated; a pause resets it.
+    pub active: bool,
 }
 
 /// The axis a trackpad page pull latched onto.

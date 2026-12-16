@@ -119,7 +119,10 @@ src/android_jni.rs  the one `unsafe` island on Android: `JNI_OnLoad` keeps the J
   song's playback page — the same trip as the mini player's tap — through `open_song`, and a
   swipe that starts on a row suppresses the row's own tap. With nothing playing, or in reorder
   mode, the pull does nothing. The bar keeps its own right-to-left search pull (it claims the
-  axis inside the page layer).
+  axis inside the page layer). The same page pulls ride trackpad two-finger swipes through
+  `on_wheel`: `wheel_page_swipe` keeps its travel in `State::trackpad`, latches one axis per
+  phased gesture, fires once, ignores momentum and touch pans, and returns `false` for vertical
+  scrolling (or a downward pull the page does not own) so the viewport keeps it.
 - **Search takes the bar over.** Tapping the search button, or pulling right to left anywhere on
   the bar (`SWIPE_LEFT_PT`), mounts a `music/search-box` that travels in from the button
   (`Transition::offset` on X, right to left) while the add button leaves the row: while searching
