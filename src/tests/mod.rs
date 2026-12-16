@@ -282,50 +282,50 @@ fn a_long_library_is_windowed_and_lands_on_the_playing_row() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The top bar is fixed at the top and the mini player floats over the rows: tucking the mini
-/// player away at the end of the list must never resize the viewport or move the rows.
+/// The end of the list is where a collapsing bar could shake it: the bar's own height is
+/// room to scroll, so at the end the offset clamps backwards under the reader's finger, and
+/// the mini player floats over the rows so tucking it away never resizes the viewport. The
+/// rows must hold their place (and the bars must not flick back in) as the list lands.
 #[test]
 fn the_rows_hold_their_place_when_the_list_hits_its_end() {
     let (state, dir, _playing) = crowded_playing();
     let mut r = rt(state);
-    let [_, header_y, _, header_h] = r.presented("music/header").unwrap().0;
     let hand = |r: &mut Runtime<State>, target: f32| {
         r.update(move |_, tx| {
             tx.scroll_to_with_hand("body", 0.0, target, rune::Spring::new(0.2, 0.0))
         });
     };
 
-    // Down to the end: the mini player is away by the time the list lands, and the top bar
-    // stays exactly where it was.
+    // Down to the end: the bars are away by the time the list lands.
     hand(&mut r, 6000.0);
     for _ in 0..150 {
         r.frame(1.0 / 60.0);
     }
+    assert_eq!(r.state.music_chrome.bar_h.get(), 0.0, "the bar is away");
     assert_eq!(
         r.state.music_chrome.mini_h.get(),
         0.0,
         "the mini player is away"
     );
-    let [_, after_y, _, after_h] = r.presented("music/header").unwrap().0;
-    assert!(
-        (after_y - header_y).abs() < 0.5 && (after_h - header_h).abs() < 0.5,
-        "the top bar stays fixed"
-    );
+    let [_, _, _, after_h] = r.presented("music/header").unwrap().0;
+    assert!(after_h < 0.5, "the top bar is tucked away ({after_h} pt)");
 
-    // Pull back up a strip: the mini player comes home.
+    // Pull back up a strip: the bars come home.
     let up = r.state.music_chrome.offset() - 80.0;
     hand(&mut r, up);
     for _ in 0..150 {
         r.frame(1.0 / 60.0);
     }
+    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!((bar_h - 58.0).abs() < 0.5, "the bar is back ({bar_h} pt)");
     let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
     assert!(
         (mini_h - 58.0).abs() < 0.5,
         "the mini player is back ({mini_h} pt)"
     );
 
-    // Down again into the last strip of the list: the mini player tucks away, and no frame
-    // may carry a row back up the page.
+    // Down again into the last strip of the list: the bars tuck away, and no frame may carry
+    // a row back up the page.
     hand(&mut r, 6000.0);
     let mut previous = r.presented("song/track-13").unwrap().0[1];
     let mut back = Vec::new();
@@ -339,31 +339,37 @@ fn the_rows_hold_their_place_when_the_list_hits_its_end() {
     }
     assert!(
         back.is_empty(),
-        "the rows travel back up as the mini player tucks away: {back:?}"
+        "the rows travel back up as the bars tuck away: {back:?}"
+    );
+    assert_eq!(
+        r.state.music_chrome.bar_h.get(),
+        0.0,
+        "the end of the list keeps the bar away instead of flicking it back in"
     );
     assert_eq!(
         r.state.music_chrome.mini_h.get(),
         0.0,
-        "the end of the list keeps the mini player away instead of flicking it back in"
+        "the mini player stays away too"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The top bar and its page-coloured block stay fixed at the top while the list scrolls; only
-/// the mini player below the rows tucks away and comes back on a pull up. A programmatic
-/// landing never moves it, and the navigation stays on the window's bottom edge.
+/// The bar and the mini player are the list's collapsed chrome: the reader scrolling on down
+/// tucks both away so the rows own the page, and pulling back up brings them home. A
+/// programmatic landing (the playing row centred on arrival) never moves them, and a landing
+/// keeps the navigation on the window's bottom edge.
 #[test]
-fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
+fn the_bars_tuck_away_while_the_list_moves_on() {
     let (state, dir, _playing) = crowded_playing();
     let mut r = rt(state);
     let [_, bar_y, _, bar_h] = r.presented("music/header").unwrap().0;
     assert!((bar_h - 58.0).abs() < 0.5, "the bar is {bar_h} pt");
-    // The bar keeps its block above the body, so the first block starts right under it with
-    // no second top inset.
+    // The bar carries the page's 12 pt inset below the controls, so the body starts under
+    // the bar and its first block has no second top inset of its own.
     let [_, body_y, _, _] = r.presented("body").unwrap().0;
     assert!(
         (body_y - (bar_y + bar_h)).abs() < 0.5,
-        "the body starts under the fixed bar ({body_y} pt)"
+        "the body starts under the bar ({body_y} pt)"
     );
     let [_, block_y, _, _] = r.presented("music/connect").unwrap().0;
     assert!(
@@ -372,27 +378,19 @@ fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
     );
     let [_, nav_y, _, nav_h] = r.presented("bottom-nav").unwrap().0;
 
-    // Rolling on down the list: the mini player leaves, the top bar and navigation stay.
+    // Rolling on down the list: the bar and the mini player leave, and the navigation stays.
     r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 160.0));
     r.frame(1.0 / 60.0);
     // The instant scroll above already told the observer where the list is; a pull further on
-    // is the reader's own motion and tucks the mini player away.
+    // is the reader's own motion and tucks the bars away.
     r.state
         .music_chrome
         .follow(amount(220.0, rune::ScrollSource::Direct));
     for _ in 0..40 {
         r.frame(1.0 / 60.0);
     }
-    let [_, now_bar_y, _, now_bar_h] = r.presented("music/header").unwrap().0;
-    assert!(
-        (now_bar_y - bar_y).abs() < 0.5 && (now_bar_h - bar_h).abs() < 0.5,
-        "the top bar stays fixed ({now_bar_y}, {now_bar_h} pt)"
-    );
-    let [_, now_body_y, _, _] = r.presented("body").unwrap().0;
-    assert!(
-        (now_body_y - body_y).abs() < 0.5,
-        "the body stays under the fixed bar ({now_body_y} pt)"
-    );
+    let [_, _, _, bar_h] = r.presented("music/header").unwrap().0;
+    assert!(bar_h < 0.5, "the bar is tucked away ({bar_h} pt)");
     let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
     assert!(mini_h < 0.5, "the mini player is tucked away ({mini_h} pt)");
     let [_, now_y, _, now_h] = r.presented("bottom-nav").unwrap().0;
@@ -401,7 +399,7 @@ fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
         "the navigation keeps the window's bottom edge"
     );
 
-    // Pulling back up the list brings the mini player home.
+    // Pulling back up the list brings them home.
     r.update(|_, tx| tx.scroll_to_instant("body", 0.0, 80.0));
     r.frame(1.0 / 60.0);
     r.state
@@ -413,7 +411,7 @@ fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
     let [_, _, _, now_bar_h] = r.presented("music/header").unwrap().0;
     assert!(
         (now_bar_h - 58.0).abs() < 0.5,
-        "the top bar is still {now_bar_h} pt"
+        "the top bar is back ({now_bar_h} pt)"
     );
     let [_, _, _, mini_h] = r.presented("music/mini").unwrap().0;
     assert!(
@@ -423,13 +421,14 @@ fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The direction the observer reports is what moves the mini player: programmatic motion (the
-/// playing row centred on arrival, a glide) and a layout pass leave it as it is, while any
-/// pull back up, and the very top, brings it out.
+/// The direction the observer reports is what moves the bars: programmatic motion (the
+/// playing row centred on arrival, a glide) and a layout pass leave them as they are, while
+/// any pull back up, and the very top, brings them out.
 #[test]
-fn the_scroll_direction_decides_when_the_mini_player_is_out() {
+fn the_scroll_direction_decides_when_the_bars_are_out() {
     let (state, dir) = fixture();
     let chrome = state.music_chrome.clone();
+    assert_eq!(chrome.bar_h.get(), 58.0, "the list opens with its bar out");
     assert_eq!(
         chrome.mini_h.get(),
         58.0,
@@ -437,57 +436,80 @@ fn the_scroll_direction_decides_when_the_mini_player_is_out() {
     );
 
     chrome.follow(amount(60.0, rune::ScrollSource::Direct));
-    assert_eq!(
-        chrome.mini_h.get(),
-        0.0,
-        "scrolling on hides the mini player"
-    );
-    assert_eq!(chrome.opacity.get(), 0.0, "and fades it out");
+    assert_eq!(chrome.bar_h.get(), 0.0, "scrolling on hides the bar");
+    assert_eq!(chrome.mini_h.get(), 0.0, "and the mini player with it");
+    assert_eq!(chrome.opacity.get(), 0.0, "and fades them out");
 
     // A page landing centres the playing row; that is not the reader's own motion.
     chrome.follow(amount(400.0, rune::ScrollSource::Programmatic));
-    assert_eq!(chrome.mini_h.get(), 0.0, "a programmatic landing leaves it");
+    assert_eq!(chrome.bar_h.get(), 0.0, "a programmatic landing leaves it");
+    assert_eq!(chrome.mini_h.get(), 0.0, "and the mini player too");
 
     chrome.follow(amount(399.0, rune::ScrollSource::None));
-    assert_eq!(chrome.mini_h.get(), 0.0, "a layout pass leaves it too");
+    assert_eq!(chrome.bar_h.get(), 0.0, "a layout pass leaves it too");
 
     chrome.follow(amount(360.0, rune::ScrollSource::Momentum));
-    assert_eq!(
-        chrome.mini_h.get(),
-        58.0,
-        "pulling back brings the mini player in"
-    );
+    assert_eq!(chrome.bar_h.get(), 58.0, "pulling back brings the bar in");
+    assert_eq!(chrome.mini_h.get(), 58.0, "and the mini player with it");
 
     chrome.follow(amount(600.0, rune::ScrollSource::Direct));
-    assert_eq!(chrome.mini_h.get(), 0.0, "and moving on hides it again");
+    assert_eq!(chrome.bar_h.get(), 0.0, "and moving on hides it again");
     chrome.follow(amount(0.0, rune::ScrollSource::Direct));
-    assert_eq!(
-        chrome.mini_h.get(),
-        58.0,
-        "the top always shows the mini player"
-    );
+    assert_eq!(chrome.bar_h.get(), 58.0, "the top always shows the bar");
+    assert_eq!(chrome.mini_h.get(), 58.0, "and the mini player with it");
 
     // A bounce at the end of the list reports a small backward offset; that is not a pull
-    // back up and must not bring the mini player out and in again.
+    // back up and must not bring the bars out and in again.
     chrome.follow(at_end(371.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.mini_h.get(),
+        chrome.bar_h.get(),
         0.0,
-        "the end of the list keeps the mini player away"
+        "the end of the list keeps the bar away"
     );
     chrome.follow(at_end(368.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.mini_h.get(),
+        chrome.bar_h.get(),
         0.0,
         "a bounce at the end is not a pull back"
     );
     // Pulling up from the end is, though.
     chrome.follow(with_max(360.0, 371.0, rune::ScrollSource::Direct));
     assert_eq!(
-        chrome.mini_h.get(),
+        chrome.bar_h.get(),
         58.0,
-        "pulling up at the end brings it in"
+        "pulling up at the end brings the bar in"
     );
+    assert_eq!(chrome.mini_h.get(), 58.0, "and the mini player with it");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A trackpad can report sub-point steps (iPhone Mirroring streams many tiny continuous
+/// deltas), so the two-point turn has to accumulate across frames instead of comparing each
+/// frame to the last one. Tiny steps downward tuck both bars away; tiny steps back up bring
+/// both home.
+#[test]
+fn trackpad_micro_steps_tuck_and_restore_the_bars() {
+    let (state, dir) = fixture();
+    let chrome = state.music_chrome.clone();
+    chrome.follow(amount(100.0, rune::ScrollSource::Programmatic));
+    for i in 1..=8 {
+        chrome.follow(amount(100.0 + i as f32 * 0.5, rune::ScrollSource::Direct));
+    }
+    assert_eq!(
+        chrome.bar_h.get(),
+        0.0,
+        "small downward steps add up and tuck the bar away"
+    );
+    assert_eq!(chrome.mini_h.get(), 0.0, "and the mini player with it");
+    for i in 1..=8 {
+        chrome.follow(amount(104.0 - i as f32 * 0.5, rune::ScrollSource::Direct));
+    }
+    assert_eq!(
+        chrome.bar_h.get(),
+        58.0,
+        "small upward steps add up and bring the bar home"
+    );
+    assert_eq!(chrome.mini_h.get(), 58.0, "and the mini player with it");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -20,9 +20,9 @@ use crate::cache;
 use crate::cloud;
 use crate::now_playing::{NowPlayingInfo, RemoteCommand};
 use crate::vault;
-// The music page's collapsible mini player is laid out there, but the observer needs its full
-// height to bring it back after the user has tucked it away.
-use crate::ui::music::MINI_H as MUSIC_MINI_H;
+// The music page's two collapsible bars are laid out there, but the observer needs their full
+// heights to bring them back after the user has tucked them away.
+use crate::ui::music::{BAR_H as MUSIC_BAR_H, MINI_H as MUSIC_MINI_H};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -172,46 +172,56 @@ pub struct CoverThumb {
     pub image: Image,
 }
 
-/// The music list's collapsing chrome: the mini player below the rows tucks away while the
-/// list is scrolled on and comes back when it is pulled back. The top bar never moves. The
-/// view binds these values to the mini player's height and opacity with a spring and the list's
-/// scroll observer writes them, so scrolling moves it without ever running the view.
+/// The music list's collapsing chrome: the add/search bar above the rows and the mini player
+/// below them tuck away while the list is scrolled on and come back when it is pulled back.
+/// The view binds these values to the bars' heights and opacity with a spring and the list's
+/// scroll observer writes them, so scrolling moves the bars without ever running the view.
 #[derive(Clone)]
 pub struct MusicChrome {
+    /// The top bar's laid-out height: `MUSIC_BAR_H` while it is out, `0.0` once it is away.
+    pub bar_h: Live<f32>,
     /// The mini player's laid-out height: `MUSIC_MINI_H` while it is out, `0.0` once away.
     pub mini_h: Live<f32>,
-    /// `1.0` while the mini player is out, `0.0` once it is away; it fades as it travels.
+    /// `1.0` while the bars are out, `0.0` once they are away; both fade as they travel.
     pub opacity: Live<f32>,
     /// Where the list was in the last observer frame, so the observer can read a direction.
     last_y: Live<f32>,
+    /// Travel accumulated in the current direction, so tiny trackpad deltas (iPhone Mirroring
+    /// sends sub-point steps) still add up to the two-point hysteresis instead of resetting
+    /// against each other every frame.
+    travel: Live<f32>,
 }
 
 impl MusicChrome {
     fn new() -> Self {
         Self {
+            bar_h: Live::new(MUSIC_BAR_H),
             mini_h: Live::new(MUSIC_MINI_H),
             opacity: Live::new(1.0),
             last_y: Live::new(0.0),
+            travel: Live::new(0.0),
         }
     }
 
-    /// Brings the mini player back. A pull back up the list asks for this, and so do the page's
-    /// own actions that lead back to the list (opening the search box or reorder mode, landing).
+    /// Brings both bars back. A pull back up the list asks for this, and so do the page's own
+    /// actions that need the bar (opening the search box or reorder mode, landing on the list).
     pub fn show(&self) {
+        self.bar_h.set(MUSIC_BAR_H);
         self.mini_h.set(MUSIC_MINI_H);
         self.opacity.set(1.0);
     }
 
-    /// Tucks the mini player away while the reader moves on down the list.
+    /// Tucks both bars away while the reader moves on down the list.
     fn hide(&self) {
+        self.bar_h.set(0.0);
         self.mini_h.set(0.0);
         self.opacity.set(0.0);
     }
 
-    /// The list body's `on_scroll_offset`: the mini player travels with the finger, the wheel
-    /// and its momentum. A programmatic landing (the playing row centred on arrival, a glide
-    /// back to the top) is someone else's motion, so it leaves the mini player as it finds it;
-    /// a layout pass that reports the same offset changes nothing.
+    /// The list body's `on_scroll_offset`: the bars travel with the finger, the wheel and their
+    /// momentum. A programmatic landing (the playing row centred on arrival, a glide back to the
+    /// top) is someone else's motion, so it leaves the bars as it finds them; a layout pass that
+    /// reports the same offset changes nothing.
     pub fn follow(&self, at: rune::ScrollPos) {
         let y = at.offset[1];
         let previous = self.last_y.get();
@@ -220,18 +230,32 @@ impl MusicChrome {
             at.source,
             rune::ScrollSource::Direct | rune::ScrollSource::Momentum
         ) {
+            self.travel.set(0.0);
             return;
         }
-        // At the top the mini player is always out; otherwise the direction of travel decides.
-        // Two points of hysteresis keeps a resting hand's jitter from flicking it in and out
-        // while a real reversal still turns it at once. At the end of the list a bounce can
-        // report a small backward offset; only a real pull with room left brings it back.
+        let delta = y - previous;
+        let mut travel = self.travel.get();
+        if (delta > 0.0 && travel < 0.0) || (delta < 0.0 && travel > 0.0) {
+            travel = 0.0;
+        }
+        travel += delta;
+        // At the top the bars are always out; otherwise the direction of travel decides.
+        // Two points of hysteresis keeps a resting hand's jitter from flicking them in and out
+        // while a real reversal still turns them at once. Accumulating the travel matters on a
+        // trackpad that reports sub-point increments: each step is tiny, but the run adds up.
+        // A bar's own collapse shrinks the list's room to scroll, so at the end of the list the
+        // offset clamps backwards while the finger still moves on. That clamp is not the reader
+        // pulling back, so a decrease only turns the bars out when there is room left below it.
         const TURN: f32 = 2.0;
         let at_end = y >= at.max[1] - 0.5;
-        if y <= 0.5 || (y < previous - TURN && !at_end) {
+        if y <= 0.5 || (travel < -TURN && !at_end) {
+            self.travel.set(0.0);
             self.show();
-        } else if y > previous + TURN {
+        } else if travel > TURN {
+            self.travel.set(0.0);
             self.hide();
+        } else {
+            self.travel.set(travel);
         }
     }
 

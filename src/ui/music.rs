@@ -113,12 +113,15 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     // The bar's block is the 12 pt rhythm above the control row and the 12 pt rhythm below it,
     // so the list's first row starts right under the buttons instead of under a second gap.
-    // The bar and its page-coloured block stay fixed at the top; only the mini player collapses.
+    // It is also the page's collapsible chrome: the scroll observer lowers its height to 0 and
+    // fades it, the list takes the room back, and a pull back up the list springs it home.
     let header = col()
         .key("music/header")
         .w_full()
         .h(BAR_H)
         .fill(t.bg)
+        .live_height(s.music_chrome.bar_h.smooth(CHROME_SPRING))
+        .live_opacity(s.music_chrome.opacity.smooth(CHROME_SPRING))
         .justify_end()
         .child(bar)
         // The bar's own 12 pt below the controls, inside the block so it leaves with them.
@@ -359,8 +362,8 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     // mini player's height is the page's bottom padding, which keeps the last row clear of the
     // bar that floats over it.
     let mut page = body_insets(blocks, 0.0, if mini.is_some() { MINI_H } else { 0.0 });
-    // Only the mini player travels with the list; the top bar stays fixed, and the page's own
-    // modes (search, reorder) leave the mini player where it is.
+    // The bars travel with the list, except where the page owns the bar: a search box waits
+    // for typing and reorder mode's drag needs its controls still.
     if !s.search_open && !s.reorder {
         let chrome = s.music_chrome.clone();
         page = page.on_scroll_offset(move |at| chrome.follow(at));
