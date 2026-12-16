@@ -242,8 +242,44 @@ impl MusicChrome {
     }
 }
 
+/// A two-finger trackpad scroll read as a page pull. Touch drags reach the page pulls through
+/// the gesture arena; a trackpad reports the same two-finger movement as wheel deltas, so
+/// these fields carry the travel of one gesture between events. View-only.
+#[derive(Default)]
+pub struct TrackpadSwipe {
+    /// Accumulated horizontal travel in points, positive right.
+    pub dx: f32,
+    /// Accumulated downward travel in points, positive down.
+    pub dy: f32,
+    /// The axis the gesture decided on after its opening motion.
+    pub axis: SwipeAxis,
+    /// True between a phased gesture's start and end.
+    pub phased: bool,
+    /// This gesture already switched pages, so it cannot fire a second time.
+    pub fired: bool,
+    /// Clock time of the last delta, so a paused unphased wheel run starts over.
+    pub at: f64,
+}
+
+/// The axis a trackpad page pull latched onto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwipeAxis {
+    #[default]
+    None,
+    Horizontal,
+    Vertical,
+}
+
+impl TrackpadSwipe {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 pub struct State {
     pub screen: Screen,
+    /// The travel of the current trackpad two-finger swipe, for the page pulls.
+    pub trackpad: TrackpadSwipe,
     /// Set when another page hands the view back to the list. The list consumes it as it
     /// mounts and centres the song playing now, so a reader who comes back from the song page
     /// or the settings lands on the row the music is on instead of wherever the list was left.
@@ -485,6 +521,7 @@ impl State {
         Self {
             screen: Screen::Music,
             land_on_playing: false,
+            trackpad: TrackpadSwipe::default(),
             songs,
             selected: None,
             search: TextEdit::new(""),

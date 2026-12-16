@@ -640,6 +640,152 @@ fn sideways_swipes_on_the_list_open_the_song_playing() {
     }
 }
 
+/// Sends one phased two-finger trackpad scroll: Began, two Moved deltas, then Ended. The deltas
+/// are split like AppKit's streaming trackpad reports, not one jump.
+fn trackpad_scroll(r: &mut Runtime<State>, at: (f32, f32), dx: f32, dy: f32) {
+    let (px, py) = at;
+    let send = |r: &mut Runtime<State>, phase: rune::GesturePhase, dx: f32, dy: f32| {
+        r.wheel_event(
+            rune::WheelEvent::new(dx, dy)
+                .at(px, py)
+                .phase(phase)
+                .precise(true),
+        );
+        r.frame(1.0 / 60.0);
+    };
+    // Clear the framework's 50 ms post-lift window so this is a new finger gesture, not the
+    // prior gesture's momentum.
+    r.frame(0.1);
+    send(r, rune::GesturePhase::Began, 0.0, 0.0);
+    send(r, rune::GesturePhase::Moved, dx * 0.4, dy * 0.4);
+    send(r, rune::GesturePhase::Moved, dx * 0.6, dy * 0.6);
+    send(r, rune::GesturePhase::Ended, 0.0, 0.0);
+    r.settle_all();
+}
+
+/// Two fingers sideways on a trackpad report a horizontal wheel gesture, not a touch drag:
+/// the list turns it into the same trip as a finger pull, while a vertical scroll still pans
+/// the list and a short sideways pull does nothing.
+#[test]
+fn trackpad_sideways_swipes_on_the_list_open_the_song_playing() {
+    for dx in [-140.0f32, 140.0] {
+        let (state, dir) = fixture();
+        let mut state = playable(state);
+        state.screen = Screen::Music;
+        let mut r = rt(state);
+        let [x, y, w, h] = r.presented("song/harbor").unwrap().0;
+        trackpad_scroll(&mut r, (x + w / 2.0, y + h / 2.0), dx, 0.0);
+        assert!(
+            r.find("screen/detail").is_some(),
+            "a trackpad sideways swipe across the list opens the song playing ({dx})"
+        );
+        assert_eq!(r.state.selected.as_deref(), Some("aurora"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    let (state, dir, playing) = crowded_playing();
+    let mut r = rt(state);
+    let row = format!("song/{playing}");
+    let [x, y, w, h] = r.presented("song/track-02").unwrap().0;
+    let at = (x + w * 0.5, y + h * 0.5);
+    let before = r.presented("song/track-02").unwrap().0[1];
+    trackpad_scroll(&mut r, at, 0.0, -120.0);
+    assert!(
+        r.find("screen/music").is_some(),
+        "a vertical trackpad scroll stays on the list"
+    );
+    let after = r.presented("song/track-02").unwrap().0[1];
+    assert!(
+        after < before - 20.0,
+        "a vertical trackpad scroll still pans the list ({before} -> {after})"
+    );
+
+    // A short sideways swipe stays on the list; the gesture is not a tap either.
+    let at = (at.0, at.1);
+    trackpad_scroll(&mut r, at, -40.0, 0.0);
+    assert!(r.find("screen/music").is_some());
+    assert!(
+        r.find("screen/detail").is_none(),
+        "a short pull of {row} keeps the list"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The bar's own trackpad pull: two fingers right-to-left across the bar open the search box
+/// the same way the finger swipe does.
+#[test]
+fn trackpad_left_swipe_on_the_music_bar_opens_the_search_box() {
+    let (state, dir) = fixture();
+    let mut r = rt(state);
+    let [x, y, w, h] = r.presented("music/add").unwrap().0;
+    trackpad_scroll(&mut r, (x + w / 2.0, y + h / 2.0), -90.0, 0.0);
+    assert!(
+        r.state.search_open,
+        "a trackpad left swipe on the bar opens search"
+    );
+    assert!(r.find("music/search-input").is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The song and lyrics pages answer trackpad two-finger swipes like the touch pulls: left on
+/// the song page opens lyrics, right leaves it and closes lyrics, and down collapses the song
+/// page.
+#[test]
+fn trackpad_swipes_on_the_song_and_lyrics_pages_match_the_touch_pulls() {
+    // Song page: a trackpad swipe left opens the full lyrics page.
+    let (mut state, dir) = fixture();
+    state.lyrics = model::lyrics::parse(&long_lyrics(40));
+    let mut r = rt(state);
+    tap(&mut r, "song/aurora");
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    trackpad_scroll(&mut r, (x + w / 2.0, y + h / 2.0), -140.0, 0.0);
+    assert!(
+        r.find("screen/lyrics").is_some(),
+        "a trackpad swipe left opens lyrics"
+    );
+    assert!(r.find("screen/detail").is_none());
+
+    // Lyrics page: either sideways swipe returns to the page that opened it.
+    let [lx, ly, lw, lh] = r.presented("song/lyrics-body").unwrap().0;
+    eprintln!(
+        "before right: screen={:?} body={lx},{ly},{lw},{lh} tp_axis={:?} phased={} fired={}",
+        r.state.screen, r.state.trackpad.axis, r.state.trackpad.phased, r.state.trackpad.fired
+    );
+    trackpad_scroll(&mut r, (lx + lw * 0.2, ly + lh / 2.0), 140.0, 0.0);
+    eprintln!(
+        "after right: screen={:?} tp_axis={:?} phased={} fired={} dx={}",
+        r.state.screen,
+        r.state.trackpad.axis,
+        r.state.trackpad.phased,
+        r.state.trackpad.fired,
+        r.state.trackpad.dx
+    );
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a trackpad swipe right closes lyrics"
+    );
+    assert!(r.find("screen/lyrics").is_none());
+
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    trackpad_scroll(&mut r, (x + w / 2.0, y + h / 2.0), -140.0, 0.0);
+    let [lx, ly, lw, lh] = r.presented("song/lyrics-body").unwrap().0;
+    trackpad_scroll(&mut r, (lx + lw * 0.8, ly + lh / 2.0), -140.0, 0.0);
+    assert!(
+        r.find("screen/detail").is_some(),
+        "a trackpad swipe left closes lyrics"
+    );
+
+    // Song page: a downward trackpad swipe folds it back into the list.
+    let [x, y, w, h] = r.presented("song/record-area").unwrap().0;
+    trackpad_scroll(&mut r, (x + w / 2.0, y + h / 2.0), 0.0, 120.0);
+    assert!(
+        r.find("screen/music").is_some(),
+        "a trackpad swipe down collapses the song page"
+    );
+    assert!(r.find("screen/detail").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A vertical pull on a row with a song in hand still pans the list instead of opening the
 /// song page, and a sideways pull short of the threshold leaves the list alone.
 #[test]

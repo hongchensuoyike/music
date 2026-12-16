@@ -129,38 +129,43 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
     let header = if s.search_open || s.reorder {
         header
     } else {
-        header.on_gesture_arena(
-            |arena| {
-                arena.add(PanRecognizer::horizontal().with_slop(SWIPE_LEFT_PT));
-            },
-            |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
-                if s.search_open || s.reorder {
-                    return;
-                }
-                let RecognizerOutput::Pan {
-                    phase: GesturePhase::Ended,
-                    cancelled: false,
-                    total_dx,
-                    total_dy,
-                    ..
-                } = out.output
-                else {
-                    return;
-                };
-                // The recognizer subtracted its slop from X on activation; add it back so the
-                // dominance check matches the pull the finger actually made.
-                let dx = total_dx.abs() + SWIPE_LEFT_PT;
-                if total_dx >= 0.0 || dx <= total_dy.abs() {
-                    return;
-                }
-                // The box slides in on its transition, even if this gesture's commit would land
-                // the rest at once, as a drag's does.
-                tx.animated();
-                s.search_open = true;
-                s.music_chrome.show();
-                tx.focus("music/search-input", true);
-            },
-        )
+        header
+            .on_gesture_arena(
+                |arena| {
+                    arena.add(PanRecognizer::horizontal().with_slop(SWIPE_LEFT_PT));
+                },
+                |s: &mut State, out: ArenaOutput, tx: &mut Tx| {
+                    if s.search_open || s.reorder {
+                        return;
+                    }
+                    let RecognizerOutput::Pan {
+                        phase: GesturePhase::Ended,
+                        cancelled: false,
+                        total_dx,
+                        total_dy,
+                        ..
+                    } = out.output
+                    else {
+                        return;
+                    };
+                    // The recognizer subtracted its slop from X on activation; add it back so the
+                    // dominance check matches the pull the finger actually made.
+                    let dx = total_dx.abs() + SWIPE_LEFT_PT;
+                    if total_dx >= 0.0 || dx <= total_dy.abs() {
+                        return;
+                    }
+                    open_search_from_swipe(s, tx);
+                },
+            )
+            // The same right-to-left pull with two fingers on a trackpad: a horizontal wheel
+            // gesture across the bar opens the box, while a vertical scroll declines.
+            .on_wheel(|s: &mut State, ev: WheelEvent, tx: &mut Tx| {
+                wheel_page_swipe(s, tx, ev, false, SWIPE_LEFT_PT, |s, tx, way| {
+                    if way == PageSwipe::Left && !s.search_open && !s.reorder {
+                        open_search_from_swipe(s, tx);
+                    }
+                })
+            })
     };
 
     let mut blocks: Vec<El> = Vec::new();
@@ -406,17 +411,38 @@ fn list_swipe(root: El) -> El {
             if dx <= total_dy.abs() * 1.2 {
                 return;
             }
-            let Some(id) = s
-                .current_song()
-                .filter(|_| s.player.is_some())
-                .map(|song| song.id.clone())
-            else {
-                return;
-            };
-            s.open_song(&id, tx);
-            tx.instant();
+            open_song_from_swipe(s, tx);
         },
     )
+    // Two fingers sideways on a trackpad report a wheel gesture, not a touch drag: this is
+    // the same trip as the pull above. Vertical scrolling still goes to the list viewport.
+    .on_wheel(|s: &mut State, ev: WheelEvent, tx: &mut Tx| {
+        wheel_page_swipe(s, tx, ev, false, SWIPE_SIDE_PT, |s, tx, _way| {
+            open_song_from_swipe(s, tx);
+        })
+    })
+}
+
+/// The box slides in on its transition, even if this gesture's commit would land the rest at
+/// once, as a drag's does.
+fn open_search_from_swipe(s: &mut State, tx: &mut Tx) {
+    tx.animated();
+    s.search_open = true;
+    s.music_chrome.show();
+    tx.focus("music/search-input", true);
+}
+
+/// A sideways pull across the list opens the song in hand, if there is one.
+fn open_song_from_swipe(s: &mut State, tx: &mut Tx) {
+    let Some(id) = s
+        .current_song()
+        .filter(|_| s.player.is_some())
+        .map(|song| song.id.clone())
+    else {
+        return;
+    };
+    s.open_song(&id, tx);
+    tx.instant();
 }
 
 /// A hash of the visible row ids in order, so the virtual list only re-keys when the list's

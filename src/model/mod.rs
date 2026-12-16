@@ -9,8 +9,8 @@ pub mod timer;
 mod state;
 
 pub use state::{
-    ConnState, EditDraft, LoadedSong, LyricsDraft, Screen, SettingsForm, State, SyncReport,
-    SyncState,
+    ConnState, EditDraft, LoadedSong, LyricsDraft, Screen, SettingsForm, State, SwipeAxis,
+    SyncReport, SyncState,
 };
 
 use std::time::{SystemTime, UNIX_EPOCH};

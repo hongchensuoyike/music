@@ -5,11 +5,13 @@ use rune::tok::motion;
 use rune::{
     canvas_with, col, el, row, text, Align, ArenaOutput, Color, Drag, El, GesturePhase,
     PanRecognizer, Phase, RecognizerOutput, Shape, ShapeGradient, SurfaceFit, TextStyle, Tx,
+    WheelEvent,
 };
 use rune_kit::{Field, Kit, TextInput};
+use std::rc::Rc;
 
 use crate::model::song::Song;
-use crate::model::{hue_of, State};
+use crate::model::{hue_of, State, SwipeAxis};
 use crate::theme::{metrics, AppTheme};
 
 pub mod add;
@@ -88,7 +90,9 @@ pub fn page_swipes<F>(root: El, down: bool, act: F) -> El
 where
     F: Fn(&mut State, &mut Tx, PageSwipe) + 'static,
 {
-    root.on_gesture_arena(
+    let act = Rc::new(act);
+    let arena_act = Rc::clone(&act);
+    let root = root.on_gesture_arena(
         move |arena| {
             arena.add(PanRecognizer::horizontal().with_slop(SWIPE_SIDE_PT));
             if down {
@@ -126,9 +130,124 @@ where
                     PageSwipe::Left
                 }
             };
-            act(s, tx, direction);
+            arena_act(s, tx, direction);
         },
-    )
+    );
+    // A trackpad two-finger swipe is a wheel gesture, not a touch drag: the same page pull
+    // reads the wheel's horizontal (or downward) travel. Touch drags keep reaching the arena
+    // above; wheel deltas that are mostly vertical decline and scroll as before.
+    root.on_wheel(move |s: &mut State, ev: WheelEvent, tx: &mut Tx| {
+        wheel_page_swipe(s, tx, ev, down, SWIPE_SIDE_PT, |s, tx, way| {
+            act(s, tx, way);
+        })
+    })
+}
+
+/// Reads a trackpad two-finger scroll as a page pull. Horizontal travel past `side_pt` acts as
+/// [`PageSwipe::Left`] or [`PageSwipe::Right`]; when `down` is set, downward vertical travel
+/// past [`SWIPE_DOWN_PT`] acts as [`PageSwipe::Down`]. Any other vertical wheel declines
+/// (`false`) so the page's scroll view keeps it. A phased gesture (macOS trackpad) picks its
+/// axis once from its opening motion and fires at most once; an unphased wheel that pauses
+/// starts a fresh run. Returns true when the event belonged to the pull.
+pub fn wheel_page_swipe<F>(
+    s: &mut State,
+    tx: &mut Tx,
+    ev: WheelEvent,
+    down: bool,
+    side_pt: f32,
+    act: F,
+) -> bool
+where
+    F: FnOnce(&mut State, &mut Tx, PageSwipe),
+{
+    // A coast after the fingers lift is momentum, not a second pull; touchscreen pans already
+    // arrive through the gesture arena.
+    if ev.momentum || ev.touch {
+        return false;
+    }
+    let now = ev.time.filter(|t| t.is_finite()).unwrap_or(0.0);
+    let mut fire: Option<PageSwipe> = None;
+    let mut claimed = false;
+    {
+        let swipe = &mut s.trackpad;
+        match ev.phase {
+            GesturePhase::Began => {
+                swipe.reset();
+                swipe.phased = true;
+            }
+            GesturePhase::Ended => {
+                let was = swipe.phased
+                    && (swipe.axis == SwipeAxis::Horizontal
+                        || (down && swipe.axis == SwipeAxis::Vertical));
+                swipe.reset();
+                return was;
+            }
+            GesturePhase::Moved => {}
+        }
+        if !swipe.phased && swipe.at > 0.0 && (now - swipe.at).abs() > 0.25 {
+            swipe.reset();
+        }
+        swipe.at = now;
+        let (dx, dy) = (ev.dx, ev.dy);
+        if dx == 0.0 && dy == 0.0 {
+            return swipe.axis == SwipeAxis::Horizontal
+                || (down && swipe.axis == SwipeAxis::Vertical);
+        }
+        if swipe.phased && swipe.axis == SwipeAxis::None {
+            if dx.abs() > dy.abs() {
+                swipe.axis = SwipeAxis::Horizontal;
+            } else if down && dy > 0.0 {
+                swipe.axis = SwipeAxis::Vertical;
+            } else {
+                // Mostly vertical up (or down on a page with no downward pull): leave the
+                // entire gesture to the scroll view.
+                swipe.axis = SwipeAxis::Vertical;
+                return false;
+            }
+        }
+        let horizontal = if swipe.phased {
+            swipe.axis == SwipeAxis::Horizontal
+        } else {
+            dx.abs() > dy.abs()
+        };
+        if horizontal {
+            if !swipe.fired {
+                swipe.dx += dx;
+                if swipe.dx.abs() >= side_pt {
+                    fire = Some(if swipe.dx > 0.0 {
+                        PageSwipe::Right
+                    } else {
+                        PageSwipe::Left
+                    });
+                    if swipe.phased {
+                        swipe.fired = true;
+                        swipe.dx = 0.0;
+                    } else {
+                        swipe.reset();
+                    }
+                }
+            }
+            claimed = true;
+        } else if down && dy > 0.0 {
+            if !swipe.fired {
+                swipe.dy += dy;
+                if swipe.dy >= SWIPE_DOWN_PT {
+                    fire = Some(PageSwipe::Down);
+                    if swipe.phased {
+                        swipe.fired = true;
+                        swipe.dy = 0.0;
+                    } else {
+                        swipe.reset();
+                    }
+                }
+            }
+            claimed = true;
+        }
+    }
+    if let Some(way) = fire {
+        act(s, tx, way);
+    }
+    claimed
 }
 
 pub fn body(children: impl IntoIterator<Item = El>) -> El {
