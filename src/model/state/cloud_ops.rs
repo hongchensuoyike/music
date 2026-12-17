@@ -5,7 +5,7 @@ use super::*;
 impl State {
     /// Lands the launch read, or the one-time move of a plaintext pair out of the settings
     /// file. A credential that arrives turns into the launch's first round; a store that
-    /// refuses is a state on the page and a notice over the list, and nothing is written.
+    /// refuses is a state on the settings page, and nothing is written.
     pub(super) fn finish_credential(&mut self, event: CredentialEvent, tx: &mut Tx) {
         self.cloud.credential_pending = false;
         match event {
@@ -24,8 +24,7 @@ impl State {
             }
             CredentialEvent::Loaded(Err(error)) => {
                 let message = crate::tf!("error.vault_read", &[("error", &error)]);
-                self.cloud.conn = ConnState::Error(message.clone());
-                self.notice(message, tx.clock());
+                self.cloud.conn = ConnState::Error(message);
             }
             CredentialEvent::Migrated(Ok(())) => {
                 let _ = settings::save(&self.paths.settings_path, &self.settings);
@@ -36,8 +35,7 @@ impl State {
                 // The plaintext pair stays in the file, so the next launch tries the move
                 // again and no device loses its connection to a store that had a bad day.
                 let message = crate::tf!("error.vault_save", &[("error", &error)]);
-                self.cloud.conn = ConnState::Error(message.clone());
-                self.notice(message, tx.clock());
+                self.cloud.conn = ConnState::Error(message);
             }
         }
     }
@@ -93,13 +91,6 @@ impl State {
         if self.settings.is_configured() {
             self.start_sync(tx);
         }
-    }
-
-    /// A failed round is a notice, not a state: the banner above the list clears itself after
-    /// [`NOTICE_SECS`], while `conn` keeps the failure for the settings card.
-    pub(crate) fn notice(&mut self, message: String, clock: f64) {
-        self.cloud.sync_message = Some(message);
-        self.cloud.sync_message_until = clock + NOTICE_SECS;
     }
 
     pub fn refresh_cache_stats(&mut self) {
@@ -313,18 +304,6 @@ impl State {
         }
     }
 
-    /// A tap on the banner hands the list its room back without waiting out the rest of the
-    /// countdown. The view's exit transition takes it from there.
-    pub fn dismiss_notice(&mut self, tx: &mut Tx) {
-        if self.cloud.sync_message.is_none() {
-            return;
-        }
-        self.clear_notice();
-        // A commit no input in this window caused mounts and unmounts at once; the notice is
-        // meant to fade out.
-        tx.animated();
-    }
-
     pub fn confirm_delete(&mut self, tx: &mut Tx) {
         let Some(id) = self.ui.delete_confirm.take() else {
             return;
@@ -392,8 +371,7 @@ impl State {
         // holds would come back on the next launch while the page claimed it was gone.
         if let Err(error) = vault::remove() {
             let message = crate::tf!("error.vault_delete", &[("error", &error)]);
-            self.cloud.conn = ConnState::Error(message.clone());
-            self.notice(message, tx.clock());
+            self.cloud.conn = ConnState::Error(message);
             self.ui.remove_creds_confirm = false;
             tx.instant();
             return;
@@ -416,22 +394,15 @@ impl State {
         let _ = settings::save(&self.paths.settings_path, &self.settings);
         self.cloud.conn = ConnState::Unset;
         self.cloud.sync = SyncState::Idle;
-        self.clear_notice();
         self.ui.remove_creds_confirm = false;
         self.ui.toast = Some(crate::t!("toast.creds_cleared").into());
         self.ui.toast_until = tx.clock() + 3.0;
         tx.instant();
     }
 
-    pub(super) fn clear_notice(&mut self) {
-        self.cloud.sync_message = None;
-        self.cloud.sync_message_until = 0.0;
-    }
-
     pub fn start_sync(&mut self, tx: &mut Tx) {
         if !self.settings.is_configured() {
             self.cloud.conn = ConnState::Unset;
-            self.notice(crate::t!("error.need_creds").into(), tx.clock());
             tx.instant();
             return;
         }
@@ -439,7 +410,6 @@ impl State {
             return;
         }
         self.cloud.sync = SyncState::Syncing;
-        self.clear_notice();
         let job = cloud::SyncJob {
             settings: self.settings.clone(),
             local: Library {

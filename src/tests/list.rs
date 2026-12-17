@@ -241,7 +241,7 @@ fn the_mini_player_tucks_away_while_the_header_stays_fixed() {
         (body_y - (bar_y + bar_h)).abs() < 0.5,
         "the body starts under the fixed bar ({body_y} pt)"
     );
-    let [_, block_y, _, _] = r.presented("music/connect").unwrap().0;
+    let [_, block_y, _, _] = r.presented("music/list").unwrap().0;
     assert!(
         (block_y - body_y).abs() < 0.5,
         "the first block starts at the body's top ({block_y} pt)"

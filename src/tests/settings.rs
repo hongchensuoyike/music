@@ -13,75 +13,74 @@ fn settings_refreshes_the_library_without_a_manual_sync_button() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A failed round is a notice, not a state: it holds while it is read, then fades out and closes
-/// its slot so the rows take the room back, without a refresh having run.
+/// The music page carries no error or prompt banner above the list: even an unconfigured app
+/// and a failed round keep the rows at the body's top.
 #[test]
-fn a_failed_rounds_banner_clears_itself() {
+fn the_music_page_shows_no_banner_above_the_list() {
     let (state, dir) = fixture();
-    let mut r = rt(failed_round(state, 100.0));
-
-    let pushed = r
-        .presented("song/aurora")
-        .expect("the list is drawn under the banner")
-        .0[1];
-    r.frame(108.9);
+    let r = rt(state);
+    assert!(r.find("music/connect").is_none(), "no connect prompt");
+    let [_, list_y, _, _] = r.presented("music/list").expect("the list").0;
+    let [_, body_y, _, _] = r.presented("body").expect("the body").0;
     assert!(
-        r.find("music/sync-error").is_some(),
-        "the notice holds while it is read"
+        (list_y - body_y).abs() < 0.5,
+        "the rows start at the body's top ({list_y} vs {body_y})"
     );
-    assert!(r.state.cloud.sync_message.is_some());
-    assert_eq!(
-        r.presented("song/aurora").unwrap().0[1],
-        pushed,
-        "nothing moves while the banner is up"
-    );
+    let _ = std::fs::remove_dir_all(dir);
+}
 
-    // The countdown ends: the model drops the notice at once, and the page lets it leave on a
-    // fade while its slot closes, so the rows travel up instead of jumping.
-    r.frame(0.13);
+/// A failed round is reported only on the settings card: the list stays clean and the error
+/// state is waiting when the reader opens Settings.
+#[test]
+fn a_failed_round_shows_only_on_the_settings_page() {
+    let (state, dir) = fixture();
+    let mut r = rt(failed_round(state));
     assert!(
-        r.state.cloud.sync_message.is_none(),
-        "the banner must clear itself"
+        r.find("music/sync-error").is_none(),
+        "no error banner over the music list"
     );
-    assert_eq!(r.state.cloud.sync_message_until, 0.0);
-    let (_, fading) = r
-        .presented("music/sync-error")
-        .expect("it leaves on a fade, not a cut");
-    assert!(fading > 0.0 && fading < 1.0, "part-way out: {fading}");
-    let leaving = r.presented("song/aurora").unwrap().0[1];
-    assert!(leaving < pushed, "the rows follow it up");
-
-    // A spring's worth of frames later it is gone and the slot has closed under the rows.
-    r.frame(0.4);
-    assert!(r.find("music/sync-error").is_none(), "then it is gone");
-    let settled = r.presented("song/aurora").unwrap().0[1];
-    assert!(settled < leaving, "the slot closes all the way");
-    assert!(settled < pushed, "and the rows have their room back");
-    // The failure itself is not forgotten: the settings card still reports it in red.
+    assert!(r.find("song/aurora").is_some(), "the list is still drawn");
     assert!(matches!(
         &r.state.cloud.conn,
         model::ConnState::Error(message) if message == "网络连接失败"
     ));
+
+    tap(&mut r, "nav/settings");
+    assert!(r.find("screen/settings").is_some());
+    assert_eq!(
+        text_of(&r, "settings/status-text").as_deref(),
+        Some("网络连接失败"),
+        "the settings card reports the failure"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A tap on the notice closes it without waiting out the rest of the countdown.
+/// A long English error, including an unbroken URL, wraps inside the settings status card
+/// instead of running past its right edge.
 #[test]
-fn tapping_the_failed_rounds_banner_closes_it() {
-    let (state, dir) = fixture();
-    let mut r = rt(failed_round(state, 100.0));
-    let pushed = r.presented("song/aurora").unwrap().0[1];
-
-    tap(&mut r, "music/sync-error");
-    assert!(
-        r.state.cloud.sync_message.is_none(),
-        "a tap closes the notice at once"
+fn settings_status_error_wraps_long_english_text_inside_the_card() {
+    let (mut state, dir) = fixture();
+    state.screen = Screen::Settings;
+    state.settings.account = "abc123".into();
+    state.cloud.conn = model::ConnState::Error(
+        "Network error: https://c3dde46650d0df0e3832b5cf280f031d.r2.cloudflarestorage.com/music: Connection Failed: tls connection init failed: unexpected end of file. Reaching R2 usually needs a working proxy or VPN."
+            .to_string(),
     );
-    r.frame(0.4);
-    assert!(r.find("music/sync-error").is_none());
+    let r = rt_sized(state, PHONE_W, 1_600.0);
+    let [card_x, _, card_w, _] = r.presented("settings/status").expect("status card").0;
+    let [text_x, _, text_w, text_h] = r
+        .presented("settings/status-text")
+        .expect("status error text")
+        .0;
     assert!(
-        r.presented("song/aurora").unwrap().0[1] < pushed,
-        "the rows take the room back"
+        text_x >= card_x && text_x + text_w <= card_x + card_w + 0.5,
+        "the error text stays inside the card: text {text_x}..{} vs card {card_x}..{}",
+        text_x + text_w,
+        card_x + card_w
+    );
+    assert!(
+        text_h > 40.0,
+        "the long error wraps over several lines (height {text_h} pt)"
     );
     let _ = std::fs::remove_dir_all(dir);
 }

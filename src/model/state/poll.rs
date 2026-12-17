@@ -82,7 +82,6 @@ impl State {
                         self.save_library();
                     }
                     self.cloud.sync = SyncState::Idle;
-                    self.clear_notice();
                     self.cloud.conn = ConnState::Ready {
                         created_bucket: report.created_bucket,
                         created_library: report.created_library,
@@ -101,8 +100,7 @@ impl State {
                 }
                 Err(error) => {
                     self.cloud.sync = SyncState::Error;
-                    self.cloud.conn = ConnState::Error(error.clone());
-                    self.notice(error, clock);
+                    self.cloud.conn = ConnState::Error(error);
                 }
             }
             tx.instant();
@@ -488,18 +486,6 @@ impl State {
         } else if self.ui.toast.is_some() && self.ui.toast_until > clock {
             // A toast is the only timer that does not belong to playback or a worker.
             tx.wake_at(self.ui.toast_until);
-        }
-
-        // The banner over the list is a notice too: it hands the room back once the reader has
-        // had time to read it, and the failure stays in the settings card.
-        if self.cloud.sync_message_until > 0.0 && clock >= self.cloud.sync_message_until {
-            self.clear_notice();
-            // A poll is not input: without this the banner would unmount in one frame
-            // instead of fading out and closing its slot.
-            tx.animated();
-            changed = true;
-        } else if self.cloud.sync_message.is_some() && self.cloud.sync_message_until > clock {
-            tx.wake_at(self.cloud.sync_message_until);
         }
 
         changed

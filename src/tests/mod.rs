@@ -216,14 +216,13 @@ fn swipe_left(r: &mut Runtime<State>, at: (f32, f32)) {
     r.settle_all();
 }
 
-/// A connected library whose round came back with an error, the notice armed at `clock` the way
-/// poll arms it when the result lands.
-fn failed_round(state: State, clock: f64) -> State {
+/// A connected library whose round came back with an error, kept in the connection state the
+/// way poll records it when the result lands.
+fn failed_round(state: State) -> State {
     let mut state = state;
     state.settings.account = "abc123".into();
     state.settings.access_key = "access".into();
     state.settings.secret_key = "secret".into();
     state.cloud.conn = model::ConnState::Error("网络连接失败".to_string());
-    state.notice("网络连接失败".to_string(), clock);
     state
 }

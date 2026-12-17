@@ -242,5 +242,4 @@ pub(crate) fn scene_settings_error(s: &mut State) {
     s.cloud.sync = SyncState::Error;
     let timeout = crate::t!("error.timeout");
     s.cloud.conn = ConnState::Error(crate::tf!("r2.network", &[("error", &timeout)]));
-    s.cloud.sync_message = Some(crate::tf!("r2.network", &[("error", &timeout)]));
 }

@@ -13,9 +13,7 @@ use super::search::{self, LyricHit, SearchIndex};
 use super::settings::{self, Appearance, RepeatMode, Settings};
 use super::song::{Library, Song};
 use super::timer::SleepTimer;
-use super::{
-    CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, NOTICE_SECS, RECORD_TURN_SECS,
-};
+use super::{CUE_REST, CUE_SECS, LYRIC_GAP, LYRIC_HOLD_SECS, LYRIC_ROW_H, RECORD_TURN_SECS};
 use crate::cache;
 use crate::cloud;
 use crate::now_playing::{NowPlayingInfo, RemoteCommand};
@@ -434,8 +432,6 @@ impl State {
                 prefetch_latest: Latest::default(),
                 sync: SyncState::Idle,
                 conn: conn,
-                sync_message: None,
-                sync_message_until: 0.0,
                 last_sync_ms: 0,
                 credential_latest: credential_latest,
                 credential_pending: credential_pending,

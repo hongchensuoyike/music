@@ -235,6 +235,7 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(el().size(8.0, 8.0).radius(4.0).fill(color))
         .child(
             text(label)
+                .key("settings/status-text")
                 .font(LABEL)
                 .color(if matches!(&s.cloud.conn, ConnState::Error(_)) {
                     t.danger
@@ -243,7 +244,7 @@ fn status_card(s: &State, t: &AppTheme, k: &Kit) -> El {
                 })
                 .grow(1.0)
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         );
     // The one destructive action on this page lives with the state it destroys: a saved
     // credential shows a delete button instead of a form to retype it into.

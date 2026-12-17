@@ -72,13 +72,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
         ["Search songs, artists or lyrics", "搜索歌曲、艺术家或歌词"],
     ),
     ("music.add", ["Add music", "添加音乐"]),
-    ("music.connect", ["Connect Cloudflare R2", "连接 Cloudflare R2"]),
-    (
-        "music.connect_hint",
-        ["R2 is not connected. Tap to enter the credentials.", "尚未连接 R2，点此填写凭据"],
-    ),
-    ("music.sync_failed", ["Refresh failed: {{error}}", "刷新失败：{{error}}"]),
-    ("music.sync_dismiss", ["Dismiss this notice", "关闭这条提示"]),
     ("music.empty_title", ["No songs yet", "还没有歌曲"]),
     (
         "music.empty_message",
@@ -407,7 +400,6 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("toast.edited", ["Song updated", "歌曲信息已更新"]),
     ("toast.lyrics_saved", ["Lyrics saved", "歌词已保存"]),
     ("toast.pinned", ["{{title}} pinned to top", "已将 {{title}} 置顶"]),
-    ("error.need_creds", ["Enter the R2 credentials in Settings first", "请先在设置中填写 R2 凭据"]),
     (
         "error.vault_save",
         [

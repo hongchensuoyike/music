@@ -28,9 +28,6 @@ pub const WINDOW_H_MAX: f32 = 10_000.0;
 pub const TABLET_MIN_W: f32 = 600.0;
 /// How long the lyrics stop following playback after the user scrolls them.
 pub const LYRIC_HOLD_SECS: f64 = 3.0;
-/// How long the music page keeps a failed round's banner. Long enough to read a wrapped URL,
-/// short enough that the notice never owns the list; the settings card keeps the failure.
-pub const NOTICE_SECS: f64 = 9.0;
 /// The height a lyric row takes when its text fits one line; lines the view has not measured
 /// yet are counted at this height.
 pub const LYRIC_ROW_H: f32 = 36.0;

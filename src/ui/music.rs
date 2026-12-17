@@ -170,65 +170,6 @@ pub fn music(s: &State, t: &AppTheme, k: &Kit) -> El {
 
     let mut blocks: Vec<El> = Vec::new();
 
-    // Reorder mode owns the page: no connect or sync banner pushes the rows around while
-    // their order is being changed.
-    if s.list.reorder {
-        // Nothing above the list.
-    } else if !s.settings.is_configured() {
-        blocks.push(
-            row()
-                .key("music/connect")
-                .role("button")
-                .label(crate::t!("music.connect"))
-                .focusable(true)
-                .w_full()
-                .gap(metrics::GAP)
-                .padding(metrics::GAP)
-                .radius(14.0)
-                .fill(t.brand_soft)
-                .border(1.0, t.brand.alpha(0.35))
-                .center_y()
-                .on_press(|s: &mut State| s.go(Screen::Settings))
-                .child(icons::cloud(18.0, t.brand))
-                .child(
-                    text(crate::t!("music.connect_hint"))
-                        .font(CAPTION)
-                        .color(t.brand)
-                        .grow(1.0)
-                        .truncate(),
-                )
-                .child(icons::chevron(13.0, t.brand)),
-        );
-    } else if let Some(error) = &s.cloud.sync_message {
-        blocks.push(
-            // The notice fades and its slot closes on the kit's settle spring, so the rows
-            // take the room back instead of jumping under it. A tap closes it at once.
-            row()
-                .key("music/sync-error")
-                .role("button")
-                .label(crate::t!("music.sync_dismiss"))
-                .focusable(true)
-                .on_press(|s: &mut State, tx: &mut Tx| s.dismiss_notice(tx))
-                .motion(rune::tok::motion::SETTLE)
-                .transition(Transition::opacity().hold_layout())
-                .w_full()
-                .gap(metrics::GAP)
-                .padding(metrics::GAP)
-                .radius(14.0)
-                .fill(t.danger_soft)
-                .center_y()
-                .child(icons::cloud(18.0, t.danger))
-                .child(
-                    text(crate::tf!("music.sync_failed", &[("error", error)]))
-                        .font(CAPTION)
-                        .color(t.danger)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .wrap_anywhere(),
-                ),
-        );
-    }
-
     let row_indices = std::rc::Rc::new(s.visible_row_indices());
     let row_h = s.settings.row_h as f32;
     let rows_version = list_version(s, &row_indices);

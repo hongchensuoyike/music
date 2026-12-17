@@ -41,10 +41,6 @@ pub struct CloudState {
 
     pub sync: SyncState,
     pub conn: ConnState,
-    pub sync_message: Option<String>,
-    /// The app-clock deadline of the banner above the list. A failed round is a notice, so it
-    /// clears itself instead of owning the page; `0.0` leaves a fixture's banner standing.
-    pub sync_message_until: f64,
     pub last_sync_ms: i64,
     /// The launch read of the vault, or the one-time move of a plaintext pair out of
     /// `settings.json`. Blocking store work, so it runs off the frame's thread.

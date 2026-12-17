@@ -49,13 +49,6 @@ objc2-foundation = { version = "0.3", features = ["std", "NSObject", "NSString",
 [dev-dependencies]
 rune-media = { path = "../rune/crates/rune-media" }
 
-# Cargo does not inherit [patch.crates-io] from dependencies; mirror Rune's own patches from
-# the same sibling checkout so one tree carries everything.
-[patch.crates-io]
-wgpu = { path = "../rune/vendor/wgpu" }
-wgpu-hal = { path = "../rune/vendor/wgpu-hal" }
-naga = { path = "../rune/vendor/naga" }
-
 # Dependencies produce line tables only; this crate keeps full debug info.
 [profile.dev.package."*"]
 debug = "line-tables-only"

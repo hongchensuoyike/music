@@ -87,7 +87,7 @@ version every change must keep:
 - **R2 credentials live only in the system vault** (`src/vault/`); `settings.json` never keeps them,
   no filesystem fallback, and tests use the in-process store.
 - **One cloud task at a time.** A saved credential shows the status card; a failure reopens the form
-  and raises the self-clearing banner notice over the list.
+  and reports the error on the settings card only — the music page shows no connect or error banner.
 - **The list owns scrolling:** fixed bar, collapsible mini player (except search/reorder/landing),
   page switches arrive with it out; settings scrolls under a transparent top band.
 - **Playback pages use a back arrow**; down/right swipes return; the song page's record/tonearm,

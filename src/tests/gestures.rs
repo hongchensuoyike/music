@@ -357,9 +357,10 @@ fn a_vertical_pull_or_short_sideways_pull_keeps_the_list_playing() {
     // A left-thumb vertical pull starts slightly sideways before it climbs: the horizontal
     // lead at the touch slop must not turn the scroll into a sideways drag (the list has to
     // keep panning while the finger climbs).
-    let [x, y, w, h] = r.presented("song/track-02").unwrap().0;
+    // A row still below the fixed header after the first pull carries the second one.
+    let [x, y, w, h] = r.presented("song/track-04").unwrap().0;
     let (px, py) = (x + w * 0.5, y + h * 0.5);
-    let before = r.presented("song/track-02").unwrap().0[1];
+    let before = r.presented("song/track-04").unwrap().0[1];
     r.touch(1, rune::TouchPhase::Started, px, py, 0.0);
     r.frame(1.0 / 60.0);
     r.touch(1, rune::TouchPhase::Moved, px + 10.0, py - 4.0, 0.02);
@@ -373,7 +374,7 @@ fn a_vertical_pull_or_short_sideways_pull_keeps_the_list_playing() {
     r.settle_all();
     assert!(r.find("screen/music").is_some());
     assert!(r.find("screen/detail").is_none());
-    let after = r.presented("song/track-02").unwrap().0[1];
+    let after = r.presented("song/track-04").unwrap().0[1];
     assert!(
         after < before - 20.0,
         "a slightly diagonal vertical pull still pans the list ({before} -> {after})"

@@ -65,11 +65,10 @@ changing a flow whose rule starts here.
 - **One cloud task at a time.** With a saved credential the R2 form is not drawn: the status
   card owns the state and its trash button (confirm sheet, then `clear_credentials`) is the only
   way back to the form. A failed round reopens the form so a wrong key is fixed in place, and
-  announces itself in a banner over the song list. That banner is a notice, not a state: it
-  clears itself after `NOTICE_SECS` and leaves on `Transition::opacity().hold_layout()`, so it
-  fades while its slot closes and the rows travel up instead of jumping; a tap (or Space/Enter,
-  it is a button) closes it at once with `dismiss_notice`. `conn` keeps the failure for the
-  settings card either way.
+  reports itself only on the status card: the music list carries no connect or error banner, so
+  its first row always starts at the body's top. `conn` keeps the failure for the settings card.
+  The status label wraps anywhere (`wrap_anywhere`) so a long English error or URL stays inside
+  the card instead of overflowing its edge.
 - **The list owns the page while it scrolls.** The music bar is one block: the page's 12 pt
   rhythm, the 34 pt control row, and another 12 pt below it (`music::BAR_H`). It stays fixed
   at the top with its page-coloured block above the body, so rows scroll beneath the bar
@@ -203,8 +202,7 @@ changing a flow whose rule starts here.
   the grip and the pin (`song/<id>/pin`) instead of the duration; a pin lifts that song to the
   top through `pin_song`, the same whole-list renumber and manifest write a drag makes, and the
   toast names what moved. The pin keeps its own label in the accessibility tree while the painted
-  row leaves it, so the slot still reads as one list item with one control. The connect and sync
-  banners stay out of the way.
+  row leaves it, so the slot still reads as one list item with one control.
 - **The list order is a number, not an index.** `Song.position` decides the order; a list where
   no song has one stays newest-first, and a half-numbered list is numbered once on sort. A move
   removes and re-inserts the row, renumbers the whole list by `POSITION_STEP`, and writes the
