@@ -36,22 +36,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "arrayvec"
-version = "0.7.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-
-[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
-
-[[package]]
-name = "bitflags"
-version = "1.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
 
 [[package]]
 name = "bitflags"
@@ -88,20 +76,6 @@ name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
-dependencies = [
- "bytemuck_derive",
-]
-
-[[package]]
-name = "bytemuck_derive"
-version = "1.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
 
 [[package]]
 name = "bytes"
@@ -148,26 +122,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "console_error_panic_hook"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc"
-dependencies = [
- "cfg-if",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
-
-[[package]]
-name = "core_detect"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "cpufeatures"
@@ -244,7 +202,7 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
- "bitflags 2.13.2",
+ "bitflags",
  "objc2",
 ]
 
@@ -258,26 +216,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
-
-[[package]]
-name = "encoding_rs"
-version = "0.8.44"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
-dependencies = [
- "cfg-if",
- "core_detect",
- "multiversion_no_op",
- "rustversion",
- "scopeguard",
- "simdutf8",
-]
-
-[[package]]
-name = "extended"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 
 [[package]]
 name = "find-msvc-tools"
@@ -294,15 +232,6 @@ dependencies = [
  "crc32fast",
  "miniz_oxide",
  "zlib-rs",
-]
-
-[[package]]
-name = "font-types"
-version = "0.12.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
-dependencies = [
- "bytemuck",
 ]
 
 [[package]]
@@ -347,18 +276,6 @@ dependencies = [
  "cfg-if",
  "libc",
  "wasi",
-]
-
-[[package]]
-name = "harfrust"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "read-fonts",
- "smallvec",
 ]
 
 [[package]]
@@ -554,12 +471,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lazy_static"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -603,12 +514,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "multiversion_no_op"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
 name = "music"
 version = "0.1.0"
 dependencies = [
@@ -623,7 +528,7 @@ dependencies = [
  "objc2-foundation",
  "rune",
  "rune-kit",
- "rune-media",
+ "rune-media-av",
  "serde",
  "serde_json",
  "sha2",
@@ -649,120 +554,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-app-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
-dependencies = [
- "bitflags 2.13.2",
- "block2",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
-]
-
-[[package]]
-name = "objc2-av-foundation"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
-dependencies = [
- "bitflags 2.13.2",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
-]
-
-[[package]]
-name = "objc2-core-audio"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
-dependencies = [
- "dispatch2",
- "objc2",
- "objc2-core-audio-types",
- "objc2-core-foundation",
-]
-
-[[package]]
-name = "objc2-core-audio-types"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
-dependencies = [
- "bitflags 2.13.2",
- "objc2",
-]
-
-[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
- "bitflags 2.13.2",
- "block2",
+ "bitflags",
  "dispatch2",
  "objc2",
-]
-
-[[package]]
-name = "objc2-core-graphics"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
-dependencies = [
- "bitflags 2.13.2",
- "dispatch2",
- "libc",
- "objc2",
- "objc2-core-foundation",
- "objc2-io-surface",
-]
-
-[[package]]
-name = "objc2-core-media"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d"
-dependencies = [
- "bitflags 2.13.2",
- "dispatch2",
- "objc2",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-video",
-]
-
-[[package]]
-name = "objc2-core-text"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
-dependencies = [
- "bitflags 2.13.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
-]
-
-[[package]]
-name = "objc2-core-video"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
-dependencies = [
- "bitflags 2.13.2",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-io-surface",
- "objc2-metal",
 ]
 
 [[package]]
@@ -777,49 +576,11 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
- "bitflags 2.13.2",
+ "bitflags",
  "block2",
  "libc",
  "objc2",
  "objc2-core-foundation",
-]
-
-[[package]]
-name = "objc2-io-surface"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
-dependencies = [
- "bitflags 2.13.2",
- "objc2",
- "objc2-core-foundation",
-]
-
-[[package]]
-name = "objc2-metal"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
-dependencies = [
- "bitflags 2.13.2",
- "block2",
- "objc2",
- "objc2-core-foundation",
- "objc2-foundation",
-]
-
-[[package]]
-name = "objc2-quartz-core"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
-dependencies = [
- "bitflags 2.13.2",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-metal",
 ]
 
 [[package]]
@@ -833,12 +594,6 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
-
-[[package]]
-name = "opuscule"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "418827b94acaa183462024021324b6e733086466375604eb60e584c7acd4462c"
 
 [[package]]
 name = "percent-encoding"
@@ -891,17 +646,6 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
-
-[[package]]
-name = "read-fonts"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
-dependencies = [
- "bytemuck",
- "font-types",
- "once_cell",
-]
 
 [[package]]
 name = "redox_users"
@@ -960,64 +704,66 @@ dependencies = [
 name = "rune"
 version = "0.0.1"
 dependencies = [
- "block2",
  "bytemuck",
- "console_error_panic_hook",
  "js-sys",
  "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-metal",
  "procwatch",
  "raw-window-handle",
  "rune-a11y",
  "rune-codecs",
  "rune-core",
+ "rune-cpu-boot",
  "rune-dbus",
+ "rune-devtools",
  "rune-edit",
+ "rune-el",
  "rune-gpu",
+ "rune-host",
  "rune-image",
+ "rune-json",
  "rune-layout",
- "rune-media",
+ "rune-media-av",
+ "rune-media-surface",
  "rune-motion",
+ "rune-objc",
  "rune-paint",
  "rune-present",
- "rune-preview",
- "rune-render",
+ "rune-render-core",
+ "rune-render-fx",
+ "rune-runtime",
+ "rune-runtime-a11y",
+ "rune-runtime-paint",
+ "rune-shape",
+ "rune-shell",
  "rune-spell",
  "rune-staging",
  "rune-text",
  "rune-transfer",
- "rune-unix",
+ "rune-vector",
+ "rune-wayland",
  "rune-win32",
  "rune-window",
- "rustc-demangle",
- "serde",
- "serde_json",
+ "rune-x11",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
- "zeroize",
 ]
 
 [[package]]
 name = "rune-a11y"
 version = "0.0.1"
 dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
  "rune-core",
  "rune-dbus",
+ "rune-objc",
  "rune-win32",
 ]
 
 [[package]]
 name = "rune-alloc"
+version = "0.1.0"
+
+[[package]]
+name = "rune-audio"
 version = "0.1.0"
 
 [[package]]
@@ -1037,15 +783,24 @@ version = "0.0.1"
 dependencies = [
  "js-sys",
  "libc",
- "rune-deflate",
+ "rune-json",
  "rune-motion",
  "rune-time",
  "rune-win32",
- "serde",
- "serde_json",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "rune-cpu-boot"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "procwatch",
+ "rune-core",
+ "rune-image",
+ "rune-paint",
+ "rune-text",
 ]
 
 [[package]]
@@ -1061,14 +816,68 @@ name = "rune-deflate"
 version = "0.1.0"
 
 [[package]]
+name = "rune-devtools"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "procwatch",
+ "rune-codecs",
+ "rune-core",
+ "rune-el",
+ "rune-gpu",
+ "rune-host",
+ "rune-image",
+ "rune-json",
+ "rune-media-av",
+ "rune-motion",
+ "rune-preview",
+ "rune-runtime",
+ "rune-runtime-a11y",
+ "rune-runtime-paint",
+ "rune-staging",
+ "rune-transfer",
+ "rune-unix",
+ "rune-win32",
+ "rune-window",
+]
+
+[[package]]
 name = "rune-edit"
 version = "0.0.1"
 dependencies = [
  "js-sys",
  "rune-core",
- "rune-text",
- "serde_json",
- "zeroize",
+ "rune-json",
+ "rune-text-types",
+]
+
+[[package]]
+name = "rune-el"
+version = "0.0.1"
+dependencies = [
+ "procwatch",
+ "rune-a11y",
+ "rune-core",
+ "rune-edit",
+ "rune-image",
+ "rune-json",
+ "rune-layout",
+ "rune-motion",
+ "rune-paint",
+ "rune-present",
+ "rune-shape",
+ "rune-spell",
+ "rune-text-types",
+ "rune-transfer",
+ "rune-vector",
+]
+
+[[package]]
+name = "rune-font"
+version = "0.1.0"
+dependencies = [
+ "rune-unicode",
 ]
 
 [[package]]
@@ -1078,19 +887,16 @@ dependencies = [
  "bytemuck",
  "js-sys",
  "libc",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-metal",
- "objc2-quartz-core",
  "procwatch",
  "raw-window-handle",
  "rune-alloc",
  "rune-core",
+ "rune-objc",
+ "rune-vk-ffi",
+ "rune-wayland",
+ "rune-win-com",
  "rune-win32",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -1102,6 +908,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-host"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "js-sys",
+ "libc",
+ "procwatch",
+ "raw-window-handle",
+ "rune-a11y",
+ "rune-codecs",
+ "rune-core",
+ "rune-cpu-boot",
+ "rune-dbus",
+ "rune-el",
+ "rune-gpu",
+ "rune-image",
+ "rune-json",
+ "rune-media-av",
+ "rune-media-surface",
+ "rune-motion",
+ "rune-objc",
+ "rune-paint",
+ "rune-present",
+ "rune-render-core",
+ "rune-render-fx",
+ "rune-runtime",
+ "rune-staging",
+ "rune-text",
+ "rune-transfer",
+ "rune-unix",
+ "rune-wayland",
+ "rune-win32",
+ "rune-window",
+ "rune-x11",
+ "web-sys",
+]
+
+[[package]]
 name = "rune-hunspell"
 version = "0.1.0"
 
@@ -1110,18 +954,17 @@ name = "rune-image"
 version = "0.0.1"
 dependencies = [
  "js-sys",
- "objc2",
- "objc2-foundation",
  "procwatch",
  "rune-codecs",
  "rune-core",
  "rune-deflate",
  "rune-jpeg",
+ "rune-objc",
  "rune-svg",
+ "rune-vector",
  "rune-webp",
  "rune-win32",
  "wasm-bindgen",
- "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -1159,36 +1002,48 @@ name = "rune-layout"
 version = "0.0.1"
 
 [[package]]
-name = "rune-media"
+name = "rune-media-av"
 version = "0.0.1"
 dependencies = [
- "block2",
  "bytemuck",
  "js-sys",
  "libc",
- "objc2",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-io-surface",
- "objc2-metal",
- "opuscule",
+ "rune-audio",
  "rune-core",
  "rune-gpu",
  "rune-image",
+ "rune-media-surface",
+ "rune-objc",
  "rune-staging",
  "rune-win32",
- "symphonia",
  "wasm-bindgen",
- "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-media-surface"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "js-sys",
+ "libc",
+ "rune-core",
+ "rune-gpu",
+ "rune-image",
+ "rune-objc",
+ "rune-staging",
+ "rune-wgsl",
+ "rune-win32",
+ "wasm-bindgen",
  "web-sys",
 ]
 
 [[package]]
 name = "rune-motion"
+version = "0.1.0"
+
+[[package]]
+name = "rune-objc"
 version = "0.1.0"
 
 [[package]]
@@ -1220,22 +1075,131 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune-render"
+name = "rune-render-core"
 version = "0.0.1"
 dependencies = [
  "bytemuck",
  "libc",
- "objc2",
  "procwatch",
  "rune-core",
  "rune-gpu",
  "rune-image",
- "rune-media",
- "rune-motion",
+ "rune-objc",
  "rune-paint",
  "rune-present",
  "rune-staging",
+ "rune-wgsl",
  "rune-win32",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-render-fx"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "procwatch",
+ "rune-core",
+ "rune-gpu",
+ "rune-image",
+ "rune-motion",
+ "rune-objc",
+ "rune-paint",
+ "rune-present",
+ "rune-render-core",
+ "rune-staging",
+ "rune-win32",
+]
+
+[[package]]
+name = "rune-runtime"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "procwatch",
+ "rune-a11y",
+ "rune-core",
+ "rune-edit",
+ "rune-el",
+ "rune-image",
+ "rune-json",
+ "rune-layout",
+ "rune-media-surface",
+ "rune-motion",
+ "rune-paint",
+ "rune-present",
+ "rune-render-core",
+ "rune-spell",
+ "rune-text",
+ "rune-transfer",
+]
+
+[[package]]
+name = "rune-runtime-a11y"
+version = "0.0.1"
+dependencies = [
+ "procwatch",
+ "rune-a11y",
+ "rune-core",
+ "rune-el",
+ "rune-json",
+ "rune-layout",
+ "rune-motion",
+ "rune-runtime",
+ "rune-text",
+]
+
+[[package]]
+name = "rune-runtime-paint"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "procwatch",
+ "rune-core",
+ "rune-edit",
+ "rune-el",
+ "rune-image",
+ "rune-layout",
+ "rune-media-surface",
+ "rune-motion",
+ "rune-paint",
+ "rune-present",
+ "rune-render-core",
+ "rune-runtime",
+ "rune-spell",
+ "rune-text",
+]
+
+[[package]]
+name = "rune-shape"
+version = "0.0.1"
+dependencies = [
+ "rune-core",
+]
+
+[[package]]
+name = "rune-shell"
+version = "0.0.1"
+dependencies = [
+ "js-sys",
+ "libc",
+ "raw-window-handle",
+ "rune-core",
+ "rune-dbus",
+ "rune-el",
+ "rune-gpu",
+ "rune-host",
+ "rune-image",
+ "rune-json",
+ "rune-motion",
+ "rune-objc",
+ "rune-staging",
+ "rune-transfer",
+ "rune-wayland",
+ "rune-win32",
+ "rune-window",
+ "rune-x11",
+ "wasm-bindgen",
  "web-sys",
 ]
 
@@ -1243,18 +1207,14 @@ dependencies = [
 name = "rune-spell"
 version = "0.0.1"
 dependencies = [
- "block2",
  "js-sys",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
  "procwatch",
  "rune-core",
  "rune-hunspell",
+ "rune-objc",
  "rune-unicode",
  "rune-win32",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -1277,28 +1237,75 @@ dependencies = [
 name = "rune-text"
 version = "0.0.1"
 dependencies = [
- "bytemuck",
- "harfrust",
- "js-sys",
  "libc",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-text",
+ "procwatch",
+ "rune-core",
+ "rune-font",
+ "rune-image",
+ "rune-justify",
+ "rune-motion",
+ "rune-objc",
+ "rune-paint",
+ "rune-shape",
+ "rune-svg",
+ "rune-text-fonts",
+ "rune-text-raster",
+ "rune-text-types",
+ "rune-unicode",
+ "rune-win32",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "rune-text-fonts"
+version = "0.0.1"
+dependencies = [
+ "libc",
  "procwatch",
  "rune-brotli",
  "rune-core",
  "rune-deflate",
- "rune-image",
- "rune-justify",
- "rune-motion",
- "rune-paint",
- "rune-svg",
+ "rune-font",
+ "rune-objc",
+ "rune-text-types",
  "rune-unicode",
  "rune-win32",
- "skrifa",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "rune-text-raster"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "js-sys",
+ "libc",
+ "procwatch",
+ "rune-core",
+ "rune-font",
+ "rune-image",
+ "rune-motion",
+ "rune-objc",
+ "rune-paint",
+ "rune-shape",
+ "rune-svg",
+ "rune-text-fonts",
+ "rune-text-types",
+ "rune-win32",
  "wasm-bindgen",
  "web-sys",
- "zeroize",
+]
+
+[[package]]
+name = "rune-text-types"
+version = "0.0.1"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-motion",
+ "rune-objc",
+ "rune-unicode",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1309,21 +1316,17 @@ version = "0.1.0"
 name = "rune-transfer"
 version = "0.0.1"
 dependencies = [
- "block2",
  "js-sys",
  "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
  "rune-codecs",
  "rune-core",
  "rune-image",
+ "rune-json",
+ "rune-objc",
+ "rune-wayland",
  "rune-win32",
- "serde_json",
+ "rune-x11",
  "wasm-bindgen",
- "wasm-bindgen-futures",
- "zeroize",
 ]
 
 [[package]]
@@ -1338,8 +1341,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-vector"
+version = "0.0.1"
+dependencies = [
+ "rune-core",
+ "rune-deflate",
+ "rune-json",
+ "rune-motion",
+ "rune-shape",
+]
+
+[[package]]
+name = "rune-vk-ffi"
+version = "0.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "rune-wayland"
+version = "0.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "rune-webp"
 version = "0.1.0"
+
+[[package]]
+name = "rune-wgsl"
+version = "0.0.1"
+
+[[package]]
+name = "rune-win-com"
+version = "0.0.1"
+dependencies = [
+ "rune-core",
+ "rune-win32",
+]
 
 [[package]]
 name = "rune-win32"
@@ -1349,22 +1389,26 @@ version = "0.1.0"
 name = "rune-window"
 version = "0.0.1"
 dependencies = [
- "block2",
  "js-sys",
  "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
  "raw-window-handle",
  "rune-alloc",
  "rune-core",
+ "rune-objc",
  "rune-unix",
+ "rune-wayland",
  "rune-win32",
+ "rune-x11",
  "rune-xkb",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "rune-x11"
+version = "0.0.1"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -1373,12 +1417,6 @@ version = "0.1.0"
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "rustc-demangle"
-version = "0.1.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustls"
@@ -1429,12 +1467,6 @@ checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
 ]
-
-[[package]]
-name = "scopeguard"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "serde"
@@ -1503,22 +1535,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
-name = "simdutf8"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
-name = "skrifa"
-version = "0.44.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
-dependencies = [
- "bytemuck",
- "read-fonts",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1541,167 +1557,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "symphonia"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039"
-dependencies = [
- "lazy_static",
- "symphonia-bundle-flac",
- "symphonia-bundle-mp3",
- "symphonia-codec-aac",
- "symphonia-codec-pcm",
- "symphonia-codec-vorbis",
- "symphonia-core",
- "symphonia-format-isomp4",
- "symphonia-format-mkv",
- "symphonia-format-ogg",
- "symphonia-format-riff",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-bundle-flac"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-bundle-mp3"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-codec-aac"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-pcm"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95"
-dependencies = [
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-codec-vorbis"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-core"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af"
-dependencies = [
- "arrayvec",
- "bitflags 1.3.2",
- "bytemuck",
- "lazy_static",
- "log",
-]
-
-[[package]]
-name = "symphonia-format-isomp4"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5"
-dependencies = [
- "encoding_rs",
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-mkv"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "122d786d2c43a49beb6f397551b4a050d8229eaa54c7ddf9ee4b98899b8742d0"
-dependencies = [
- "lazy_static",
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-ogg"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb"
-dependencies = [
- "log",
- "symphonia-core",
- "symphonia-metadata",
- "symphonia-utils-xiph",
-]
-
-[[package]]
-name = "symphonia-format-riff"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f"
-dependencies = [
- "extended",
- "log",
- "symphonia-core",
- "symphonia-metadata",
-]
-
-[[package]]
-name = "symphonia-metadata"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16"
-dependencies = [
- "encoding_rs",
- "lazy_static",
- "log",
- "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-utils-xiph"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16"
-dependencies = [
- "symphonia-core",
- "symphonia-metadata",
-]
 
 [[package]]
 name = "syn"
@@ -1793,15 +1648,6 @@ checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
  "zerovec",
-]
-
-[[package]]
-name = "tokio"
-version = "1.54.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
-dependencies = [
- "pin-project-lite",
 ]
 
 [[package]]
@@ -1922,17 +1768,6 @@ dependencies = [
  "rustversion",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
-]
-
-[[package]]
-name = "wasm-bindgen-futures"
-version = "0.4.80"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e14e0327cb5368ad60ccb22d04a9827a693c95a926d8d125e9fa39e0baec501"
-dependencies = [
- "js-sys",
- "tokio",
- "wasm-bindgen",
 ]
 
 [[package]]

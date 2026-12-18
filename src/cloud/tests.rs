@@ -328,7 +328,7 @@ mod tests {
         assert!(!song.audio_path_in(&cache_root).is_file());
         assert_eq!(shim.audio_gets(), 0, "refresh must not download assets");
 
-        rune_media::audio::set_headless_audio_for_thread(Some(true));
+        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
         let loaded = load_song(LoadJob {
             song: report.library.songs[0].clone(),
             settings: settings.clone(),
@@ -351,7 +351,7 @@ mod tests {
         .unwrap();
         assert_eq!(shim.audio_gets(), 1, "cached audio was downloaded twice");
         drop(loaded);
-        rune_media::audio::set_headless_audio_for_thread(None);
+        rune_media_av::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -376,7 +376,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, wav_bytes(4_000)).unwrap();
 
-        rune_media::audio::set_headless_audio_for_thread(Some(true));
+        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
         let loaded = load_song(LoadJob {
             song,
             settings: Settings::default(),
@@ -391,7 +391,7 @@ mod tests {
         loaded.player.pause();
         assert!(!loaded.player.is_playing());
         drop(loaded);
-        rune_media::audio::set_headless_audio_for_thread(None);
+        rune_media_av::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

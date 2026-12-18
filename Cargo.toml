@@ -47,7 +47,7 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["std", "NSObject", "NSString", "NSDictionary", "NSError", "NSDate", "NSTimer", "block2"] }
 
 [dev-dependencies]
-rune-media = { path = "../rune/crates/rune-media" }
+rune-media-av = { path = "../rune/crates/rune-media-av" }
 
 # Dependencies produce line tables only; this crate keeps full debug info.
 [profile.dev.package."*"]
