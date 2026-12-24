@@ -242,6 +242,9 @@ impl State {
                 self.playback.audio_error = Some(error);
                 self.playback.player = None;
                 self.playback.playing = false;
+                // A damaged cache entry was dropped by the failed load; rescan so the row and
+                // settings stop counting it until a later play fetches a working copy.
+                self.refresh_cache_stats();
             }
         }
         self.publish_now_playing();

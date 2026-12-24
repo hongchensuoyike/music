@@ -355,6 +355,116 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A cached clip that was truncated (or otherwise damaged) on disk must not stay a
+    /// permanent playback failure: the immutable audio object is fetched again and replaces it.
+    #[test]
+    fn damaged_cached_audio_is_fetched_again_from_r2() {
+        let shim = Shim::start();
+        let full = wav_bytes(4_000);
+        let song = Song {
+            id: "tone".into(),
+            title: "Tone".into(),
+            artist: "Test".into(),
+            duration_ms: 500,
+            audio_ext: "wav".into(),
+            size_bytes: full.len() as u64,
+            assets_rev: 7,
+            ..Song::default()
+        };
+        let mut library = Library::default();
+        library.songs.push(song.clone());
+        shim.put("music/library.json", &serde_json::to_vec(&library).unwrap());
+        shim.put(&format!("music/{}", song.audio_key()), &full);
+
+        let dir = std::env::temp_dir().join(format!(
+            "music-damaged-{}-{}",
+            std::process::id(),
+            crate::model::now_ms()
+        ));
+        let cache_root = dir.join("cache");
+        let path = song.audio_path_in(&cache_root);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut truncated = full.clone();
+        truncated.truncate(truncated.len() / 2);
+        std::fs::write(&path, &truncated).unwrap();
+
+        let settings = Settings {
+            account: shim.addr.clone(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            volume: 0.5,
+            ..Default::default()
+        };
+
+        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
+        let loaded = load_song(LoadJob {
+            song: song.clone(),
+            settings,
+            cache_root: cache_root.clone(),
+            volume: 0.5,
+        })
+        .unwrap();
+        assert!(loaded.duration_ms >= 450 && loaded.duration_ms <= 550);
+        assert_eq!(shim.audio_gets(), 1, "the damaged cache was replaced");
+        assert_eq!(std::fs::read(&path).unwrap(), full);
+        drop(loaded);
+        rune_media_av::audio::set_headless_audio_for_thread(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A same-size-but-corrupt cached file is still retried from R2 (decode catches what the
+    /// size check cannot), and a remote object the decoder rejects is removed instead of left
+    /// behind as a cached file.
+    #[test]
+    fn a_corrupt_remote_clip_is_not_left_in_the_cache() {
+        let shim = Shim::start();
+        let broken = b"not an audio file".to_vec();
+        let song = Song {
+            id: "tone".into(),
+            title: "Tone".into(),
+            audio_ext: "wav".into(),
+            size_bytes: broken.len() as u64,
+            ..Song::default()
+        };
+        shim.put(&format!("music/{}", song.audio_key()), &broken);
+        let dir = std::env::temp_dir().join(format!(
+            "music-broken-{}-{}",
+            std::process::id(),
+            crate::model::now_ms()
+        ));
+        let cache_root = dir.join("cache");
+        let path = song.audio_path_in(&cache_root);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &broken).unwrap();
+        let settings = Settings {
+            account: shim.addr.clone(),
+            access_key: "access".into(),
+            secret_key: "secret".into(),
+            volume: 0.5,
+            ..Default::default()
+        };
+
+        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
+        let result = load_song(LoadJob {
+            song,
+            settings,
+            cache_root: cache_root.clone(),
+            volume: 0.5,
+        });
+        assert!(result.is_err(), "an undecodable clip cannot play");
+        assert_eq!(
+            shim.audio_gets(),
+            1,
+            "the damaged cached copy was fetched again"
+        );
+        assert!(
+            !path.exists(),
+            "the broken file is not kept as a cached song"
+        );
+        rune_media_av::audio::set_headless_audio_for_thread(None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A committed WAV decodes into a clip and opens a headless (silent) player.
     #[test]
     fn loads_cached_audio_into_a_player() {

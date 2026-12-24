@@ -20,16 +20,51 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
         None
     };
 
-    if !audio_path.is_file() {
-        let client = client
-            .as_ref()
-            .ok_or_else(|| crate::t!("error.not_cached").to_string())?;
-        let bytes = client
-            .get_object(&job.song.audio_key(), cache::MAX_AUDIO_BYTES)
-            .map_err(err)?
-            .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
-        cache::write_atomic(&audio_path, &bytes)?;
+    // A cached clip that no longer matches the manifest size or fails to decode is a damaged
+    // cache entry (a half-written file, storage that truncated it); it is not playable, so drop
+    // it and fetch the immutable object again. A healthy cache plays offline as before.
+    let mut clip = None;
+    let mut cached_error = None;
+    if audio_path.is_file() {
+        let size_matches = job.song.size_bytes == 0
+            || std::fs::metadata(&audio_path).is_ok_and(|m| m.len() == job.song.size_bytes);
+        if size_matches || client.is_none() {
+            match AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto) {
+                Ok(decoded) => clip = Some(decoded),
+                Err(e) => {
+                    cached_error = Some(crate::tf!("error.play", &[("error", &e)]));
+                }
+            }
+        }
+        if clip.is_none() {
+            let _ = std::fs::remove_file(&audio_path);
+        }
     }
+
+    let clip = match clip {
+        Some(clip) => clip,
+        None => {
+            let Some(client) = client.as_ref() else {
+                return Err(
+                    cached_error.unwrap_or_else(|| crate::t!("error.not_cached").to_string())
+                );
+            };
+            let bytes = client
+                .get_object(&job.song.audio_key(), cache::MAX_AUDIO_BYTES)
+                .map_err(err)?
+                .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
+            cache::write_atomic(&audio_path, &bytes)?;
+            match AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto) {
+                Ok(decoded) => decoded,
+                Err(e) => {
+                    // A remote object the decoder rejects is not a cache entry this device can
+                    // play; clearing it keeps the list from claiming the song is on disk.
+                    let _ = std::fs::remove_file(&audio_path);
+                    return Err(crate::tf!("error.play", &[("error", &e)]));
+                }
+            }
+        }
+    };
 
     let marker = std::fs::read_to_string(job.song.assets_marker_in(&job.cache_root))
         .ok()
@@ -76,8 +111,6 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
         )?;
     }
 
-    let clip = AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto)
-        .map_err(|e| crate::tf!("error.play", &[("error", &e)]))?;
     let duration_ms = clip.duration().as_millis() as u64;
     let player = AudioClipPlayer::open(clip)
         .map_err(|e| crate::tf!("error.audio_output", &[("error", &e)]))?;
