@@ -221,6 +221,42 @@ mod imp {
                     }),
                 );
 
+                // Many Bluetooth car kits and headsets send the track buttons as a skip or
+                // seek-forward/backward command instead of next/previous track. A music
+                // library has no fixed skip interval, so these all mean the same thing here.
+                let skip_forward: *mut AnyObject = msg_send![&*center, skipForwardCommand];
+                add_target(
+                    skip_forward,
+                    RcBlock::new(move |_event: *mut AnyObject| -> isize {
+                        dispatch(RemoteCommand::NextTrack);
+                        0isize
+                    }),
+                );
+                let skip_backward: *mut AnyObject = msg_send![&*center, skipBackwardCommand];
+                add_target(
+                    skip_backward,
+                    RcBlock::new(move |_event: *mut AnyObject| -> isize {
+                        dispatch(RemoteCommand::PreviousTrack);
+                        0isize
+                    }),
+                );
+                let seek_forward: *mut AnyObject = msg_send![&*center, seekForwardCommand];
+                add_target(
+                    seek_forward,
+                    RcBlock::new(move |_event: *mut AnyObject| -> isize {
+                        dispatch(RemoteCommand::NextTrack);
+                        0isize
+                    }),
+                );
+                let seek_backward: *mut AnyObject = msg_send![&*center, seekBackwardCommand];
+                add_target(
+                    seek_backward,
+                    RcBlock::new(move |_event: *mut AnyObject| -> isize {
+                        dispatch(RemoteCommand::PreviousTrack);
+                        0isize
+                    }),
+                );
+
                 let seek: *mut AnyObject = msg_send![&*center, changePlaybackPositionCommand];
                 add_target(
                     seek,
@@ -254,12 +290,16 @@ mod imp {
             };
             let center: Retained<AnyObject> = msg_send![cls, sharedCommandCenter];
             let flag = if enabled { Bool::YES } else { Bool::NO };
-            let commands: [*mut AnyObject; 6] = [
+            let commands: [*mut AnyObject; 10] = [
                 msg_send![&*center, pauseCommand],
                 msg_send![&*center, playCommand],
                 msg_send![&*center, togglePlayPauseCommand],
                 msg_send![&*center, nextTrackCommand],
                 msg_send![&*center, previousTrackCommand],
+                msg_send![&*center, skipForwardCommand],
+                msg_send![&*center, skipBackwardCommand],
+                msg_send![&*center, seekForwardCommand],
+                msg_send![&*center, seekBackwardCommand],
                 msg_send![&*center, changePlaybackPositionCommand],
             ];
             for command in commands {
