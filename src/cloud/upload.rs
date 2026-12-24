@@ -30,7 +30,7 @@ pub fn upload_song(job: UploadJob) -> Result<Song, String> {
 
     // Decoding once here gives the library a real duration and rejects files the player
     // could not open. The decoded clip is dropped; only the compressed file is cached.
-    let clip = AudioClip::decode_with_hint(audio.clone(), Some(&ext), AudioTrim::Auto)
+    let clip = decode_audio_bytes(audio.clone(), Some(&ext), AudioTrim::Auto)
         .map_err(|e| crate::tf!("error.decode", &[("error", &e)]))?;
     let duration_ms = clip.duration().as_millis() as u64;
     drop(clip);

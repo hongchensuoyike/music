@@ -1,10 +1,17 @@
 use super::*;
+use std::path::Path;
 
 pub struct LoadJob {
     pub song: Song,
     pub settings: Settings,
     pub cache_root: PathBuf,
     pub volume: f32,
+}
+
+fn decode_file(path: &Path, ext: &str) -> Result<AudioClip, String> {
+    let bytes = std::fs::read(path).map_err(|e| crate::tf!("error.play", &[("error", &e)]))?;
+    super::decode_audio_bytes(bytes, Some(ext), AudioTrim::Auto)
+        .map_err(|e| crate::tf!("error.play", &[("error", &e)]))
 }
 
 pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
@@ -29,11 +36,9 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
         let size_matches = job.song.size_bytes == 0
             || std::fs::metadata(&audio_path).is_ok_and(|m| m.len() == job.song.size_bytes);
         if size_matches || client.is_none() {
-            match AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto) {
+            match decode_file(&audio_path, &job.song.audio_ext) {
                 Ok(decoded) => clip = Some(decoded),
-                Err(e) => {
-                    cached_error = Some(crate::tf!("error.play", &[("error", &e)]));
-                }
+                Err(error) => cached_error = Some(error),
             }
         }
         if clip.is_none() {
@@ -54,13 +59,13 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
                 .map_err(err)?
                 .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
             cache::write_atomic(&audio_path, &bytes)?;
-            match AudioClip::from_file_with_trim(&audio_path, AudioTrim::Auto) {
+            match decode_file(&audio_path, &job.song.audio_ext) {
                 Ok(decoded) => decoded,
-                Err(e) => {
+                Err(error) => {
                     // A remote object the decoder rejects is not a cache entry this device can
                     // play; clearing it keeps the list from claiming the song is on disk.
                     let _ = std::fs::remove_file(&audio_path);
-                    return Err(crate::tf!("error.play", &[("error", &e)]));
+                    return Err(error);
                 }
             }
         }

@@ -22,6 +22,13 @@ rules live in `docs/architecture.md`.
 
 - Playback is `rune::AudioClipPlayer` (decoded PCM) with `AudioTrim::Auto`; supported containers
   come from `rune/audio-decode`. Rune's 64M-sample cap is about 11 minutes per track.
+- **MP3 with a trailing ID3v1 tag inside the last frame.** Some taggers write the 128-byte
+  `TAG` block so it starts before the final MPEG frame ends (e.g. 七里香, 4,788,294 bytes). Rune's
+  `rune-audio` stripper removes the last 128 bytes blindly, then reports the shortened final frame
+  as `UnexpectedEof` ("unexpected end of audio data"); the file is fine on R2 and plays when the
+  full frame bytes are kept. The app-side workaround in `cloud::decode_audio_bytes` retries an
+  MP3 decode after appending 128 zero bytes (hidden from the strip check, ignored after the last
+  frame's sync), covering both playback and upload.
 - Progress and lyric highlighting poll at 10 Hz only while playing; idle is zero work.
 - Lyrics are LRC: multiple `[mm:ss.xx]` stamps per line, `[offset:]` honoured; plain text remains
   untimed and is shown without a highlight.

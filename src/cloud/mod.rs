@@ -41,6 +41,36 @@ fn err(error: R2Error) -> String {
     error.to_string()
 }
 
+/// Decodes an audio clip, working around rune-audio's handling of MP3s whose trailing 128-byte
+/// ID3v1 tag starts inside the last MPEG frame. Rune strips the tag blindly and then reports the
+/// shortened frame as `UnexpectedEof` ("unexpected end of audio data"), even though the full
+/// frame is present in the file. Retrying with 128 zero bytes after the original hides the tag
+/// from the stripper; the decoder stops at the end of the last frame and ignores the trailing
+/// bytes. Normal files keep the ordinary decode path and error message.
+pub(super) fn decode_audio_bytes(
+    bytes: Vec<u8>,
+    ext: Option<&str>,
+    trim: AudioTrim,
+) -> Result<AudioClip, rune::AudioClipError> {
+    let mp3 = ext.is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
+    let trailing_id3v1 =
+        mp3 && bytes.len() >= 128 && &bytes[bytes.len() - 128..bytes.len() - 125] == b"TAG";
+    if trailing_id3v1 {
+        match AudioClip::decode_with_hint(bytes.clone(), ext, trim) {
+            Ok(clip) => return Ok(clip),
+            Err(original_error) => {
+                let mut padded = bytes;
+                padded.extend_from_slice(&[0u8; 128]);
+                if let Ok(clip) = AudioClip::decode_with_hint(padded, Some("mp3"), trim) {
+                    return Ok(clip);
+                }
+                return Err(original_error);
+            }
+        }
+    }
+    AudioClip::decode_with_hint(bytes, ext, trim)
+}
+
 fn hex_id(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(20);
