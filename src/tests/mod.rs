@@ -54,11 +54,32 @@ fn fixture() -> (State, PathBuf) {
     (state, dir)
 }
 
-/// A silent two-minute clip, so a test can hold a player without decoding anything.
-fn silent_player() -> rune::AudioClipPlayer {
-    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000 * 120])
-        .expect("a two-minute silent clip");
-    let player = rune::AudioClipPlayer::open_silent(clip).expect("a silent player");
+/// A silent two-minute WAV, so a test can hold a native player without decoding anything.
+fn silent_player() -> rune::Player {
+    static WAV: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let path = WAV.get_or_init(|| {
+        let path =
+            std::env::temp_dir().join(format!("music-test-silence-{}.wav", std::process::id()));
+        let rate = 8_000u32;
+        let data_len = rate * 2 * 120;
+        let mut out = Vec::with_capacity(44 + data_len as usize);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.resize(44 + data_len as usize, 0);
+        std::fs::write(&path, out).expect("write the silent test WAV");
+        path
+    });
+    let player = rune::Player::audio(path.clone());
     player.set_volume(0.0);
     player
 }

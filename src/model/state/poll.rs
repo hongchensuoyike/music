@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The player's presentation position in milliseconds, clamped to the song's duration.
+fn player_position_ms(player: &Player, duration_ms: u64) -> u64 {
+    let seconds = player.time();
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 0;
+    }
+    let ms = (seconds * 1000.0).round() as u64;
+    if duration_ms > 0 {
+        ms.min(duration_ms)
+    } else {
+        ms
+    }
+}
+
 impl State {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
@@ -223,116 +237,95 @@ impl State {
             tx.instant();
         }
 
-        // Drain player events on every poll, not only while the transport is playing: an
-        // `Ended` event left over from a pass that already finished must not advance a song the
-        // user has just restarted.
-        let events = self
-            .playback
-            .player
-            .as_ref()
-            .map(|player| player.take_events())
-            .unwrap_or_default();
-        let ended_event = events
-            .iter()
-            .any(|event| matches!(event, AudioEvent::Ended));
-        let interrupted_event = events
-            .iter()
-            .any(|event| matches!(event, AudioEvent::Interrupted));
-        let resumed_event = events
-            .iter()
-            .any(|event| matches!(event, AudioEvent::Resumed));
-
-        // The output is terminal once the framework loses the device. Drop the dead player and
-        // say why; the next play opens the song again and builds a fresh output.
-        let lost = self
-            .playback
-            .player
-            .as_ref()
-            .is_some_and(|player| matches!(player.state(), AudioOutputState::DeviceLost(_)));
-        if lost {
-            self.stop_audio();
-            let message: String = crate::t!("error.audio_lost").into();
-            self.playback.audio_error = Some(message.clone());
-            self.ui.toast = Some(message);
-            self.ui.toast_until = clock + 4.0;
-            changed = true;
-        }
-
-        // iOS took the audio session for another app, a call or Siri: the framework suspended
-        // the player into `Interrupted` and woke us through its waker. Show the paused transport
-        // without calling `pause()` on the player, so an interruption the system clears with
-        // ShouldResume comes back on its own (the matching `Resumed` event puts the transport
-        // back into playing).
-        if interrupted_event && !resumed_event && self.playback.playing {
-            if let Some(player) = &self.playback.player {
-                let rate = u64::from(player.sample_rate().max(1));
-                self.playback.position_ms = player
-                    .frame_position()
-                    .saturating_mul(1_000)
-                    .saturating_div(rate);
+        // The native player's state is the source of truth for load failure, end of track and
+        // any pause the OS applied (interruption, headset). Its waker wakes poll on changes.
+        let state = self.playback.player.as_ref().map(|player| player.state());
+        if let Some(PlayerState::Failed(error)) = &state {
+            // A file the player rejects is not usable from the cache; drop it so the next tap
+            // fetches a fresh copy, and show the error on the song page.
+            if let Some(id) = self.playback.playing_id.as_deref() {
+                if let Some(song) = self.list.songs.iter().find(|s| s.id == id) {
+                    let _ = std::fs::remove_file(song.audio_path_in(&self.paths.cache_root));
+                }
             }
+            let message = crate::tf!("error.play", &[("error", error)]);
+            self.playback.player = None;
             self.playback.playing = false;
+            self.playback.audio_error = Some(message);
+            self.refresh_cache_stats();
             self.publish_now_playing();
             changed = true;
         }
-        if resumed_event && !self.playback.playing && self.playback.player.is_some() {
-            self.playback.playing = true;
-            self.playback.lyric_hold_until = 0.0;
-            self.follow_lyric(tx);
-            self.publish_now_playing();
-            changed = true;
-        }
+        let ended = matches!(state, Some(PlayerState::Ended));
 
-        if self.playback.playing {
-            let mut snapshot: Option<u64> = None;
-            let mut still = false;
-            if let Some(player) = &self.playback.player {
-                // The clip position, not position().duration(): that is time heard since open,
-                // so it ignores a seek and every lyric after one would be wrong.
-                let rate = u64::from(player.sample_rate().max(1));
-                snapshot = Some(
-                    player
-                        .frame_position()
-                        .saturating_mul(1_000)
-                        .saturating_div(rate),
-                );
-                still = player.is_playing();
-            }
-            if ended_event {
-                self.advance_after_end(tx);
-                changed = true;
-            } else if let Some(position) = snapshot {
-                // Only the playback pages draw the progress and lyrics. While the list is up
-                // the position and line still advance, but a new position must not rebuild and
-                // lay out the list ten times a second beside the reader's scrolling.
-                let playback_page = matches!(self.screen, Screen::Song | Screen::Lyrics);
-                if position != self.playback.position_ms {
-                    self.playback.position_ms = position;
-                    changed |= playback_page;
-                }
-                let index = self.playback.lyrics.index_at(position);
-                if index != self.playback.lyric_index {
-                    self.playback.lyric_index = index;
-                    if playback_page {
-                        // While the user is reading elsewhere the highlight still moves, but the
-                        // viewport stays where they put it.
-                        if self.playback.lyric_hold_until <= clock {
-                            self.follow_lyric(tx);
-                        }
-                        changed = true;
+        // The native player can pause or resume on its own (an OS audio-session interruption,
+        // a headset command, an async load). Keep the transport in step with it on every poll.
+        if self.playback.player.is_some() && !ended {
+            let snapshot = self.playback.player.as_ref().map(|player| {
+                (
+                    player_position_ms(player, self.playback.duration_ms),
+                    player.is_playing(),
+                )
+            });
+            if let Some((position, live)) = snapshot {
+                if live != self.playback.playing {
+                    if live {
+                        self.playback.lyric_hold_until = 0.0;
+                    } else {
+                        self.playback.position_ms = position;
+                        self.playback.lyric_index = self.playback.lyrics.index_at(position);
                     }
-                }
-                // The player stopped on its own (the framework paused it, or a test parked
-                // it): turn the transport paused on the next poll.
-                if still != self.playback.playing {
-                    self.playback.playing = still;
+                    self.playback.playing = live;
                     self.publish_now_playing();
                     changed = true;
                 }
-                // Only the visible playback page needs progress frames; hidden or locked
-                // screens are driven by audio events and timers instead of a periodic poll.
-                if still && playback_page && visible {
-                    tx.wake_at(clock + 0.10);
+            }
+        }
+
+        if self.playback.playing {
+            if ended {
+                self.advance_after_end(tx);
+                changed = true;
+            } else {
+                let snapshot = self.playback.player.as_ref().map(|player| {
+                    (
+                        player_position_ms(player, self.playback.duration_ms),
+                        player.is_playing(),
+                    )
+                });
+                if let Some((position, still)) = snapshot {
+                    // Only the playback pages draw the progress and lyrics. While the list is up
+                    // the position and line still advance, but a new position must not rebuild
+                    // and lay out the list ten times a second beside the reader's scrolling.
+                    let playback_page = matches!(self.screen, Screen::Song | Screen::Lyrics);
+                    if position != self.playback.position_ms {
+                        self.playback.position_ms = position;
+                        changed |= playback_page;
+                    }
+                    let index = self.playback.lyrics.index_at(position);
+                    if index != self.playback.lyric_index {
+                        self.playback.lyric_index = index;
+                        if playback_page {
+                            // While the user is reading elsewhere the highlight still moves, but
+                            // the viewport stays where they put it.
+                            if self.playback.lyric_hold_until <= clock {
+                                self.follow_lyric(tx);
+                            }
+                            changed = true;
+                        }
+                    }
+                    // The player stopped on its own (the OS paused it, or a test parked it):
+                    // turn the transport paused on the next poll.
+                    if still != self.playback.playing {
+                        self.playback.playing = still;
+                        self.publish_now_playing();
+                        changed = true;
+                    }
+                    // Only the visible playback page needs progress frames; hidden or locked
+                    // screens are driven by the player's state-change waker and timers.
+                    if still && playback_page && visible {
+                        tx.wake_at(clock + 0.10);
+                    }
                 }
             }
         }

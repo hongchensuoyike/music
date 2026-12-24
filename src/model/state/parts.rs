@@ -71,7 +71,7 @@ pub struct PlaybackState {
     /// layer, so it is not persisted and changes nothing about the transport's geometry.
     pub volume_popover: bool,
 
-    pub player: Option<AudioClipPlayer>,
+    pub player: Option<Player>,
     pub playing_id: Option<String>,
     pub audio_loading: bool,
     pub audio_error: Option<String>,

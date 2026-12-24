@@ -628,8 +628,7 @@ fn a_finished_load_marks_the_song_cached_at_once() {
     std::fs::create_dir_all(audio.parent().unwrap()).unwrap();
     std::fs::write(&audio, b"audio").unwrap();
 
-    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000]).unwrap();
-    let player = rune::AudioClipPlayer::open_silent(clip).unwrap();
+    let player = silent_player();
     state.list.selected = Some(song.id.clone());
     state.playback.playing_id = Some(song.id.clone());
     state.finish_load(Ok(model::LoadedSong {

@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// iOS needs the playback audio session before the native player starts; elsewhere this is a
+/// no-op. Kept beside the transport calls so every way into play takes the same path.
+fn start_player(player: &Player) {
+    crate::now_playing::ensure_playback_session();
+    player.play();
+}
+
 impl State {
     /// Decodes the covers this device has cached for the list, a few a frame. Returns true
     /// when a batch landed, so `poll` asks for another frame until the list is complete: a
@@ -60,7 +67,7 @@ impl State {
                 }
                 if let Some(player) = &self.playback.player {
                     if !player.is_playing() {
-                        player.play();
+                        start_player(player);
                         self.playback.playing = player.is_playing();
                         self.playback.lyric_hold_until = 0.0;
                         if self.playback.playing {
@@ -228,7 +235,7 @@ impl State {
                 }
                 loaded.player.set_volume(self.settings.volume);
                 loaded.player.set_muted(false);
-                loaded.player.play();
+                start_player(&loaded.player);
                 self.playback.player = Some(loaded.player);
                 self.playback.audio_error = None;
                 self.refresh_cache_stats();
@@ -278,7 +285,7 @@ impl State {
             player.pause();
             self.playback.playing = false;
         } else {
-            player.play();
+            start_player(player);
             // A player held by an iOS interruption resumes asynchronously through a rebind and
             // reports `Resumed`; normal paused playback switches to playing at once.
             self.playback.playing = player.is_playing();
@@ -297,7 +304,7 @@ impl State {
         // it (or after the cache was cleared).
         self.cloud.load_latest.cancel();
         if let Some(player) = &self.playback.player {
-            player.stop();
+            player.pause();
         }
         self.playback.player = None;
         self.playback.playing = false;
@@ -313,7 +320,7 @@ impl State {
         match self.settings.repeat {
             RepeatMode::One => {
                 if let Some(player) = &self.playback.player {
-                    player.play();
+                    start_player(player);
                     self.playback.playing = player.is_playing();
                     if self.playback.playing {
                         self.playback.position_ms = 0;
@@ -494,7 +501,7 @@ impl State {
         } else {
             ms
         };
-        player.seek(std::time::Duration::from_millis(position));
+        player.seek(position as f64 / 1000.0);
         self.playback.position_ms = position;
         self.playback.lyric_index = self.playback.lyrics.index_at(position);
         self.playback.lyric_hold_until = 0.0;
@@ -539,10 +546,10 @@ impl State {
             at_ms
         };
         if !player.is_playing() {
-            player.play();
+            start_player(player);
             self.playback.playing = player.is_playing();
         }
-        player.seek(std::time::Duration::from_millis(at_ms));
+        player.seek(at_ms as f64 / 1000.0);
         self.playback.position_ms = at_ms;
         self.playback.lyric_index = self.playback.lyrics.index_at(at_ms).or(Some(index));
         self.playback.lyric_hold_until = 0.0;
@@ -567,16 +574,14 @@ impl State {
             return;
         };
         let fraction = fraction.clamp(0.0, 1.0);
-        let position = std::time::Duration::from_millis(
-            (self.playback.duration_ms as f64 * f64::from(fraction)) as u64,
-        );
+        let position_ms = (self.playback.duration_ms as f64 * f64::from(fraction)) as u64;
         // Scrubbing is a play action: start a paused (or finished) song here too.
         if !player.is_playing() {
-            player.play();
+            start_player(player);
             self.playback.playing = player.is_playing();
         }
-        player.seek(position);
-        self.playback.position_ms = position.as_millis() as u64;
+        player.seek(position_ms as f64 / 1000.0);
+        self.playback.position_ms = position_ms;
         self.playback.lyric_index = self.playback.lyrics.index_at(self.playback.position_ms);
         self.playback.lyric_hold_until = 0.0;
         self.follow_lyric(tx);

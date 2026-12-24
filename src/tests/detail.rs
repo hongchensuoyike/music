@@ -631,9 +631,10 @@ fn tapping_a_lyric_line_seeks_there_and_centres_it() {
     r.update(|s, tx| s.seek_to_line(20, tx));
     r.frame(1.0 / 60.0);
     r.settle_all();
-    assert_eq!(
-        r.state.playback.position_ms, 20_000,
-        "line 20 starts at 0:20"
+    assert!(
+        (20_000..20_100).contains(&r.state.playback.position_ms),
+        "line 20 starts at 0:20 (now {})",
+        r.state.playback.position_ms
     );
     assert_eq!(r.state.playback.lyric_index, Some(20));
 
@@ -728,6 +729,7 @@ fn the_tonearm_cues_onto_the_cover_edge() {
     );
 
     // Pausing lifts it over the same slow swing and leaves it at rest.
+    r.state.playback.player.as_ref().expect("a player").pause();
     r.state.playback.playing = false;
     r.state.poll(2.0, &mut tx);
     r.frame(0.0);

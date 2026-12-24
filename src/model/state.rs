@@ -3,10 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use rune::{
-    AudioClipPlayer, AudioEvent, AudioOutputState, Image, ImageCache, Latest, Live, TextEdit, Tx,
-    Waker,
-};
+use rune::{Image, ImageCache, Latest, Live, Player, PlayerState, TextEdit, Tx, Waker};
 
 use super::lyrics::{self, Lyrics};
 use super::search::{self, LyricHit, SearchIndex};
@@ -74,7 +71,7 @@ pub struct SyncReport {
 }
 
 pub struct LoadedSong {
-    pub player: AudioClipPlayer,
+    pub player: Player,
     pub duration_ms: u64,
     pub cover: Option<Vec<u8>>,
     pub lyrics: Option<String>,

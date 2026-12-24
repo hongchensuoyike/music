@@ -8,7 +8,7 @@ use crate::model::lyrics;
 use crate::model::settings::Settings;
 use crate::model::song::{Library, Song};
 use crate::model::{LoadedSong, SyncReport};
-use rune::{AudioClip, AudioClipPlayer, AudioTrim};
+use rune::{AudioClip, AudioTrim};
 use sha2::Digest;
 
 use r2::{R2Client, R2Config, R2Error};

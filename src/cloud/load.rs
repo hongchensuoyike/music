@@ -1,17 +1,10 @@
 use super::*;
-use std::path::Path;
 
 pub struct LoadJob {
     pub song: Song,
     pub settings: Settings,
     pub cache_root: PathBuf,
     pub volume: f32,
-}
-
-fn decode_file(path: &Path, ext: &str) -> Result<AudioClip, String> {
-    let bytes = std::fs::read(path).map_err(|e| crate::tf!("error.play", &[("error", &e)]))?;
-    super::decode_audio_bytes(bytes, Some(ext), AudioTrim::Auto)
-        .map_err(|e| crate::tf!("error.play", &[("error", &e)]))
 }
 
 pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
@@ -27,49 +20,31 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
         None
     };
 
-    // A cached clip that no longer matches the manifest size or fails to decode is a damaged
-    // cache entry (a half-written file, storage that truncated it); it is not playable, so drop
-    // it and fetch the immutable object again. A healthy cache plays offline as before.
-    let mut clip = None;
-    let mut cached_error = None;
-    if audio_path.is_file() {
+    // The cache is trusted without decoding: the player streams the file directly. A cached
+    // file whose size disagrees with the manifest is damaged (a half-written file, storage that
+    // truncated it); drop it and fetch the immutable object again.
+    let mut have_audio = audio_path.is_file();
+    if have_audio {
         let size_matches = job.song.size_bytes == 0
             || std::fs::metadata(&audio_path).is_ok_and(|m| m.len() == job.song.size_bytes);
-        if size_matches || client.is_none() {
-            match decode_file(&audio_path, &job.song.audio_ext) {
-                Ok(decoded) => clip = Some(decoded),
-                Err(error) => cached_error = Some(error),
-            }
-        }
-        if clip.is_none() {
+        if !size_matches {
             let _ = std::fs::remove_file(&audio_path);
+            have_audio = false;
         }
     }
+    if !have_audio {
+        let Some(client) = client.as_ref() else {
+            return Err(crate::t!("error.not_cached").to_string());
+        };
+        let bytes = client
+            .get_object(&job.song.audio_key(), cache::MAX_AUDIO_BYTES)
+            .map_err(err)?
+            .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
+        cache::write_atomic(&audio_path, &bytes)?;
+    }
 
-    let clip = match clip {
-        Some(clip) => clip,
-        None => {
-            let Some(client) = client.as_ref() else {
-                return Err(
-                    cached_error.unwrap_or_else(|| crate::t!("error.not_cached").to_string())
-                );
-            };
-            let bytes = client
-                .get_object(&job.song.audio_key(), cache::MAX_AUDIO_BYTES)
-                .map_err(err)?
-                .ok_or_else(|| crate::t!("error.no_remote_audio").to_string())?;
-            cache::write_atomic(&audio_path, &bytes)?;
-            match decode_file(&audio_path, &job.song.audio_ext) {
-                Ok(decoded) => decoded,
-                Err(error) => {
-                    // A remote object the decoder rejects is not a cache entry this device can
-                    // play; clearing it keeps the list from claiming the song is on disk.
-                    let _ = std::fs::remove_file(&audio_path);
-                    return Err(error);
-                }
-            }
-        }
-    };
+    let player = rune::Player::audio(audio_path);
+    player.set_volume(job.volume.clamp(0.0, 1.0));
 
     let marker = std::fs::read_to_string(job.song.assets_marker_in(&job.cache_root))
         .ok()
@@ -116,10 +91,7 @@ pub fn load_song(job: LoadJob) -> Result<LoadedSong, String> {
         )?;
     }
 
-    let duration_ms = clip.duration().as_millis() as u64;
-    let player = AudioClipPlayer::open(clip)
-        .map_err(|e| crate::tf!("error.audio_output", &[("error", &e)]))?;
-    player.set_volume(job.volume.clamp(0.0, 1.0));
+    let duration_ms = job.song.duration_ms;
 
     let cover = job
         .song

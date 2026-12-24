@@ -328,7 +328,6 @@ mod tests {
         assert!(!song.audio_path_in(&cache_root).is_file());
         assert_eq!(shim.audio_gets(), 0, "refresh must not download assets");
 
-        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
         let loaded = load_song(LoadJob {
             song: report.library.songs[0].clone(),
             settings: settings.clone(),
@@ -337,7 +336,7 @@ mod tests {
         })
         .unwrap();
         assert!(song.audio_path_in(&cache_root).is_file());
-        assert!(loaded.duration_ms >= 450 && loaded.duration_ms <= 550);
+        assert_eq!(loaded.duration_ms, 500);
         assert_eq!(shim.audio_gets(), 1);
         drop(loaded);
 
@@ -351,7 +350,6 @@ mod tests {
         .unwrap();
         assert_eq!(shim.audio_gets(), 1, "cached audio was downloaded twice");
         drop(loaded);
-        rune_media_av::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -396,7 +394,6 @@ mod tests {
             ..Default::default()
         };
 
-        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
         let loaded = load_song(LoadJob {
             song: song.clone(),
             settings,
@@ -404,65 +401,22 @@ mod tests {
             volume: 0.5,
         })
         .unwrap();
-        assert!(loaded.duration_ms >= 450 && loaded.duration_ms <= 550);
+        assert_eq!(loaded.duration_ms, 500);
         assert_eq!(shim.audio_gets(), 1, "the damaged cache was replaced");
         assert_eq!(std::fs::read(&path).unwrap(), full);
         drop(loaded);
-        rune_media_av::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A same-size-but-corrupt cached file is still retried from R2 (decode catches what the
-    /// size check cannot), and a remote object the decoder rejects is removed instead of left
-    /// behind as a cached file.
+    /// Upload still validates the audio with the decoder; a file the decoder rejects is not
+    /// accepted into the library.
     #[test]
-    fn a_corrupt_remote_clip_is_not_left_in_the_cache() {
-        let shim = Shim::start();
+    fn the_upload_decoder_rejects_a_corrupt_audio_file() {
         let broken = b"not an audio file".to_vec();
-        let song = Song {
-            id: "tone".into(),
-            title: "Tone".into(),
-            audio_ext: "wav".into(),
-            size_bytes: broken.len() as u64,
-            ..Song::default()
-        };
-        shim.put(&format!("music/{}", song.audio_key()), &broken);
-        let dir = std::env::temp_dir().join(format!(
-            "music-broken-{}-{}",
-            std::process::id(),
-            crate::model::now_ms()
-        ));
-        let cache_root = dir.join("cache");
-        let path = song.audio_path_in(&cache_root);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, &broken).unwrap();
-        let settings = Settings {
-            account: shim.addr.clone(),
-            access_key: "access".into(),
-            secret_key: "secret".into(),
-            volume: 0.5,
-            ..Default::default()
-        };
-
-        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
-        let result = load_song(LoadJob {
-            song,
-            settings,
-            cache_root: cache_root.clone(),
-            volume: 0.5,
-        });
-        assert!(result.is_err(), "an undecodable clip cannot play");
-        assert_eq!(
-            shim.audio_gets(),
-            1,
-            "the damaged cached copy was fetched again"
-        );
         assert!(
-            !path.exists(),
-            "the broken file is not kept as a cached song"
+            decode_audio_bytes(broken, Some("wav"), AudioTrim::Auto).is_err(),
+            "an undecodable clip cannot be uploaded"
         );
-        rune_media_av::audio::set_headless_audio_for_thread(None);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Tiny generated libmp3lame MP3 (56 kbps Info frame + four 32 kbps mono frames).
@@ -536,7 +490,6 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, wav_bytes(4_000)).unwrap();
 
-        rune_media_av::audio::set_headless_audio_for_thread(Some(true));
         let loaded = load_song(LoadJob {
             song,
             settings: Settings::default(),
@@ -544,14 +497,13 @@ mod tests {
             volume: 0.5,
         })
         .unwrap();
-        assert!(loaded.duration_ms >= 450 && loaded.duration_ms <= 550);
+        assert_eq!(loaded.duration_ms, 500);
         assert!(loaded.cover.is_none());
         loaded.player.play();
         assert!(loaded.player.is_playing());
         loaded.player.pause();
         assert!(!loaded.player.is_playing());
         drop(loaded);
-        rune_media_av::audio::set_headless_audio_for_thread(None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

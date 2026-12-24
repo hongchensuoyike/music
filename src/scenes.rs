@@ -33,6 +33,37 @@ pub(crate) fn scene_music(s: &mut State) {
     *s = State::with_fixtures();
 }
 
+/// A silent local WAV for the snapshot scenes that need a live native player without
+/// touching the library or the network. The file is written once per process and reused.
+fn silent_player() -> Option<rune::Player> {
+    static WAV: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let path = WAV.get_or_init(|| {
+        let path =
+            std::env::temp_dir().join(format!("music-scene-silence-{}.wav", std::process::id()));
+        let rate = 8_000u32;
+        let data_len = rate * 2;
+        let mut out = Vec::with_capacity(44 + data_len as usize);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.resize(44 + data_len as usize, 0);
+        let _ = std::fs::write(&path, out);
+        path
+    });
+    let player = rune::Player::audio(path.clone());
+    player.set_volume(0.0);
+    Some(player)
+}
+
 pub(crate) fn scene_empty(s: &mut State) {
     scene_music(s);
     s.list.songs.clear();
@@ -75,10 +106,7 @@ pub(crate) fn scene_playing(s: &mut State) {
         s.playback.playing_id = Some(song.id.clone());
         s.playback.duration_ms = song.duration_ms;
     }
-    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
-        .expect("a one-second silent clip");
-    if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
-        player.set_volume(0.0);
+    if let Some(player) = silent_player() {
         s.playback.player = Some(player);
     }
     s.playback.playing = false;
@@ -109,10 +137,7 @@ pub(crate) fn scene_detail(s: &mut State) {
 pub(crate) fn scene_detail_playing(s: &mut State) {
     scene_detail(s);
     s.playback.playing = true;
-    let clip = rune::AudioClip::from_pcm_f32(8_000, 1, vec![0.0; 8_000])
-        .expect("a one-second silent clip");
-    if let Ok(player) = rune::AudioClipPlayer::open_silent(clip) {
-        player.set_volume(0.0);
+    if let Some(player) = silent_player() {
         // Playing for real, so the poll keeps the state and the arm comes down onto the
         // record; a silent clip keeps the snapshot quiet.
         player.play();

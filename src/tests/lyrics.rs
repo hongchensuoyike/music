@@ -196,7 +196,7 @@ fn the_lyrics_follow_again_when_the_three_seconds_are_up() {
         .player
         .as_ref()
         .expect("a player")
-        .seek(std::time::Duration::from_millis(20_000));
+        .seek(20.0);
     for _ in 0..6 {
         r.frame(1.0 / 60.0);
     }
@@ -256,6 +256,7 @@ fn the_record_turns_while_playing_and_holds_its_place_when_paused() {
     );
 
     // Pausing freezes the angle; the next polls must not move the label.
+    r.state.playback.player.as_ref().expect("a player").pause();
     r.state.playback.playing = false;
     r.state.poll(0.30, &mut tx);
     r.frame(0.0);

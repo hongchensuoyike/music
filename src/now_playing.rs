@@ -58,6 +58,13 @@ pub fn set_now_playing(info: Option<&NowPlayingInfo>) {
     let _ = info;
 }
 
+/// Ensures iOS plays audio through the playback audio session (so the Ring/Silent switch does
+/// not mute music and the app keeps playing with the screen locked). No-op elsewhere.
+pub fn ensure_playback_session() {
+    #[cfg(target_os = "ios")]
+    imp::ensure_playback_session();
+}
+
 /// Installs (or clears) the handler receiving remote transport commands from the system.
 ///
 /// Call on the main thread during app startup. On platforms without system remote controls this
@@ -259,6 +266,29 @@ mod imp {
         ensure_commands();
         if let Ok(mut slot) = handler_slot().lock() {
             *slot = handler;
+        }
+    }
+
+    pub(super) fn ensure_playback_session() {
+        // SAFETY: `AVAudioSession` is an AVFAudio singleton; the selectors match its
+        // Objective-C signatures and the error pointers are null or autoreleased NSError *.
+        unsafe {
+            let Some(cls) = AnyClass::get(c"AVAudioSession") else {
+                return;
+            };
+            let raw: *mut AnyObject = msg_send![cls, sharedInstance];
+            let Some(session) = Retained::retain(raw) else {
+                return;
+            };
+            let category = NSString::from_str("AVAudioSessionCategoryPlayback");
+            let mut category_err: *mut AnyObject = ptr::null_mut();
+            let _: Bool = msg_send![
+                &session,
+                setCategory: &*category,
+                error: &raw mut category_err
+            ];
+            let mut active_err: *mut AnyObject = ptr::null_mut();
+            let _: Bool = msg_send![&session, setActive: Bool::YES, error: &raw mut active_err];
         }
     }
 

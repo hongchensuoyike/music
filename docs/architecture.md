@@ -136,10 +136,10 @@ changing a flow whose rule starts here.
   playback; upload writes the cache after the remote manifest succeeds. A manifest refresh reads
   only `library.json` — never bulk-download assets inside the refresh itself. A song's audio is
   what downloads when it is opened for playback (`load_song`) and stays cached afterwards;
-  a cached file whose size no longer matches `size_bytes` or whose decode fails is damaged:
-  drop it and fetch the immutable object again, and if the remote object itself cannot decode,
-  remove it rather than leaving a broken cached copy. Missing covers and lyrics ride the
-  prefetch round beside it, never the audio.
+  a cached file whose size no longer matches `size_bytes` is damaged: drop it and fetch the
+  immutable object again, and a file the native player fails to open is removed rather than left
+  as a broken cached copy. Missing covers and lyrics ride the prefetch round beside it, never the
+  audio.
 - **The list draws the song's own cover once this device has it.** The prefetch round pulls
   missing covers from R2 so a synced list fills with real artwork without anyone playing each
   song first. `poll` decodes the cached covers in small batches into `cover_thumbs` (a few a
