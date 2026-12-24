@@ -24,6 +24,10 @@ pub struct NowPlayingInfo {
     pub elapsed_ms: u64,
     /// Whether audio is currently playing (sets the system playback rate).
     pub playing: bool,
+    /// Zero-based position of the song in the library queue, when known.
+    pub queue_index: Option<u32>,
+    /// Total songs in the library queue, when known.
+    pub queue_count: Option<u32>,
     /// Cover image bytes (PNG, JPEG or WebP), when the song has one.
     pub artwork: Option<Arc<[u8]>>,
 }
@@ -101,6 +105,10 @@ mod imp {
         static MPNowPlayingInfoPropertyPlaybackRate: &'static NSString;
         static MPNowPlayingInfoPropertyDefaultPlaybackRate: &'static NSString;
         static MPNowPlayingInfoPropertyMediaType: &'static NSString;
+        static MPNowPlayingInfoPropertyPlaybackQueueIndex: &'static NSString;
+        static MPNowPlayingInfoPropertyPlaybackQueueCount: &'static NSString;
+        static MPMediaItemPropertyAlbumTrackNumber: &'static NSString;
+        static MPMediaItemPropertyAlbumTrackCount: &'static NSString;
     }
 
     #[link(name = "UIKit", kind = "framework")]
@@ -417,6 +425,30 @@ mod imp {
                 MPNowPlayingInfoPropertyMediaType,
                 Retained::as_ptr(&media_type).cast::<AnyObject>(),
             );
+            if let Some(index) = info.queue_index {
+                let queue_index = NSNumber::new_usize(index as usize);
+                insert(
+                    MPNowPlayingInfoPropertyPlaybackQueueIndex,
+                    Retained::as_ptr(&queue_index).cast::<AnyObject>(),
+                );
+                let track_number = NSNumber::new_usize(index as usize + 1);
+                insert(
+                    MPMediaItemPropertyAlbumTrackNumber,
+                    Retained::as_ptr(&track_number).cast::<AnyObject>(),
+                );
+            }
+            if let Some(count) = info.queue_count {
+                let queue_count = NSNumber::new_usize(count as usize);
+                insert(
+                    MPNowPlayingInfoPropertyPlaybackQueueCount,
+                    Retained::as_ptr(&queue_count).cast::<AnyObject>(),
+                );
+                let track_count = NSNumber::new_usize(count as usize);
+                insert(
+                    MPMediaItemPropertyAlbumTrackCount,
+                    Retained::as_ptr(&track_count).cast::<AnyObject>(),
+                );
+            }
             let mut drew_artwork = false;
             if let Some(bytes) = info.artwork.as_deref() {
                 if let Some(artwork) = artwork_pointer(bytes) {

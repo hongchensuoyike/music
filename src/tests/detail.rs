@@ -416,6 +416,29 @@ fn a_remote_pause_reaches_the_transport() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The steering-wheel / headset next and previous commands move through the same neighbour
+/// logic the transport arrows use.
+#[test]
+fn remote_next_and_previous_switch_tracks() {
+    let (state, dir) = fixture();
+    let mut state = playable(state);
+    let ids: Vec<String> = state
+        .list
+        .songs
+        .iter()
+        .map(|song| song.id.clone())
+        .collect();
+    assert!(ids.len() >= 3, "the fixture has several songs");
+    let mut tx = rune::Tx::default();
+    state.handle_remote_command(crate::now_playing::RemoteCommand::NextTrack, &mut tx);
+    assert_eq!(state.playback.playing_id.as_deref(), Some(ids[1].as_str()));
+    state.handle_remote_command(crate::now_playing::RemoteCommand::NextTrack, &mut tx);
+    assert_eq!(state.playback.playing_id.as_deref(), Some(ids[2].as_str()));
+    state.handle_remote_command(crate::now_playing::RemoteCommand::PreviousTrack, &mut tx);
+    assert_eq!(state.playback.playing_id.as_deref(), Some(ids[1].as_str()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn sleep_timer_sheet_arms_and_the_pill_counts_down() {
     let (state, dir) = fixture();

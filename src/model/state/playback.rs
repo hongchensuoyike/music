@@ -141,6 +141,8 @@ impl State {
                 bytes
             }
         };
+        let queue_count = self.list.songs.len();
+        let queue_index = self.list.songs.iter().position(|item| item.id == song.id);
         crate::now_playing::set_now_playing(Some(&NowPlayingInfo {
             title: song.title,
             artist: song.artist,
@@ -148,6 +150,8 @@ impl State {
             duration_ms: self.playback.duration_ms.max(song.duration_ms),
             elapsed_ms: self.playback.position_ms,
             playing: self.playback.playing && self.playback.player.is_some(),
+            queue_index: queue_index.map(|index| index as u32),
+            queue_count: (queue_count > 0).then_some(queue_count as u32),
             artwork,
         }));
     }
