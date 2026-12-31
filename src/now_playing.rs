@@ -103,6 +103,15 @@ mod imp {
         static MPNowPlayingInfoPropertyMediaType: &'static NSString;
     }
 
+    #[link(name = "AVFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static AVAudioSessionInterruptionNotification: *const AnyObject;
+        static AVAudioSessionInterruptionTypeKey: *const AnyObject;
+    }
+
+    /// `AVAudioSessionInterruptionTypeBegan` (`Ended` is 0).
+    const INTERRUPTION_TYPE_BEGAN: usize = 1;
+
     #[link(name = "UIKit", kind = "framework")]
     unsafe extern "C" {}
 
@@ -139,6 +148,58 @@ mod imp {
         &REGISTERED
     }
 
+    fn interruption_registered() -> &'static OnceLock<()> {
+        static REGISTERED: OnceLock<()> = OnceLock::new();
+        &REGISTERED
+    }
+
+    /// Observes `AVAudioSessionInterruptionNotification` once per process. Rune's native
+    /// `Player::audio` holds the iOS playback session but does not listen for interruptions on
+    /// its AVPlayer path, so the AVPlayer stall retry would otherwise keep re-applying its rate
+    /// while another app owns audio and the two apps would fight over the session. Pausing on
+    /// `Began` stops the retry and leaves the transport paused until the user resumes.
+    fn ensure_interruption_observer() {
+        interruption_registered().get_or_init(|| {
+            // SAFETY: NSNotificationCenter and AVAudioSession are process-lifetime singletons;
+            // the selectors match their Objective-C signatures, and the block handles only the
+            // opaque notification pointer.
+            unsafe {
+                let Some(center_cls) = AnyClass::get(c"NSNotificationCenter") else {
+                    return;
+                };
+                let center: Retained<AnyObject> = msg_send![center_cls, defaultCenter];
+                let block = RcBlock::new(move |note: *mut AnyObject| {
+                    if note.is_null() {
+                        return;
+                    }
+                    let user_info: *mut AnyObject = msg_send![note, userInfo];
+                    if user_info.is_null() {
+                        return;
+                    }
+                    let kind: *mut AnyObject =
+                        msg_send![user_info, objectForKey: AVAudioSessionInterruptionTypeKey];
+                    if kind.is_null() {
+                        return;
+                    }
+                    let kind: usize = msg_send![kind, unsignedIntegerValue];
+                    if kind == INTERRUPTION_TYPE_BEGAN {
+                        dispatch(RemoteCommand::Pause);
+                    }
+                });
+                let token: Retained<AnyObject> = msg_send![
+                    &*center,
+                    addObserverForName: AVAudioSessionInterruptionNotification,
+                    object: ptr::null::<AnyObject>(),
+                    queue: ptr::null::<AnyObject>(),
+                    usingBlock: &*block
+                ];
+                // The observer lives for the process lifetime; leak the token so the
+                // notification center keeps delivering to it.
+                let _ = Retained::into_raw(token);
+            }
+        });
+    }
+
     fn dispatch(command: RemoteCommand) {
         let handler = handler_slot()
             .lock()
@@ -159,6 +220,7 @@ mod imp {
 
     /// Registers the remote command handlers once per process.
     fn ensure_commands() {
+        ensure_interruption_observer();
         commands_registered().get_or_init(|| {
             // SAFETY: `MPRemoteCommandCenter` is linked from MediaPlayer and
             // `sharedCommandCenter` returns a process-lifetime singleton.
