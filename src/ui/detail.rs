@@ -2,7 +2,7 @@ use super::*;
 use rune::{
     col, el, row, text, Drag, FillRule, LineCap, Phase, ScrollPos, ScrollSource, Shape, Tx,
 };
-use rune_kit::{Kit, Loader};
+use rune_kit::{ControlSize, Kit, Loader, Slider};
 
 use crate::model::settings::RepeatMode;
 use crate::model::{time_text, Screen, State, PHONE_H, PHONE_W, TITLEBAR_H};
@@ -655,7 +655,7 @@ fn playback_notice(
             .child(Loader::new().size(14.0).color(t.brand).build(k))
             .child(text(crate::t!("detail.caching")).font(TIME).color(t.brand));
     } else if let Some(error) = &s.playback.audio_error {
-        notice = notice.child(error_notice(t, error).key("song/audio-error"));
+        notice = notice.child(error_notice(t, k, error).key("song/audio-error"));
     } else if !song.cached_audio && s.playback.player.is_none() {
         notice = notice.child(icons::cloud(14.0, t.faint)).child(
             text(crate::t!("detail.cloud_hint"))
@@ -1005,36 +1005,28 @@ where
     let playing = s.playback.playing && s.playback.player.is_some();
     let loading = s.playback.audio_loading;
 
+    // The kit's slider owns the pointer gesture, the accessible range, keyboard
+    // stepping, and cancellable drags. The value is read back as a song fraction.
     let track = row()
         .key("song/progress")
         .w_full()
         .h(PROGRESS_H)
         .center_y()
-        // A finger scrubs from where it lands; the fraction is the element's own width, so the
-        // ends of the bar are really 0% and 100%.
-        .touch_drags_at_once()
-        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            if matches!(d.phase, Phase::Down | Phase::Move) && d.w > 0.0 {
-                s.seek_fraction((d.x / d.w).clamp(0.0, 1.0), tx);
-            }
-        })
         .child(
-            row().w_full().h(4.0).radius(2.0).fill(t.line_strong).child(
-                row()
-                    .h_full()
-                    .radius(2.0)
-                    .fill(t.brand)
-                    .w_frac(fraction)
-                    .child(
-                        // Centred on the played end, half a thumb out at both extremes.
-                        el().key("song/progress-thumb")
-                            .absolute(-5.0, -3.0)
-                            .size(10.0, 10.0)
-                            .radius(5.0)
-                            .fill(t.brand)
-                            .border(2.0, t.surface),
-                    ),
-            ),
+            Slider::new("song/progress/control", fraction)
+                .range(0.0..=1.0)
+                .label(crate::t!("detail.progress"))
+                .value_text(crate::tf!(
+                    "detail.progress_value",
+                    &[
+                        ("position", &time_text(s.playback.position_ms)),
+                        ("duration", &time_text(s.playback.duration_ms)),
+                    ]
+                ))
+                .control_size(ControlSize::Small)
+                .fill()
+                .on_change_tx(|s: &mut State, value, _done, tx| s.seek_fraction(value, tx))
+                .build(&slider_kit(t, k, t.brand)),
         );
 
     let mut play_child = if loading {
@@ -1177,7 +1169,7 @@ fn volume_button(s: &State, t: &AppTheme) -> El {
 /// themselves. A press outside it closes it (so the speaker button closes it too), and so does
 /// Escape. The level is `settings.volume`, so it holds across songs and relaunches; a drag sets
 /// it frame by frame and writes the file once, when the finger lifts.
-pub(crate) fn volume_popover(s: &State, t: &AppTheme, bottom: f32) -> El {
+pub(crate) fn volume_popover(s: &State, t: &AppTheme, k: &Kit, bottom: f32) -> El {
     let level = s.settings.volume.clamp(0.0, 1.0);
     let percent = (level * 100.0).round() as i32;
     col()
@@ -1204,7 +1196,7 @@ pub(crate) fn volume_popover(s: &State, t: &AppTheme, bottom: f32) -> El {
                 // The card keeps its own presses: only what is outside it dismisses the layer.
                 .on_press(|_: &mut State| {})
                 .child(mute_button(s, t))
-                .child(volume_slider(s, t))
+                .child(volume_slider(s, t, k))
                 .child(
                     text(crate::tf!(
                         "detail.volume_percent",
@@ -1245,38 +1237,46 @@ fn mute_button(s: &State, t: &AppTheme) -> El {
         })
 }
 
-/// The level bar itself, the same bare track the scrubber uses. Muted, it goes faint instead
-/// of pretending to be at zero: the level under the mute is still where the user left it.
-fn volume_slider(s: &State, t: &AppTheme) -> El {
+/// The level bar itself, built on the kit slider. Muted, it goes faint instead of pretending
+/// to be at zero: the level under the mute is still where the user left it.
+fn volume_slider(s: &State, t: &AppTheme, k: &Kit) -> El {
     let level = s.settings.volume.clamp(0.0, 1.0);
     let muted = s.playback.player.as_ref().is_some_and(|p| p.muted());
     let ink = if muted { t.faint } else { t.brand };
+    let percent = (level * 100.0).round() as i32;
     row()
         .key("volume/slider")
-        .role("slider")
-        .label(crate::t!("detail.volume"))
-        .range_value(f64::from(level), 0.0, 1.0)
-        .h(36.0)
         .grow(1.0)
         .min_w(0.0)
+        .h(36.0)
         .center_y()
-        // As with the scrubber, a press jumps to where it landed and then follows the finger.
-        .touch_drags_at_once()
-        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
-            Phase::Down | Phase::Move if d.w > 0.0 => s.set_volume(d.x / d.w, tx),
-            Phase::Up => s.commit_volume(),
-            _ => {}
-        })
         .child(
-            row().w_full().h(4.0).radius(2.0).fill(t.line_strong).child(
-                row().h_full().radius(2.0).fill(ink).w_frac(level).child(
-                    el().key("volume/slider/thumb")
-                        .absolute(-5.0, -3.0)
-                        .size(10.0, 10.0)
-                        .radius(5.0)
-                        .fill(ink)
-                        .border(2.0, t.surface),
-                ),
-            ),
+            Slider::new("volume/slider/control", level)
+                .range(0.0..=1.0)
+                .label(crate::t!("detail.volume"))
+                .value_text(format!("{percent}%"))
+                .control_size(ControlSize::Small)
+                .fill()
+                .on_change_tx(|s: &mut State, value, done, tx| {
+                    s.set_volume(value, tx);
+                    if done {
+                        s.commit_volume();
+                    }
+                })
+                .build(&slider_kit(t, k, ink)),
         )
+}
+
+/// The kit slider reskinned to the app's bare track: a 4 pt rule, the brand ink for the played
+/// part and knob, and a surface-coloured rim around the knob instead of the kit's shadow.
+fn slider_kit(t: &AppTheme, k: &Kit, ink: Color) -> Kit {
+    let mut k = k.clone();
+    k.c.layer_03 = t.line_strong;
+    k.c.bg_accent = ink;
+    k.c.knob = ink;
+    k.c.border_base = t.surface;
+    k.c.hover = lighten(ink, t.dark);
+    k.c.pressed = ink;
+    k.elevation.knob.clear();
+    k
 }

@@ -211,6 +211,14 @@ pub const TEXTS: &[(&str, [&str; 2])] = &[
     ("detail.unmute", ["Unmute", "取消静音"]),
     ("detail.volume", ["Volume", "音量"]),
     ("detail.volume_percent", ["{{percent}}%", "{{percent}}%"]),
+    (
+        "detail.progress",
+        ["Playback position", "播放进度"],
+    ),
+    (
+        "detail.progress_value",
+        ["{{position}} / {{duration}}", "{{position}} / {{duration}}"],
+    ),
     ("detail.prev", ["Previous song", "上一首"]),
     ("detail.next", ["Next song", "下一首"]),
     ("detail.sleep_timer", ["Sleep timer", "定时关闭"]),

@@ -68,6 +68,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(titlebar(&t, insets));
     }
     root = root.child(screen);
+    let mut layers: Vec<El> = Vec::new();
 
     if let Some(id) = &s.ui.delete_confirm {
         let title = s
@@ -77,8 +78,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .find(|song| &song.id == id)
             .map(|song| song.title.clone())
             .unwrap_or_else(|| crate::t!("sheet.this_song").into());
-        root = root.child(ui::sheet(
+        ui::sheet(
+            &k,
             &t,
+            &mut layers,
             crate::t!("sheet.delete_title"),
             crate::tf!("sheet.delete_message", &[("title", &title)]),
             vec![
@@ -90,11 +93,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
             ],
             |s: &mut State| s.ui.delete_confirm = None,
-        ));
+        );
     }
     if s.ui.lyrics_clear_confirm {
-        root = root.child(ui::sheet(
+        ui::sheet(
+            &k,
             &t,
+            &mut layers,
             crate::t!("edit.lyrics_empty_title"),
             crate::t!("edit.lyrics_empty_message"),
             vec![
@@ -118,11 +123,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 ),
             ],
             |s: &mut State| s.ui.lyrics_clear_confirm = false,
-        ));
+        );
     }
     if s.ui.clear_cache_confirm {
-        root = root.child(ui::sheet(
+        ui::sheet(
+            &k,
             &t,
+            &mut layers,
             crate::t!("sheet.cache_title"),
             crate::t!("sheet.cache_message"),
             vec![
@@ -140,11 +147,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
             ],
             |s: &mut State| s.ui.clear_cache_confirm = false,
-        ));
+        );
     }
     if s.ui.remove_creds_confirm {
-        root = root.child(ui::sheet(
+        ui::sheet(
+            &k,
             &t,
+            &mut layers,
             crate::t!("sheet.creds_title"),
             crate::t!("sheet.creds_message"),
             vec![
@@ -161,7 +170,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
             ],
             |s: &mut State| s.ui.remove_creds_confirm = false,
-        ));
+        );
     }
     if s.playback.sleep_sheet_open {
         let message = if s.playback.sleep.active() {
@@ -191,14 +200,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 move |s: &mut State, tx: &mut rune::Tx| s.set_sleep(minutes, tx),
             )
         }));
-        root = root.child(ui::sheet(
+        ui::sheet(
+            &k,
             &t,
+            &mut layers,
             crate::t!("sheet.sleep_title"),
             message,
             actions,
             |s: &mut State| s.playback.sleep_sheet_open = false,
-        ));
+        );
     }
+    root = root.children(layers);
     // The level card floats above whichever bar holds the speaker: the song page's transport,
     // or the list's mini player, which sits on top of the bottom navigation.
     let level_bottom = match s.screen {
@@ -210,7 +222,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     if s.playback.volume_popover {
         if let Some(bottom) = level_bottom {
-            root = root.child(ui::detail::volume_popover(s, &t, bottom));
+            root = root.child(ui::detail::volume_popover(s, &t, &k, bottom));
         }
     }
     if let Some(message) = &s.ui.toast {

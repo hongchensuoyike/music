@@ -7,7 +7,9 @@ use rune::{
     PanRecognizer, Phase, RecognizerOutput, Shape, ShapeGradient, SurfaceFit, TextStyle, Tx,
     WheelEvent,
 };
-use rune_kit::{Field, Kit, TextInput};
+use rune_kit::{
+    Callout, CalloutMetrics, CalloutVariant, Dialog, DialogMetrics, Divider, Field, Kit, TextInput,
+};
 use std::rc::Rc;
 
 use crate::model::song::Song;
@@ -468,8 +470,8 @@ pub fn section(t: &AppTheme, label: impl Into<String>) -> El {
     text(label.into()).font(MICRO).color(t.faint).w_full()
 }
 
-pub fn divider(t: &AppTheme) -> El {
-    el().w_full().h(1.0).fill(t.line)
+pub fn divider(t: &AppTheme, k: &Kit) -> El {
+    Divider::horizontal().build(k).fill(t.line)
 }
 
 pub fn field_label(t: &AppTheme, label: impl Into<String>) -> El {
@@ -813,40 +815,50 @@ where
         })
 }
 
-pub fn notice(t: &AppTheme, message: impl Into<String>) -> El {
-    row()
-        .w_full()
-        .gap(metrics::GAP)
-        .padding(metrics::GAP)
-        .radius(12.0)
-        .fill(t.warn_soft)
-        .child(
-            text(message.into())
-                .font(CAPTION)
-                .color(t.text)
-                .grow(1.0)
-                .min_w(0.0)
-                .w_full()
-                .wrap_anywhere(),
-        )
+/// A compact warning banner built on the kit's Callout, reskinned to the app's caption and
+/// 12 pt insets.
+pub fn notice(t: &AppTheme, k: &Kit, message: impl Into<String>) -> El {
+    let mut kit = callout_kit(t, k);
+    kit.c.warning.bg = t.warn_soft;
+    Callout::new()
+        .variant(CalloutVariant::Warning)
+        .hide_icon()
+        .description(message)
+        .description_font(CAPTION)
+        .description_color(t.text)
+        .wrap_anywhere()
+        .build(&kit)
 }
 
-pub fn error_notice(t: &AppTheme, message: impl Into<String>) -> El {
-    row()
-        .w_full()
-        .gap(metrics::GAP)
-        .padding(metrics::GAP)
-        .radius(12.0)
-        .fill(t.danger_soft)
-        .child(
-            text(message.into())
-                .font(CAPTION)
-                .color(t.danger)
-                .grow(1.0)
-                .min_w(0.0)
-                .w_full()
-                .wrap_anywhere(),
-        )
+/// The error form of the same banner.
+pub fn error_notice(t: &AppTheme, k: &Kit, message: impl Into<String>) -> El {
+    let mut kit = callout_kit(t, k);
+    kit.c.danger.bg = t.danger_soft;
+    Callout::new()
+        .variant(CalloutVariant::Danger)
+        .hide_icon()
+        .description(message)
+        .description_font(CAPTION)
+        .description_color(t.danger)
+        .wrap_anywhere()
+        .build(&kit)
+}
+
+/// Callout metrics for the compact in-page notices: one 12 pt inset and no border or icon gap.
+fn callout_kit(t: &AppTheme, k: &Kit) -> Kit {
+    let mut kit = k.clone();
+    kit.c.warning.bg = t.warn_soft;
+    kit.c.danger.bg = t.danger_soft;
+    kit.metrics.callout = Some(CalloutMetrics {
+        padding_x: metrics::GAP,
+        padding_y: metrics::GAP,
+        gap: 0.0,
+        radius: 12.0,
+        border_width: 0.0,
+        neutral_fill: None,
+        neutral_border: None,
+    });
+    kit
 }
 
 pub fn empty(t: &AppTheme, glyph: El, title: impl Into<String>, message: impl Into<String>) -> El {
@@ -899,50 +911,70 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
         )
 }
 
+/// A centred confirmation or choice sheet. The card keeps the app's own chrome; the kit's
+/// `Dialog` owns the modal layer around it: scrim and outside-click dismissal, focus trap,
+/// Escape, and accessible dialog naming.
 pub fn sheet(
+    k: &Kit,
     t: &AppTheme,
+    layer: &mut Vec<El>,
     title: impl Into<String>,
     message: impl Into<String>,
     actions: Vec<El>,
     on_dismiss: impl Fn(&mut State) + Clone + 'static,
-) -> El {
-    let dismiss = on_dismiss.clone();
-    col()
-        .key("sheet")
-        .absolute(0.0, 0.0)
+) {
+    let title = title.into();
+    let message = message.into();
+    let panel = col()
+        .key("sheet/panel")
         .w_full()
-        .h_full()
-        .justify_center()
-        .items_center()
-        .fill(Color::BLACK.alpha(0.48))
-        .on_press(move |s: &mut State| dismiss(s))
+        .gap(metrics::GAP)
+        .padding(metrics::GAP)
+        .radius(24.0)
+        .fill(t.surface)
+        .border(1.0, t.line)
+        .shadow(-8.0, 40.0, t.shadow)
+        .on_press(|_: &mut State| {})
         .child(
-            col()
-                .key("sheet/panel")
-                .w(330.0)
-                .gap(metrics::GAP)
-                .padding(metrics::GAP)
-                .radius(24.0)
-                .fill(t.surface)
-                .border(1.0, t.line)
-                .shadow(-8.0, 40.0, t.shadow)
-                .on_press(|_: &mut State| {})
-                .child(
-                    text(title.into())
-                        .font(HEADING)
-                        .color(t.text)
-                        .w_full()
-                        .wrap(),
-                )
-                .child(
-                    text(message.into())
-                        .font(BODY)
-                        .color(t.muted)
-                        .w_full()
-                        .wrap(),
-                )
-                .children(actions),
+            text(title.clone())
+                .font(HEADING)
+                .color(t.text)
+                .w_full()
+                .wrap(),
         )
+        .child(
+            text(message.clone())
+                .font(BODY)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        )
+        .children(actions);
+    let mut kit = k.clone();
+    kit.metrics.dialog = Some(DialogMetrics {
+        radius: 0.0,
+        padding: 0.0,
+        title: None,
+        fill: Some(Color::TRANSPARENT),
+        border_width: 0.0,
+        border_color: None,
+        close_button_size: None,
+    });
+    kit.elevation.overlay.clear();
+    kit.c.scrim = Color::BLACK.alpha(0.48);
+    Dialog::new("sheet", title.clone())
+        .open(true)
+        .content_key("sheet")
+        .header(false)
+        .close_button(false)
+        .body_padded(false)
+        .width(330.0)
+        .fit()
+        .click_outside(true)
+        .description(message)
+        .child(panel)
+        .on_close(move |s: &mut State| on_dismiss(s))
+        .build(&kit, layer);
 }
 
 pub fn lighten(color: Color, dark: bool) -> Color {

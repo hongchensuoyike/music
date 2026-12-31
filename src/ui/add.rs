@@ -46,7 +46,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     });
                 },
             ))
-            .child(divider(t))
+            .child(divider(t, k))
             .child(pick_row(
                 t,
                 "add/pick-cover",
@@ -72,7 +72,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     });
                 },
             ))
-            .child(divider(t))
+            .child(divider(t, k))
             .child(pick_row(
                 t,
                 "add/pick-lyrics",
@@ -102,6 +102,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         .child(field_label(t, crate::t!("add.title")))
         .child(
             TextInput::new(&s.drafts.add.title)
+                .label(crate::t!("add.title"))
                 .placeholder(crate::t!("add.title_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
@@ -112,6 +113,7 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
         .child(field_label(t, crate::t!("add.artist")))
         .child(
             TextInput::new(&s.drafts.add.artist)
+                .label(crate::t!("add.artist"))
                 .placeholder(crate::t!("add.artist_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
@@ -122,11 +124,11 @@ pub fn add(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     items.push(details);
 
     if let Some(error) = &s.drafts.add.error {
-        items.push(error_notice(t, error.clone()).key("add/error"));
+        items.push(error_notice(t, k, error.clone()).key("add/error"));
     }
 
     if !s.settings.is_configured() {
-        items.push(notice(t, crate::t!("add.needs_r2")).key("add/no-r2"));
+        items.push(notice(t, k, crate::t!("add.needs_r2")).key("add/no-r2"));
         items.push(secondary(
             t,
             crate::t!("add.open_settings"),

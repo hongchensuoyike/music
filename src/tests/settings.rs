@@ -413,6 +413,14 @@ fn vertical_scroll_from_an_interface_slider_scrolls_without_touching_the_setting
         );
     }
 
+    // Stop the fling the vertical swipe started; on a coasting list the first touch catches
+    // the scroll instead of reaching the slider.
+    r.touch(9, rune::TouchPhase::Started, 10.0, 200.0, 0.2);
+    r.touch(9, rune::TouchPhase::Ended, 10.0, 200.0, 0.22);
+    for _ in 0..6 {
+        r.frame(1.0 / 60.0);
+    }
+
     // A sideways drag on the same slider still changes the setting.
     let [x, y, w, h] = r
         .presented("settings/row-h/slider")
@@ -420,11 +428,11 @@ fn vertical_scroll_from_an_interface_slider_scrolls_without_touching_the_setting
         .0;
     let hx = x + w * 0.85;
     let hy = y + h * 0.5;
-    r.touch(2, rune::TouchPhase::Started, hx, hy, 0.2);
+    r.touch(2, rune::TouchPhase::Started, hx, hy, 0.3);
     r.frame(1.0 / 60.0);
-    r.touch(2, rune::TouchPhase::Moved, hx - w * 0.55, hy + 1.0, 0.22);
+    r.touch(2, rune::TouchPhase::Moved, hx - w * 0.55, hy + 1.0, 0.32);
     r.frame(1.0 / 60.0);
-    r.touch(2, rune::TouchPhase::Ended, hx - w * 0.55, hy + 1.0, 0.24);
+    r.touch(2, rune::TouchPhase::Ended, hx - w * 0.55, hy + 1.0, 0.34);
     for _ in 0..4 {
         r.frame(1.0 / 60.0);
     }
@@ -463,6 +471,8 @@ fn language_choice_switches_and_persists() {
 #[test]
 fn appearance_choice_overrides_the_system_theme() {
     use model::settings::Appearance;
+    // The credentials store is process-wide; clear_credentials below touches it.
+    let _vault = crate::vault::lock();
 
     let (mut state, dir) = fixture();
     state.set_appearance(Appearance::Dark.index());
@@ -636,7 +646,10 @@ fn progress_bar_scrubs_from_the_first_point_to_the_last() {
     let mid = y + h / 2.0;
     r.state.playback.position_ms = 0;
     r.frame(1.0 / 60.0);
-    let [thumb_x, _, thumb_w, _] = r.presented("song/progress-thumb").expect("a scrub thumb").0;
+    let [thumb_x, _, thumb_w, _] = r
+        .presented("song/progress/control/knob")
+        .expect("a scrub thumb")
+        .0;
     assert!(
         thumb_x >= x - 5.5 && thumb_x + thumb_w <= x + w + 5.5,
         "the thumb stays on the bar at 0: thumb {thumb_x}..{} vs bar {x}..{}",

@@ -414,7 +414,7 @@ mod tests {
     fn the_upload_decoder_rejects_a_corrupt_audio_file() {
         let broken = b"not an audio file".to_vec();
         assert!(
-            decode_audio_bytes(broken, Some("wav"), AudioTrim::Auto).is_err(),
+            AudioClip::decode_with_hint(broken, Some("wav"), AudioTrim::Auto).is_err(),
             "an undecodable clip cannot be uploaded"
         );
     }
@@ -453,19 +453,15 @@ mod tests {
     ];
 
     /// A file whose 128-byte ID3v1 tag starts inside the last MPEG frame (some taggers write
-    /// TAG over trailing padding) must still play. Rune strips the tag blindly and rejects the
-    /// shortened frame; the app retries with zero padding so the full frame survives.
+    /// TAG over trailing padding) must still play. Rune now tolerates the shortened trailing
+    /// frame, so the decoder itself keeps the full last frame.
     #[test]
     fn mp3_with_id3v1_overlapping_the_last_frame_still_decodes() {
         let mut malformed = TINY_MP3[..TINY_MP3.len() - 40].to_vec();
         malformed.extend_from_slice(b"TAG");
         malformed.extend_from_slice(&[0u8; 125]);
-        assert!(
-            AudioClip::decode_with_hint(malformed.clone(), Some("mp3"), AudioTrim::Auto).is_err(),
-            "the plain decoder rejects this tag layout"
-        );
-        let clip = decode_audio_bytes(malformed, Some("mp3"), AudioTrim::Auto)
-            .expect("the app workaround decodes the complete last frame");
+        let clip = AudioClip::decode_with_hint(malformed, Some("mp3"), AudioTrim::Auto)
+            .expect("the decoder tolerates the overlapping trailing tag");
         assert!(clip.duration().as_millis() > 50);
     }
 

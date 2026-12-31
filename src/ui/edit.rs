@@ -43,10 +43,11 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
                     });
                 },
             ))
-            .child(divider(t))
+            .child(divider(t, k))
             .child(field_label(t, crate::t!("edit.title")))
             .child(
                 TextInput::new(&s.drafts.edit.title)
+                    .label(crate::t!("edit.title"))
                     .placeholder(crate::t!("add.title_placeholder"))
                     .width(None)
                     .height(metrics::FIELD_H)
@@ -57,6 +58,7 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             .child(field_label(t, crate::t!("edit.artist")))
             .child(
                 TextInput::new(&s.drafts.edit.artist)
+                    .label(crate::t!("edit.artist"))
                     .placeholder(crate::t!("add.artist_placeholder"))
                     .width(None)
                     .height(metrics::FIELD_H)
@@ -84,11 +86,11 @@ pub fn edit(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     );
 
     if !s.settings.is_configured() {
-        items.push(notice(t, crate::t!("edit.needs_r2")).key("edit/no-r2"));
+        items.push(notice(t, k, crate::t!("edit.needs_r2")).key("edit/no-r2"));
     }
 
     if let Some(error) = &s.drafts.edit.error {
-        items.push(error_notice(t, error.clone()).key("edit/error"));
+        items.push(error_notice(t, k, error.clone()).key("edit/error"));
     }
 
     let ready = s.drafts.edit.ready() && s.settings.is_configured();
@@ -134,6 +136,7 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
             .child(field_label(t, crate::t!("edit.lyrics")))
             .child(
                 TextArea::new(&s.drafts.lyrics_edit.text)
+                    .label(crate::t!("edit.lyrics"))
                     .placeholder(crate::t!("edit.lyrics_placeholder"))
                     .width(None)
                     .rows(14)
@@ -178,11 +181,11 @@ pub fn edit_lyrics(s: &State, t: &AppTheme, k: &Kit, safe_bottom: f32) -> El {
     );
 
     if !s.settings.is_configured() {
-        items.push(notice(t, crate::t!("edit.needs_r2")).key("edit-lyrics/no-r2"));
+        items.push(notice(t, k, crate::t!("edit.needs_r2")).key("edit-lyrics/no-r2"));
     }
 
     if let Some(error) = &s.drafts.lyrics_edit.error {
-        items.push(error_notice(t, error.clone()).key("edit-lyrics/error"));
+        items.push(error_notice(t, k, error.clone()).key("edit-lyrics/error"));
     }
 
     // One row of actions: the delete on the left, the save on the right, and the save alone

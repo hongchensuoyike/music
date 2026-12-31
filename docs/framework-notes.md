@@ -25,13 +25,6 @@ rules live in `docs/architecture.md`.
   the file is cached and constructs the player; the track starts without decoding the whole file.
   Upload validation still decodes once with `AudioClip` to read the duration and reject corrupt
   files (Rune's 64M-sample cap is about 11 minutes per track).
-- **MP3 with a trailing ID3v1 tag inside the last frame.** Some taggers write the 128-byte
-  `TAG` block so it starts before the final MPEG frame ends (e.g. 七里香, 4,788,294 bytes). Rune's
-  `rune-audio` stripper removes the last 128 bytes blindly, then reports the shortened final frame
-  as `UnexpectedEof` ("unexpected end of audio data"); the file is fine on R2 and plays when the
-  full frame bytes are kept. Upload validation uses the app-side workaround in
-  `cloud::decode_audio_bytes` (retry after appending 128 zero bytes), while playback streams the
-  file through the native player, which tolerates it.
 - Progress and lyric highlighting poll at 10 Hz only while playing; idle is zero work.
 - Lyrics are LRC: multiple `[mm:ss.xx]` stamps per line, `[offset:]` honoured; plain text remains
   untimed and is shown without a highlight.

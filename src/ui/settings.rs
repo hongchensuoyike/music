@@ -149,6 +149,7 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(field_label(t, crate::t!("settings.account")))
         .child(
             TextInput::new(&s.drafts.form.account)
+                .label(crate::t!("settings.account"))
                 .placeholder(crate::t!("settings.account"))
                 .width(None)
                 .height(metrics::FIELD_H)
@@ -159,6 +160,7 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(field_label(t, crate::t!("settings.access")))
         .child(
             TextInput::new(&s.drafts.form.access)
+                .label(crate::t!("settings.access"))
                 .placeholder(crate::t!("settings.access_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
@@ -169,6 +171,7 @@ fn cloud_form(s: &State, t: &AppTheme, k: &Kit) -> El {
         .child(field_label(t, crate::t!("settings.secret")))
         .child(
             TextInput::new(&s.drafts.form.secret)
+                .label(crate::t!("settings.secret"))
                 .placeholder(crate::t!("settings.secret_placeholder"))
                 .width(None)
                 .height(metrics::FIELD_H)
@@ -323,7 +326,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             |s: &State| s.top_pad(),
             State::set_top_pad,
         ),
-        divider(t),
+        divider(t, k),
         px_row(
             t,
             k,
@@ -335,7 +338,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             |s: &State| s.settings.row_h,
             State::set_row_h,
         ),
-        divider(t),
+        divider(t, k),
         px_row(
             t,
             k,
@@ -347,7 +350,7 @@ fn layout_rows(s: &State, t: &AppTheme, k: &Kit) -> Vec<El> {
             |s: &State| s.settings.nav_h,
             State::set_nav_h,
         ),
-        divider(t),
+        divider(t, k),
         px_row(
             t,
             k,
@@ -433,11 +436,11 @@ where
         )
 }
 
-/// The slider inside a layout row. It deliberately does not use the kit slider: that one
-/// jumps to the first touch, and a vertical swipe that starts on it must scroll the settings
-/// page instead of setting a value. This track only follows a horizontal drag (after the touch
-/// slop; `touch_drag_axis` hands a vertical swipe to the page) and leaves the value exactly as
-/// it was until that drag starts.
+/// The slider inside a layout row. The playback scrubber and volume bar use the kit slider,
+/// which jumps to the first touch; here that would steal a vertical scroll that starts on the
+/// control and change a value the user only brushed past. This track follows only a horizontal
+/// drag (after the touch slop; `touch_drag_axis` hands a vertical swipe to the page) and leaves
+/// the value exactly as it was until that drag starts.
 #[allow(clippy::too_many_arguments)] // label, range, getter and setter for one row
 fn px_slider<G, F>(
     t: &AppTheme,

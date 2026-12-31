@@ -584,6 +584,7 @@ fn search_box(s: &State, t: &AppTheme, k: &Kit) -> El {
         .on_press(|s: &mut State| s.list.search = TextEdit::new(""))
         .child(icons::x(13.0, t.muted));
     let mut field = TextInput::new(&s.list.search)
+        .label(crate::t!("music.search"))
         .placeholder(crate::t!("music.search_placeholder"))
         .width(None)
         .height(BAR_BTN)
