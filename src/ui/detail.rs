@@ -1016,6 +1016,7 @@ where
             Slider::new("song/progress/control", fraction)
                 .range(0.0..=1.0)
                 .label(crate::t!("detail.progress"))
+                .hide_label()
                 .value_text(crate::tf!(
                     "detail.progress_value",
                     &[
@@ -1254,6 +1255,7 @@ fn volume_slider(s: &State, t: &AppTheme, k: &Kit) -> El {
             Slider::new("volume/slider/control", level)
                 .range(0.0..=1.0)
                 .label(crate::t!("detail.volume"))
+                .hide_label()
                 .value_text(format!("{percent}%"))
                 .control_size(ControlSize::Small)
                 .fill()

@@ -643,6 +643,10 @@ fn progress_bar_scrubs_from_the_first_point_to_the_last() {
     r.frame(1.0 / 60.0);
 
     let [x, y, w, h] = r.presented("song/progress").expect("a progress track").0;
+    assert!(
+        r.find("song/progress/control-field").is_none(),
+        "the scrubber stays a bare track without a visible label"
+    );
     let mid = y + h / 2.0;
     r.state.playback.position_ms = 0;
     r.frame(1.0 / 60.0);
